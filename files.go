@@ -396,6 +396,10 @@ func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
 			data = r.Data
 		}
 		a.update(func() {
+			if !a.fileViewLive(fv) {
+				fv.busy = false
+				return
+			}
 			fv.busy, fv.fetched, fv.stamp = false, time.Now(), stamp
 			if err != nil {
 				fv.err = err.Error()
@@ -458,6 +462,20 @@ func (a *App) ensureEditor(p *proto.Pane) *fileView {
 // dropEditor drops an editor pane's buffer state.
 func (a *App) dropEditor(id string) {
 	delete(a.editors, id)
+}
+
+// fileViewLive reports whether fv is still owned by an Editor Pane or the
+// side Files viewer, so stale async file reads are discarded.
+func (a *App) fileViewLive(fv *fileView) bool {
+	if a.editors[fv.pane] == fv {
+		return true
+	}
+	for _, v := range a.side.views {
+		if v.file == fv {
+			return true
+		}
+	}
+	return false
 }
 
 // pinPane promotes a preview editor pane to a pinned editor pane.
@@ -537,7 +555,7 @@ func (a *App) paneEditor(c *ui.Context, pal *palette, bar ui.TitleBar, shown flo
 				a.setFocus(s, p.ID)
 			}
 			fv.focused = nowFocused
-			if mods, key := a.actionShortcut("editor.save"); key != ui.KeyUnknown && ed.Shortcut(mods, key) {
+			if a.saveShortcut(ed) {
 				a.saveEditor(fv)
 			}
 		}
@@ -622,7 +640,7 @@ func (a *App) editorHeader(c *ui.Context, pal *palette, bar ui.TitleBar, shown f
 					iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
 				}
 			})
-			a.paneControls(c, pal, s, p, show, multi, dirty)
+			a.paneControls(c, pal, s, p, show, multi, dirty && !dragging)
 			if top && right {
 				a.showRightButton(c, pal)
 			}

@@ -125,16 +125,31 @@ func (a *App) allTargets() []editTarget {
 	return ts
 }
 
-// saveEditor writes a dirty Editor Pane's buffer if it is not already
-// being saved.
-func (a *App) saveEditor(fv *fileView) {
-	if fv == nil {
-		return
-	}
-	t := a.fileTarget(fv)
+// saveTarget writes t if it has unsaved edits and is not already saving.
+func (a *App) saveTarget(t editTarget) {
 	if t.dirty() && !t.edits.saving {
 		a.saveTargets([]editTarget{t}, nil)
 	}
+}
+
+// saveEditor writes a dirty Editor Pane's buffer if it is not already
+// being saved.
+func (a *App) saveEditor(fv *fileView) {
+	if fv != nil {
+		a.saveTarget(a.fileTarget(fv))
+	}
+}
+
+// focusedEditor returns the buffer state of s's focused Editor Pane, or
+// nil when another pane kind is focused.
+func (a *App) focusedEditor(s *proto.Session) *fileView {
+	if s == nil {
+		return nil
+	}
+	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+		return a.editors[p.ID]
+	}
+	return nil
 }
 
 // saveFocusedEditor saves the focused Diff Viewer (or legacy viewer) edit
@@ -147,9 +162,7 @@ func (a *App) saveFocusedEditor(s *proto.Session) {
 		a.saveFocused(v)
 		return
 	}
-	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
-		a.saveEditor(a.editors[p.ID])
-	}
+	a.saveEditor(a.focusedEditor(s))
 }
 
 // saveFocused saves the text the viewer's keyboard is in: its file, or
@@ -161,9 +174,7 @@ func (a *App) saveFocused(v *sideView) {
 	} else if sf := a.side.changes.focus; sf != nil {
 		t = a.diffTarget(sf)
 	}
-	if t.dirty() && !t.edits.saving {
-		a.saveTargets([]editTarget{t}, nil)
-	}
+	a.saveTarget(t)
 }
 
 // saveTargets saves texts, then runs then once every one is saved: not

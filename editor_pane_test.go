@@ -57,6 +57,9 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	if fv2 == fv || fv2.path != "/tmp/demo/main.go" || fv2.rel != "main.go" {
 		t.Fatalf("changing File did not reset editor state: %+v", fv2)
 	}
+	if a.fileViewLive(fv) || !a.fileViewLive(fv2) {
+		t.Fatal("fileViewLive did not reject replaced editor state")
+	}
 
 	// State sync (mergeState + prunePanes) cleans up editor state when File changes or pane closes.
 	next := a.st
@@ -425,11 +428,30 @@ func TestEditorPaneSaveFindEscAndDiffCoexistence(t *testing.T) {
 	}
 	fv.edits.saving = false
 
-	// find.open opens the editor's Find bar (not the terminal find bar).
+	// CmdOrCtrl+S inside a focused Editor Pane also saves the buffer.
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// More.\n"})
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyS)
+	select {
+	case p := <-writes:
+		if p.Path != "/tmp/demo/internal/auth.go" {
+			t.Errorf("CmdOrCtrl+S wrote %q", p.Path)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("CmdOrCtrl+S did not write focused Editor Pane")
+	}
+	fv.edits.saving = false
+
+	// find.open, find.next, and find.previous never open the terminal find bar on an Editor Pane.
 	a.run("find.open", nil)
 	tt.Frame()
 	if a.find.pane != "" {
 		t.Fatalf("find.open opened terminal find bar on pane %q", a.find.pane)
+	}
+	a.run("find.next", nil)
+	a.run("find.previous", nil)
+	if a.find.pane != "" {
+		t.Fatalf("find.next/previous opened terminal find bar on pane %q", a.find.pane)
 	}
 	// Esc closes editor Find and stays inside the Editor Pane (never jumps to terminal pane a).
 	tt.Key(0, ui.KeyEscape)

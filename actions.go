@@ -82,13 +82,11 @@ func (a *App) run(id string, args map[string]string) {
 				break
 			}
 		}
-		if s != nil {
-			if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
-				if fv := a.editors[p.ID]; fv != nil && fv.st != nil {
-					fv.st.Find("")
-				}
-				break
+		if fv := a.focusedEditor(s); fv != nil {
+			if fv.st != nil {
+				fv.st.Find("")
 			}
+			break
 		}
 		a.openFind()
 	case "find.next":
@@ -344,6 +342,22 @@ func (a *App) tip(title, id string) string {
 		return title + " (" + k + ")"
 	}
 	return title
+}
+
+// saveShortcut reports whether the save shortcut fired on el (an Editor
+// Pane or side viewer): its configured editor.save binding, plus local
+// Ctrl+S on Windows/Linux when editor.save uses its default (where the
+// global menu uses Ctrl+Shift+S so bare Ctrl+S still reaches terminals).
+func (a *App) saveShortcut(el ui.Element) bool {
+	if mods, key := a.actionShortcut("editor.save"); key != ui.KeyUnknown && el.Shortcut(mods, key) {
+		return true
+	}
+	if runtime.GOOS != "darwin" {
+		if _, custom := a.set.Shortcuts["editor.save"]; !custom && el.Shortcut(ui.Cmd, ui.KeyS) {
+			return true
+		}
+	}
+	return false
 }
 
 // actionShortcut returns the modifiers and key currently bound to an

@@ -411,7 +411,7 @@ func (a *App) viewerCard(c *ui.Context, pal *palette, s *proto.Session, v *sideV
 	if card.Shortcut(0, ui.KeyEscape) {
 		a.focusTerminal()
 	}
-	if mods, key := a.actionShortcut("editor.save"); key != ui.KeyUnknown && card.Shortcut(mods, key) {
+	if a.saveShortcut(card) {
 		a.saveFocused(v)
 	}
 }

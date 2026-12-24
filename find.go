@@ -31,7 +31,7 @@ func (a *App) openFind() {
 		return
 	}
 	id := a.focusOf(s)
-	if id == "" {
+	if id == "" || a.isEditor(id) {
 		return
 	}
 	if a.find.pane != id {

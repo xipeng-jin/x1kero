@@ -91,7 +91,7 @@ var pcKeys = map[string]string{
 	"pane.restart":        "Ctrl+Shift+R",
 	"pane.close":          "Ctrl+Shift+W",
 	"session.close":       "",
-	"editor.save":         "Ctrl+S",
+	"editor.save":         "Ctrl+Shift+S",
 	"find.open":           "Ctrl+Shift+F",
 	"find.next":           "",
 	"find.previous":       "",
