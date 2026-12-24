@@ -724,6 +724,48 @@ func TestEditorPaneCallsReachKerodInOrder(t *testing.T) {
 	}
 }
 
+// A pane dragged into place, then a click on a file: kerod serves the
+// drag's layout first, which it would refuse after the click's new pane,
+// losing the drag.
+func TestLayoutReachesKerodBeforeALaterEditorPaneCall(t *testing.T) {
+	a := testApp(t)
+	drain := pumpUpdates(a)
+	var mu sync.Mutex
+	var order []string
+	editorDone := make(chan struct{})
+	cl := concurrentClient(t, func(method string, raw json.RawMessage) (any, error) {
+		switch method {
+		case "layout":
+			// Hold the layout until the click's call comes, which it never
+			// does while the layout is unanswered.
+			select {
+			case <-editorDone:
+			case <-time.After(300 * time.Millisecond):
+			}
+		case "pane.editor":
+			defer close(editorDone)
+		}
+		mu.Lock()
+		order = append(order, method)
+		mu.Unlock()
+		if method == "pane.editor" {
+			return *orderedOpenAnswer(raw), nil
+		}
+		return true, nil
+	})
+	a.local().cl = cl
+	s := a.session("s1")
+	a.movePane(s.ID, "b", "a", zoneLeft)
+	a.openEditorFile(s, "/tmp/demo/main.go", "main.go", false)
+	waitInOrder(t, a.local())
+	drain(t, func() bool { return a.session("s1").PaneByID("e2") != nil })
+	mu.Lock()
+	defer mu.Unlock()
+	if i := slices.Index(order, "layout"); i < 0 || i > slices.Index(order, "pane.editor") {
+		t.Fatalf("kerod served %v, want the drag's layout before the click's open", order)
+	}
+}
+
 // orderedOpenAnswer is the session kerod answers pane.editor with in
 // TestEditorPaneCallsReachKerodInOrder: e1 pinned, and the file opened in
 // a new Preview Editor Pane e2.

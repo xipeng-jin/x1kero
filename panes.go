@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -279,11 +280,11 @@ func (a *App) divider(c *ui.Context, pal *palette, s *proto.Session, l *proto.La
 		// Only the divider dragged saves the layout: another of the same
 		// session would save it every frame of the drag.
 		a.layoutDrag.session, a.layoutDrag.split = "", ""
-		a.call(s.ID, "layout", proto.LayoutParams{Session: s.ID, Layout: s.Layout.Clone()}, nil)
+		a.saveLayout(s)
 	}
 	if d.DoubleClicked() {
 		l.Ratio = 0.5
-		a.call(s.ID, "layout", proto.LayoutParams{Session: s.ID, Layout: s.Layout.Clone()}, nil)
+		a.saveLayout(s)
 	}
 	// The handle has the pointer, or had it and let it go: the pane the
 	// user is in takes the keyboard back, which the press took from it
@@ -496,6 +497,18 @@ func (a *App) dropPreview(c *ui.Context, pal *palette, target string, zone dropZ
 	})
 }
 
+// saveLayout gives a session's kerod its layout as the app shows it, in
+// turn with the Editor Pane calls (callInOrder): served before a click's
+// pane.editor made before it, kerod would refuse it, as the panes it
+// arranges are no longer all the session's.
+func (a *App) saveLayout(s *proto.Session) {
+	a.callInOrder(context.Background(), a.hostOf(s.ID), "layout", proto.LayoutParams{Session: s.ID, Layout: s.Layout.Clone()}, nil, func(err error) {
+		if err != nil {
+			a.toast(err.Error())
+		}
+	})
+}
+
 // movePane puts a pane dropped on another beside it, or in its place.
 func (a *App) movePane(sid, pane, target string, zone dropZone) {
 	s := a.session(sid)
@@ -512,7 +525,7 @@ func (a *App) movePane(sid, pane, target string, zone dropZone) {
 	s.Zoomed = ""
 	a.setFocus(s, pane)
 	a.focusPane(pane)
-	a.call(sid, "layout", proto.LayoutParams{Session: sid, Layout: s.Layout.Clone()}, nil)
+	a.saveLayout(s)
 	a.pinPane(s.PaneByID(pane))
 	if zone == zoneSwap {
 		a.pinPane(s.PaneByID(target))

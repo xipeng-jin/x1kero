@@ -1239,9 +1239,9 @@ func (a *App) call(id, method string, params any, done func(err error)) {
 // through it on the host before has been answered, decoding the answer
 // into out, and runs done with the error on the main thread, in the calls'
 // order. kerod serves a connection's calls each on its own goroutine, and
-// the Editor Pane calls (pane.editor, pane.pin, pane.file) build on each
-// other's Preview pane and layout: one at a time, kerod serves them in the
-// order the user made them. A call whose ctx is done before its turn is
+// the Editor Pane calls (pane.editor, pane.pin, pane.file) and layout
+// build on each other's Preview pane and layout: one at a time, kerod
+// serves them in the order the user made them. A call whose ctx is done before its turn is
 // not made, and done gets ctx's error.
 func (a *App) callInOrder(ctx context.Context, h *host, method string, params, out any, done func(err error)) {
 	cl := h.cl
