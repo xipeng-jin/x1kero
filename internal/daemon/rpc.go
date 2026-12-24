@@ -202,12 +202,9 @@ func (d *Daemon) call(c *controlConn, method string, raw json.RawMessage) (any, 
 		}
 		if pn.term == nil {
 			pn.mu.Lock()
-			editor, id := pn.info.Editor(), pn.info.ID
+			id, kind := pn.info.ID, pn.info.PaneKind()
 			pn.mu.Unlock()
-			if editor {
-				return nil, fmt.Errorf("pane %s is an editor, which takes no input", id)
-			}
-			return nil, fmt.Errorf("pane %s is a browser, which takes no input", id)
+			return nil, fmt.Errorf("pane %s is %s, which takes no input", id, kindNoun(kind))
 		}
 		// A write that failed is said: the send did not reach the pane.
 		if err := pn.input([]byte(p.Data)); err != nil {
@@ -709,13 +706,10 @@ const browseGrace = 30 * time.Second
 // others why they can't; the first result wins, else the first refusal.
 func (d *Daemon) browse(c *controlConn, s *pane, p proto.BrowserParams) (any, error) {
 	s.mu.Lock()
-	id, browser, editor := s.info.ID, s.info.Browser(), s.info.Editor()
+	id, kind := s.info.ID, s.info.PaneKind()
 	s.mu.Unlock()
-	if !browser {
-		if editor {
-			return nil, fmt.Errorf("pane %s is an editor, not a browser", id)
-		}
-		return nil, fmt.Errorf("pane %s is a terminal, not a browser", id)
+	if kind != proto.BrowserPane {
+		return nil, fmt.Errorf("pane %s is %s, not a browser", id, kindNoun(kind))
 	}
 	d.mu.Lock()
 	n := len(d.subs)

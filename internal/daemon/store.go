@@ -223,7 +223,9 @@ func (d *Daemon) restore() {
 		seenPreview := false
 		for _, sp := range ss.Panes {
 			if p := d.restorePane(s.id, sp, when, set.ResumeAgents); p != nil {
-				if p.info.Editor() && p.info.Preview {
+				// A session keeps one preview editor pane: a state.json
+				// of more pins the others.
+				if p.info.PaneKind() == proto.EditorPane && p.info.Preview {
 					if seenPreview {
 						p.info.Preview = false
 					} else {

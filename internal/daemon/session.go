@@ -122,7 +122,7 @@ func (h *headless) Close() error {
 func newPane(d *Daemon, sid string, info proto.Pane) (*pane, error) {
 	s := &pane{d: d, sid: sid, info: info, clients: map[*attachment]struct{}{}, changed: make(chan struct{})}
 	s.info.Progress = -1
-	if s.info.Browser() || s.info.Editor() {
+	if s.info.PaneKind() != proto.TerminalPane {
 		return s, nil
 	}
 	if s.info.Cols <= 0 || s.info.Rows <= 0 {
@@ -562,45 +562,104 @@ func (s *pane) setPage(url, title string) error {
 	return nil
 }
 
-// pin promotes a preview editor pane to a pinned editor pane. It is
-// idempotent when already pinned.
+// kindNoun names a pane's kind in a sentence: "a terminal", "a browser",
+// "an editor".
+func kindNoun(k proto.PaneKind) string {
+	switch k {
+	case proto.BrowserPane:
+		return "a browser"
+	case proto.EditorPane:
+		return "an editor"
+	}
+	return "a terminal"
+}
+
+// showsFile reports whether the pane is an editor's showing file.
+func (s *pane) showsFile(file string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.info.PaneKind() == proto.EditorPane && samePath(s.info.File, file)
+}
+
+// promote makes a preview editor pane pinned, and reports whether it was
+// a preview: a pinned editor pane, or another kind of pane, stays as it is.
+func (s *pane) promote() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.info.PaneKind() != proto.EditorPane || !s.info.Preview {
+		return false
+	}
+	s.info.Preview = false
+	return true
+}
+
+// pin is promote, for an editor pane alone (pane.pin), told to the
+// clients when it changed the pane.
 func (s *pane) pin() error {
 	s.mu.Lock()
-	if !s.info.Editor() {
-		id := s.info.ID
-		s.mu.Unlock()
-		return fmt.Errorf("pane %s is not an editor pane", id)
-	}
-	changed := s.info.Preview
-	s.info.Preview = false
+	id, kind := s.info.ID, s.info.PaneKind()
 	s.mu.Unlock()
-	if changed {
+	if kind != proto.EditorPane {
+		return fmt.Errorf("pane %s is %s, not an editor", id, kindNoun(kind))
+	}
+	if s.promote() {
 		s.d.changed()
 	}
 	return nil
 }
 
-// renameFile rewrites an editor pane's File and Rel when its File matches
-// from or lies inside directory from. It reports whether the pane changed.
-func (s *pane) renameFile(from, to, fromRel, toRel string) bool {
+// replacePreview shows file in a preview editor pane, in its place, and
+// reports whether the pane is one; dir, when given, is its Files root.
+func (s *pane) replacePreview(file, rel, dir string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.info.Editor() {
+	if s.info.PaneKind() != proto.EditorPane || !s.info.Preview {
 		return false
 	}
-	nextFile, ok := rewritePath(s.info.File, from, to)
+	s.info.File, s.info.Rel = file, rel
+	if dir != "" {
+		s.info.Dir = dir
+	}
+	return true
+}
+
+// renameFile follows a rename on the host in an editor pane whose File is
+// r.From or inside it: File, and the Dir it is anchored to when that moved
+// too, go to the same place under r.To, and Rel follows. r is cleaned
+// (cleanRename). It reports whether the pane changed.
+func (s *pane) renameFile(r proto.FileRenameParams) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.info.PaneKind() != proto.EditorPane {
+		return false
+	}
+	file, ok := rewritePath(s.info.File, r.From, r.To)
 	if !ok {
 		return false
 	}
-	s.info.File = nextFile
-	if s.info.Dir != "" {
-		s.info.Rel = relativeToDir(s.info.Dir, nextFile)
-	} else if fromRel != "" && toRel != "" {
-		if nextRel, ok := rewritePath(s.info.Rel, fromRel, toRel); ok {
-			s.info.Rel = nextRel
+	if dir, ok := rewritePath(s.info.Dir, r.From, r.To); ok {
+		s.info.Dir = dir
+	}
+	s.info.File = file
+	s.info.Rel = renamedRel(s.info, r)
+	return true
+}
+
+// renamedRel is an editor pane's Rel after a rename moved its File (and
+// Dir), info holding the Rel before it: File's path inside Dir, the Files
+// root Rel is relative to; else, for a pane whose File is not inside its
+// Dir, its Rel moved as the Files tree saw the rename, when that still
+// names its File; else none, rather than a name the file no longer has.
+func renamedRel(info proto.Pane, r proto.FileRenameParams) string {
+	if rel := relativeToDir(info.Dir, info.File); rel != "" {
+		return rel
+	}
+	if r.FromRel != "" && r.ToRel != "" {
+		if rel, ok := rewritePath(info.Rel, r.FromRel, r.ToRel); ok && namesFile(info.File, rel) {
+			return rel
 		}
 	}
-	return true
+	return ""
 }
 
 // useTheme gives the panes, and those to come, a client's colors, which
@@ -841,13 +900,9 @@ func (s *pane) restart() error {
 		s.mu.Unlock()
 		return fmt.Errorf("session %s is closed", s.info.ID)
 	}
-	if s.info.Browser() || s.info.Editor() {
-		kind := "a browser"
-		if s.info.Editor() {
-			kind = "an editor"
-		}
+	if s.info.PaneKind() == proto.EditorPane {
 		s.mu.Unlock()
-		return fmt.Errorf("pane %s is %s, which has no shell to restart", s.info.ID, kind)
+		return fmt.Errorf("pane %s is an editor, which has no shell to restart", s.info.ID)
 	}
 	if s.proc != nil || s.term == nil {
 		s.mu.Unlock()
@@ -971,11 +1026,9 @@ func (s *pane) history(force bool) []byte {
 func (s *pane) readText(scrollback bool, lines int) string {
 	s.mu.Lock()
 	if s.term == nil {
-		var text string
-		if s.info.Editor() {
+		text := strings.TrimSpace(s.info.Title + "\n" + s.info.URL)
+		if s.info.PaneKind() == proto.EditorPane {
 			text = s.info.File
-		} else {
-			text = strings.TrimSpace(s.info.Title + "\n" + s.info.URL)
 		}
 		s.mu.Unlock()
 		return text + "\n"

@@ -379,6 +379,29 @@ func fakeDaemonThatCannotBeAsked(t *testing.T, welcome string) string {
 // given, as a kerod of another version would.
 func fakeDaemonOfVersion(t *testing.T, version int) (string, func() []string) {
 	t.Helper()
+	sock, requests := fakeDaemonAnswering(t, version, func(method string, _ json.RawMessage) any {
+		return fakeResult(method)
+	})
+	return sock, func() []string {
+		var methods []string
+		for _, req := range requests() {
+			methods = append(methods, req.Method)
+		}
+		return methods
+	}
+}
+
+// fakeRequest is a call the fake kerod took: its method and params.
+type fakeRequest struct {
+	Method string
+	Params json.RawMessage
+}
+
+// fakeDaemonAnswering is a kerod speaking the protocol version given that
+// answers a call with what answer says, unless failCall says it fails,
+// and keeps the calls it took.
+func fakeDaemonAnswering(t *testing.T, version int, answer func(method string, params json.RawMessage) any) (string, func() []fakeRequest) {
+	t.Helper()
 	sock := filepath.Join(t.TempDir(), "kerod.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -386,7 +409,7 @@ func fakeDaemonOfVersion(t *testing.T, version int) (string, func() []string) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	var mu sync.Mutex
-	var got []string
+	var got []fakeRequest
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -408,27 +431,28 @@ func fakeDaemonOfVersion(t *testing.T, version int) (string, func() []string) {
 					if err != nil {
 						return
 					}
-					var req proto.Request
+					var params json.RawMessage
+					req := proto.Request{Params: &params}
 					if json.Unmarshal(line, &req) != nil {
 						return
 					}
 					mu.Lock()
-					got = append(got, req.Method)
+					got = append(got, fakeRequest{Method: req.Method, Params: params})
 					mu.Unlock()
 					if msg, failed := failing(req.Method); failed {
 						fmt.Fprintf(conn, `{"id":%d,"error":%q}`+"\n", req.ID, msg)
 						continue
 					}
-					res, _ := json.Marshal(fakeResult(req.Method))
+					res, _ := json.Marshal(answer(req.Method, params))
 					fmt.Fprintf(conn, `{"id":%d,"result":%s}`+"\n", req.ID, res)
 				}
 			}()
 		}
 	}()
-	return sock, func() []string {
+	return sock, func() []fakeRequest {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]string(nil), got...)
+		return append([]fakeRequest(nil), got...)
 	}
 }
 

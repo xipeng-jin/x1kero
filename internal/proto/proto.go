@@ -442,6 +442,28 @@ func (p *Pane) Browser() bool { return p.URL != "" }
 // Editor reports whether the pane is an editor's, not a terminal's.
 func (p *Pane) Editor() bool { return p.File != "" }
 
+// PaneKind is what a pane shows: a terminal, a browser's page, or an
+// editor's file.
+type PaneKind int
+
+const (
+	TerminalPane PaneKind = iota
+	BrowserPane
+	EditorPane
+)
+
+// PaneKind is what the pane shows. A pane with both a URL and a File, which
+// kerod never makes, is a browser's, as PaneName and restore take it.
+func (p *Pane) PaneKind() PaneKind {
+	switch {
+	case p.Browser():
+		return BrowserPane
+	case p.Editor():
+		return EditorPane
+	}
+	return TerminalPane
+}
+
 // WorkDir is where the pane works: the foreground program's directory,
 // else the shell's.
 func (p *Pane) WorkDir() string {
@@ -489,17 +511,15 @@ func (s *Session) DisplayName(from string) string {
 			return p.Agent
 		}
 	}
-	// A session of browsers or editors alone goes by its page or file:
-	// beside a terminal, neither names it more than a shell does.
+	// A session of browsers or editors alone goes by its page, else by
+	// its focused (or first) editor's file: beside a terminal, neither
+	// names it more than a shell does.
 	if from != NameFolder && !s.hasTerminal() {
-		if from == NameLead && (p.Browser() || p.Editor()) {
+		if p.PaneKind() == BrowserPane {
 			return p.PaneName()
 		}
-		if f := s.FocusPane(); f != nil && (f.Browser() || f.Editor()) {
-			return f.PaneName()
-		}
-		if p.Browser() || p.Editor() {
-			return p.PaneName()
+		if e := s.editorPane(); e != nil {
+			return e.PaneName()
 		}
 	}
 	if p.Dir != "" {
@@ -513,11 +533,25 @@ func (s *Session) DisplayName(from string) string {
 
 func (s *Session) hasTerminal() bool {
 	for i := range s.Panes {
-		if !s.Panes[i].Browser() && !s.Panes[i].Editor() {
+		if s.Panes[i].PaneKind() == TerminalPane {
 			return true
 		}
 	}
 	return false
+}
+
+// editorPane is the session's focused editor pane, else its first, else
+// nil.
+func (s *Session) editorPane() *Pane {
+	if f := s.FocusPane(); f != nil && f.PaneKind() == EditorPane {
+		return f
+	}
+	for i := range s.Panes {
+		if s.Panes[i].PaneKind() == EditorPane {
+			return &s.Panes[i]
+		}
+	}
+	return nil
 }
 
 // CleanTitle strips the status glyphs agents put before their titles:
@@ -835,7 +869,10 @@ type (
 		ID string `json:"id"`
 	}
 	// FileRenameParams update open editor panes after a file or directory
-	// rename on the host (pane.file).
+	// rename on the host (pane.file). From and To are absolute paths, no
+	// volume's root. FromRel and ToRel are the rename as the Files tree
+	// shows it, relative to its root: an editor pane's Rel follows its
+	// anchored Dir, and these only for a pane whose File is not inside it.
 	FileRenameParams struct {
 		From    string `json:"from"`
 		To      string `json:"to"`

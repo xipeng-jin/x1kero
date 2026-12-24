@@ -1,6 +1,12 @@
 package proto
 
-import "math"
+// MinRatio and MaxRatio bound the room a split gives its first side, as
+// the user drags its divider and as a pane opened beside a layout takes
+// its share.
+const (
+	MinRatio = 0.12
+	MaxRatio = 0.88
+)
 
 // Layout arranges a session's panes, as a tree of splits: a leaf is a
 // pane; a split shows A and B side by side (Row) or one above the other,
@@ -77,24 +83,15 @@ func (l *Layout) Split(at, pane, direction string, ratio float64) *Layout {
 	return &c
 }
 
-// WrapRight wraps the entire layout root on the right with pane taking
-// ratio of the room (default 0.5, clamped to [0.12, 0.88]). When l is
-// nil and existing is non-empty, existing becomes the left leaf.
-func (l *Layout) WrapRight(existing, pane string, ratio float64) *Layout {
-	if math.IsNaN(ratio) || math.IsInf(ratio, 0) || ratio <= 0 || ratio >= 1 {
+// WrapRight returns the layout with pane beside all of it, on the right,
+// taking ratio of the room: half for none, else within MinRatio and
+// MaxRatio. l is a session's layout: a leaf for a session of one pane.
+func (l *Layout) WrapRight(pane string, ratio float64) *Layout {
+	if ratio <= 0 || ratio >= 1 {
 		ratio = 0.5
-	} else {
-		ratio = min(max(ratio, 0.12), 0.88)
 	}
-	var left *Layout
-	if l != nil {
-		left = l.Clone()
-	} else if existing != "" {
-		left = &Layout{Pane: existing}
-	} else {
-		return &Layout{Pane: pane}
-	}
-	return &Layout{Row: true, Ratio: 1 - ratio, A: left, B: &Layout{Pane: pane}}
+	ratio = min(max(ratio, MinRatio), MaxRatio)
+	return &Layout{Row: true, Ratio: 1 - ratio, A: l.Clone(), B: &Layout{Pane: pane}}
 }
 
 // Remove returns the layout without a pane: its sibling takes its split's

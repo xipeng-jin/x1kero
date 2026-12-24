@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -299,11 +298,7 @@ func (d *Daemon) create(p proto.CreateParams) (proto.Session, error) {
 	d.mu.Lock()
 	project := d.projectFor(p.Project, dir)
 	if dir == "" {
-		for _, pr := range d.projects {
-			if pr.ID == project {
-				dir = pr.Dir
-			}
-		}
+		dir = d.projectDirLocked(project)
 	}
 	d.mu.Unlock()
 	var wt *proto.Worktree
@@ -428,20 +423,25 @@ func (d *Daemon) split(p proto.CreateParams) (proto.Session, error) {
 	return info, nil
 }
 
-// openEditor opens a file in an editor pane of a session, following the
-// preview/pinned lifecycle: deduplicates already-open files, replaces an
-// existing preview editor pane in place when not pinning, or wraps the
-// session's layout root on the right with a new non-PTY editor pane.
+// openEditor shows a file in an editor pane of a session (pane.editor):
+// the pane showing it already, else the session's preview editor pane in
+// its place when not pinning, else a new editor pane beside all of the
+// layout, on the right. A session keeps at most one preview editor pane.
 func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 	if strings.TrimSpace(p.File) == "" {
 		return proto.Session{}, errors.New("pane.editor: which file?")
 	}
 	file := filepath.Clean(p.File)
-	dir := ""
-	if p.Dir != "" {
-		dir = filepath.Clean(p.Dir)
+	if !filepath.IsAbs(file) {
+		return proto.Session{}, fmt.Errorf("pane.editor: %s is no absolute path", p.File)
 	}
-
+	// The Files root is looked into before the lock, as create's
+	// directory is: kerod's git polling and the panes split from the
+	// editor pane work in it.
+	dir, err := d.cleanDir(p.Dir)
+	if err != nil {
+		return proto.Session{}, err
+	}
 	d.mu.Lock()
 	if d.ending {
 		d.mu.Unlock()
@@ -452,69 +452,46 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 		d.mu.Unlock()
 		return proto.Session{}, fmt.Errorf("no session %q", p.Session)
 	}
-
-	finish := func(id string) proto.Session {
-		s.zoomed = ""
-		if !p.KeepFocus {
-			s.focus = id
-		}
-		info := d.sessionInfo(s)
-		info.CreatedPane = id
+	id, created, err := d.editorPaneLocked(s, p, file, dir)
+	if err != nil {
 		d.mu.Unlock()
-		d.changed()
-		return info
+		return proto.Session{}, err
 	}
+	s.zoomed = ""
+	if !p.KeepFocus {
+		s.focus = id
+	}
+	info := d.sessionInfo(s)
+	info.CreatedPane = id
+	d.mu.Unlock()
+	d.changed()
+	if created {
+		d.log.Printf("editor pane %s opened in %s", id, info.ID)
+	}
+	return info, nil
+}
 
-	// 1. Deduplication: focus (and optionally pin) an already-open pane for this file.
-	for _, existing := range s.panes {
-		existing.mu.Lock()
-		match := existing.info.Editor() && samePath(existing.info.File, file)
-		if match {
-			if p.Pin && existing.info.Preview {
-				existing.info.Preview = false
+// editorPaneLocked finds or makes the editor pane of s to show file in,
+// as openEditor says, and returns its id and whether it is new; d.mu is
+// held.
+func (d *Daemon) editorPaneLocked(s *session, p proto.EditorParams, file, dir string) (string, bool, error) {
+	for _, pn := range s.panes {
+		if pn.showsFile(file) {
+			if p.Pin {
+				pn.promote()
 			}
-			id := existing.info.ID
-			existing.mu.Unlock()
-			return finish(id), nil
+			return pn.info.ID, false, nil
 		}
-		existing.mu.Unlock()
 	}
-
-	// 2. Replace existing preview editor pane in place when opening as preview.
 	if !p.Pin {
-		for _, preview := range s.panes {
-			preview.mu.Lock()
-			if preview.info.Editor() && preview.info.Preview {
-				preview.info.File = file
-				preview.info.Rel = p.Rel
-				if dir != "" {
-					preview.info.Dir = dir
-				}
-				id := preview.info.ID
-				preview.mu.Unlock()
-				return finish(id), nil
+		for _, pn := range s.panes {
+			if pn.replacePreview(file, p.Rel, dir) {
+				return pn.info.ID, false, nil
 			}
-			preview.mu.Unlock()
 		}
 	}
-
-	// 3. Create a new editor pane anchored to Dir (or the session's Files root).
 	if dir == "" {
-		if s.worktree != nil && s.worktree.Path != "" {
-			dir = s.worktree.Path
-		} else if fp := focusedLocked(s); fp != nil {
-			fp.mu.Lock()
-			dir = fp.info.WorkDir()
-			fp.mu.Unlock()
-		}
-		if dir == "" {
-			for _, pr := range d.projects {
-				if pr.ID == s.project {
-					dir = pr.Dir
-					break
-				}
-			}
-		}
+		dir = d.filesRootLocked(s)
 	}
 	now := time.Now().UnixMilli()
 	pn, err := newPane(d, s.id, proto.Pane{
@@ -522,87 +499,132 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 		Status: proto.Idle, Since: now, Created: now,
 	})
 	if err != nil {
-		d.mu.Unlock()
-		return proto.Session{}, err
+		return "", false, err
 	}
-	firstID := ""
-	if len(s.panes) > 0 {
-		firstID = s.panes[0].info.ID
+	if s.layout == nil {
+		s.layout = &proto.Layout{Pane: s.panes[0].info.ID}
 	}
-	s.layout = s.layout.WrapRight(firstID, pn.info.ID, p.Ratio)
-	if s.layout.Leaf() {
-		s.layout = nil
-	}
+	s.layout = s.layout.WrapRight(pn.info.ID, p.Ratio)
 	s.panes = append(s.panes, pn)
 	d.panes[pn.info.ID] = pn
-	info := finish(pn.info.ID)
-	d.log.Printf("editor pane %s opened in %s", pn.info.ID, s.id)
-	return info, nil
+	return pn.info.ID, true, nil
 }
 
-// renameEditorFile updates open editor panes whose File matches From or lies
-// inside renamed directory From.
-func (d *Daemon) renameEditorFile(p proto.FileRenameParams) error {
-	if strings.TrimSpace(p.From) == "" || strings.TrimSpace(p.To) == "" {
-		return errors.New("pane.file: from and to are required")
+// filesRootLocked is the Files root a new editor pane of s anchors to when
+// the client names none (ADR 0001): the session's worktree, else its
+// focused pane's directory, else its project's; d.mu is held.
+func (d *Daemon) filesRootLocked(s *session) string {
+	if s.worktree != nil && s.worktree.Path != "" {
+		return s.worktree.Path
 	}
-	from := filepath.Clean(p.From)
-	to := filepath.Clean(p.To)
-	if from == to && p.FromRel == p.ToRel {
+	if fp := focusedLocked(s); fp != nil {
+		fp.mu.Lock()
+		dir := fp.info.WorkDir()
+		fp.mu.Unlock()
+		if dir != "" {
+			return dir
+		}
+	}
+	return d.projectDirLocked(s.project)
+}
+
+// projectDirLocked is a project's directory, "" for none; d.mu is held.
+func (d *Daemon) projectDirLocked(id string) string {
+	for _, pr := range d.projects {
+		if pr.ID == id {
+			return pr.Dir
+		}
+	}
+	return ""
+}
+
+// renameEditorFile follows a rename on the host (pane.file) in every
+// editor pane showing the file, or a file inside the folder, renamed. A
+// preview editor pane left showing the file another editor pane of its
+// session shows too closes: the session shows the file already.
+func (d *Daemon) renameEditorFile(p proto.FileRenameParams) error {
+	r, err := cleanRename(p)
+	if err != nil {
+		return err
+	}
+	if r.From == r.To {
 		return nil
 	}
-
 	changed := false
+	var closing []string
 	d.mu.Lock()
-	for _, pn := range d.panes {
-		if pn.renameFile(from, to, p.FromRel, p.ToRel) {
+	for _, s := range d.sessions {
+		moved := false
+		for _, pn := range s.panes {
+			if pn.renameFile(r) {
+				moved = true
+			}
+		}
+		if moved {
 			changed = true
+			if id := previewDuplicateLocked(s); id != "" {
+				closing = append(closing, id)
+			}
 		}
 	}
 	d.mu.Unlock()
 	if changed {
 		d.changed()
 	}
+	for _, id := range closing {
+		// Closed since, by a client, is closed as well.
+		d.removePane(id)
+	}
 	return nil
 }
 
-func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
+// cleanRename checks the rename a client tells of: From and To absolute,
+// cleaned and no volume's root, which no rename moves; the Files tree's
+// paths without slashes around them.
+func cleanRename(p proto.FileRenameParams) (proto.FileRenameParams, error) {
+	if strings.TrimSpace(p.From) == "" || strings.TrimSpace(p.To) == "" {
+		return p, errors.New("pane.file: from and to are required")
 	}
-	return a == b
+	r := proto.FileRenameParams{
+		From: filepath.Clean(p.From), To: filepath.Clean(p.To),
+		FromRel: strings.Trim(p.FromRel, "/"), ToRel: strings.Trim(p.ToRel, "/"),
+	}
+	if !filepath.IsAbs(r.From) || !filepath.IsAbs(r.To) {
+		return p, fmt.Errorf("pane.file: %s and %s must be absolute paths", p.From, p.To)
+	}
+	if volumeRoot(r.From) || volumeRoot(r.To) {
+		return p, fmt.Errorf("pane.file: %s to %s renames a volume's root", p.From, p.To)
+	}
+	return r, nil
 }
 
-// rewritePath rewrites path when it equals from or is inside directory from.
-func rewritePath(p, from, to string) (string, bool) {
-	if p == "" || from == "" {
-		return p, false
+// previewDuplicateLocked returns the preview editor pane of s when another
+// editor pane of s shows its file too, as a rename onto an open file
+// leaves them, and gives that pane the focus the preview had: the preview
+// is the replaceable one. Two pinned editor panes of a file both stay, for
+// the app to close one after asking about unsaved edits. d.mu is held.
+func previewDuplicateLocked(s *session) string {
+	var preview *pane
+	var file string
+	for _, pn := range s.panes {
+		pn.mu.Lock()
+		if pn.info.PaneKind() == proto.EditorPane && pn.info.Preview {
+			preview, file = pn, pn.info.File
+		}
+		pn.mu.Unlock()
 	}
-	from = strings.TrimRight(from, `/\`)
-	if from == "" {
-		return p, false
-	}
-	to = strings.TrimRight(to, `/\`)
-	if samePath(p, from) {
-		return to, true
-	}
-	if len(p) > len(from) && samePath(p[:len(from)], from) && (p[len(from)] == '/' || p[len(from)] == '\\') {
-		return to + p[len(from):], true
-	}
-	return p, false
-}
-
-// relativeToDir returns target relative to dir using forward slashes when
-// target lies inside dir, else "".
-func relativeToDir(dir, target string) string {
-	if dir == "" || target == "" {
+	if preview == nil {
 		return ""
 	}
-	rel, err := filepath.Rel(dir, target)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return ""
+	for _, pn := range s.panes {
+		if pn != preview && pn.showsFile(file) {
+			if s.focus == preview.info.ID {
+				s.focus = pn.info.ID
+			}
+			return preview.info.ID
+		}
 	}
-	return filepath.ToSlash(rel)
+	return ""
 }
 
 // removePane closes a pane; its session goes with its last pane.

@@ -273,7 +273,7 @@ func (a *App) divider(c *ui.Context, pal *palette, s *proto.Session, l *proto.La
 				a.layoutDrag.session, a.layoutDrag.split, a.layoutDrag.ratio = s.ID, key, r
 			}
 			a.layoutDrag.ratio += float64(delta / size)
-			l.Ratio = math.Min(math.Max(a.layoutDrag.ratio, 0.12), 0.88)
+			l.Ratio = math.Min(math.Max(a.layoutDrag.ratio, proto.MinRatio), proto.MaxRatio)
 		}
 	} else if a.layoutDrag.split == key && !d.Pressed() {
 		// Only the divider dragged saves the layout: another of the same

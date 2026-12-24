@@ -56,67 +56,103 @@ func TestDirName(t *testing.T) {
 	}
 }
 
-func TestEditorPaneModel(t *testing.T) {
-	if Version != 3 {
-		t.Fatalf("Version = %d, want 3", Version)
-	}
-
+// An editor pane is one with a file, and goes by the file's name, a
+// Windows host's as well; a pane with a page and a file, which kerod never
+// makes, is a browser's, whichever asks.
+func TestEditorPane(t *testing.T) {
 	term := Pane{ID: "t1", Shell: "zsh", Dir: "/src/kero"}
-	browser := Pane{ID: "b1", URL: "https://kero.sh", Title: "Kero", Dir: "/src/kero"}
+	browser := Pane{ID: "b1", URL: "https://kero.sh", Title: "Kero"}
 	unixEditor := Pane{ID: "e1", File: "/src/kero/internal/proto/proto.go", Rel: "internal/proto/proto.go", Dir: "/src/kero", Preview: true}
 	winEditor := Pane{ID: "e2", File: `C:\src\kero\main.go`, Rel: "main.go", Dir: `C:\src\kero`}
 
-	if term.Editor() || browser.Editor() {
-		t.Error("terminal or browser pane reported Editor() = true")
+	if term.Editor() || browser.Editor() || !unixEditor.Editor() || !winEditor.Editor() {
+		t.Error("Editor() tells a pane of a file wrong")
 	}
-	if !unixEditor.Editor() || !winEditor.Editor() {
-		t.Error("editor pane reported Editor() = false")
+	for _, c := range []struct {
+		pane Pane
+		want PaneKind
+	}{
+		{term, TerminalPane}, {browser, BrowserPane}, {unixEditor, EditorPane},
+		{Pane{URL: "https://kero.sh", File: "/src/a.go"}, BrowserPane},
+	} {
+		if got := c.pane.PaneKind(); got != c.want {
+			t.Errorf("PaneKind() of %+v = %v, want %v", c.pane, got, c.want)
+		}
 	}
 	if got := unixEditor.PaneName(); got != "proto.go" {
-		t.Errorf("unix editor PaneName() = %q, want %q", got, "proto.go")
+		t.Errorf("editor pane named %q, want proto.go", got)
 	}
 	if got := winEditor.PaneName(); got != "main.go" {
-		t.Errorf("windows editor PaneName() = %q, want %q", got, "main.go")
+		t.Errorf("Windows editor pane named %q, want main.go", got)
 	}
+}
 
-	// hasTerminal excludes both Browser and Editor panes.
+// Editor panes, like browser panes, are no terminal of their session's.
+func TestSessionOfEditorsHasNoTerminal(t *testing.T) {
+	term := Pane{ID: "t1", Shell: "zsh", Dir: "/src/kero"}
+	browser := Pane{ID: "b1", URL: "https://kero.sh"}
+	editor := Pane{ID: "e1", File: "/src/kero/a.go", Dir: "/src/kero"}
+	for _, c := range []struct {
+		panes []Pane
+		want  bool
+	}{
+		{[]Pane{editor}, false},
+		{[]Pane{browser, editor}, false},
+		{[]Pane{term, editor}, true},
+	} {
+		s := Session{Panes: c.panes}
+		if got := s.hasTerminal(); got != c.want {
+			t.Errorf("hasTerminal() of %+v = %v, want %v", c.panes, got, c.want)
+		}
+	}
+}
+
+// A session of editors alone goes by its focused editor's file, else its
+// first's; beside a terminal, an editor names it no more than a shell
+// does; and a session of browsers alone still goes by its lead's page,
+// focused or not.
+func TestSessionOfEditorsName(t *testing.T) {
+	term := Pane{ID: "t1", Shell: "zsh", Dir: "/src/kero"}
+	unixEditor := Pane{ID: "e1", File: "/src/kero/internal/proto/proto.go", Dir: "/src/kero"}
+	winEditor := Pane{ID: "e2", File: `C:\src\kero\main.go`, Dir: `C:\src\kero`}
+
 	editorOnly := Session{Pane: unixEditor, Panes: []Pane{unixEditor, winEditor}, Focus: "e2"}
-	if editorOnly.hasTerminal() {
-		t.Error("editor-only session reported hasTerminal() = true")
-	}
-	browserAndEditor := Session{Pane: unixEditor, Panes: []Pane{browser, unixEditor}, Focus: "e1"}
-	if browserAndEditor.hasTerminal() {
-		t.Error("browser+editor session reported hasTerminal() = true")
-	}
-	mixed := Session{Pane: unixEditor, Panes: []Pane{term, unixEditor}, Focus: "e1"}
-	if !mixed.hasTerminal() {
-		t.Error("mixed session reported hasTerminal() = false")
-	}
-
-	// Editor-only session DisplayName falls back to focused (or first) Editor Pane's PaneName.
 	if got := editorOnly.DisplayName(NameFocused); got != "main.go" {
-		t.Errorf("editor-only focused DisplayName = %q, want %q", got, "main.go")
+		t.Errorf("focused name %q, want main.go", got)
 	}
-	editorOnlyNoFocus := Session{Panes: []Pane{unixEditor, winEditor}}
-	if got := editorOnlyNoFocus.DisplayName(NameFocused); got != "proto.go" {
-		t.Errorf("editor-only first DisplayName = %q, want %q", got, "proto.go")
-	}
-	editorOnlyNamed := editorOnly
-	editorOnlyNamed.Name = "Review"
-	if got := editorOnlyNamed.DisplayName(NameFocused); got != "Review" {
-		t.Errorf("named editor-only DisplayName = %q, want %q", got, "Review")
+	if got := editorOnly.DisplayName(NameLead); got != "main.go" {
+		t.Errorf("lead name %q, want main.go", got)
 	}
 	if got := editorOnly.DisplayName(NameFolder); got != "kero" {
-		t.Errorf("editor-only folder DisplayName = %q, want %q", got, "kero")
+		t.Errorf("folder name %q, want kero", got)
+	}
+	if got := (&Session{Panes: []Pane{unixEditor, winEditor}}).DisplayName(NameFocused); got != "proto.go" {
+		t.Errorf("unfocused name %q, want the first editor's, proto.go", got)
+	}
+	browser := Pane{ID: "b1", URL: "https://kero.sh", Title: "Kero"}
+	besideBrowser := Session{Pane: unixEditor, Panes: []Pane{browser, unixEditor}, Focus: "b1"}
+	if got := besideBrowser.DisplayName(NameFocused); got != "proto.go" {
+		t.Errorf("name beside a browser %q, want the editor's, proto.go", got)
+	}
+	named := editorOnly
+	named.Name = "Review"
+	if got := named.DisplayName(NameFocused); got != "Review" {
+		t.Errorf("named session's name %q, want Review", got)
 	}
 
-	// Mixed session: Editor Pane must not override terminal/folder session name.
+	mixed := Session{Pane: unixEditor, Panes: []Pane{term, unixEditor}, Focus: "e1"}
 	if got := mixed.DisplayName(NameFocused); got != "kero" {
-		t.Errorf("mixed focused DisplayName = %q, want %q", got, "kero")
+		t.Errorf("name beside a terminal %q, want kero", got)
 	}
 	agent := Pane{ID: "a1", Process: "claude", Agent: "claude", Title: "Fix bug", Dir: "/src/kero", Status: Working}
 	mixedAgent := Session{Pane: agent, Panes: []Pane{agent, unixEditor}, Lead: "a1", Focus: "e1"}
 	if got := mixedAgent.DisplayName(NameFocused); got != "Fix bug" {
-		t.Errorf("mixed agent DisplayName = %q, want %q", got, "Fix bug")
+		t.Errorf("name beside an agent %q, want Fix bug", got)
+	}
+
+	docs := Pane{ID: "b2", URL: "https://kero.sh/docs", Title: "Docs", Unread: true}
+	browsers := Session{Pane: docs, Panes: []Pane{browser, docs}, Lead: "b2", Focus: "b1"}
+	if got := browsers.DisplayName(NameFocused); got != "Docs" {
+		t.Errorf("browsers' name %q, want the lead's page, Docs", got)
 	}
 }

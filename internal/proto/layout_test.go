@@ -92,17 +92,18 @@ func TestLayoutMoveSwap(t *testing.T) {
 	}
 }
 
+// A pane wrapped beside a layout goes right of all of it, taking the
+// ratio asked, half for none, within MinRatio and MaxRatio; the layout
+// wrapped is left as it was.
 func TestLayoutWrapRight(t *testing.T) {
-	// Wrapping a nil layout uses the existing single pane as left leaf.
-	var nilLayout *Layout
-	w := nilLayout.WrapRight("a", "e1", 0.4)
+	leaf := &Layout{Pane: "a"}
+	w := leaf.WrapRight("e1", 0.4)
 	if !w.Row || math.Abs(w.Ratio-0.6) > 1e-9 || !w.A.Leaf() || w.A.Pane != "a" || !w.B.Leaf() || w.B.Pane != "e1" {
-		t.Fatalf("nil wrap: %+v", w)
+		t.Fatalf("a leaf wrapped: %+v", w)
 	}
 
-	// Wrapping a multi-pane layout places the new pane on the right of the entire root.
-	root := (&Layout{Pane: "a"}).Split("a", "b", "down", 0.5)
-	wrapped := root.WrapRight("a", "e1", 0.35)
+	root := leaf.Split("a", "b", "down", 0.5)
+	wrapped := root.WrapRight("e1", 0.35)
 	if !wrapped.Row || math.Abs(wrapped.Ratio-0.65) > 1e-9 {
 		t.Fatalf("wrapped root: row=%v ratio=%v", wrapped.Row, wrapped.Ratio)
 	}
@@ -112,18 +113,20 @@ func TestLayoutWrapRight(t *testing.T) {
 	if got := wrapped.Panes(); !slices.Equal(got, []string{"a", "b", "e1"}) {
 		t.Fatalf("wrapped panes = %v", got)
 	}
+	wrapped.A.Ratio = 0.9
+	if root.Ratio == 0.9 {
+		t.Error("the wrapped layout shares its nodes with the original")
+	}
 
-	// Ratio defaulting and clamping.
-	for _, r := range []float64{0, -0.5, 1, 1.5, math.NaN()} {
-		got := nilLayout.WrapRight("a", "e1", r)
-		if math.Abs(got.Ratio-0.5) > 1e-9 {
-			t.Errorf("ratio %v -> root Ratio %v, want 0.5", r, got.Ratio)
+	for _, r := range []float64{0, -0.5, 1, 1.5} {
+		if got := leaf.WrapRight("e1", r); math.Abs(got.Ratio-0.5) > 1e-9 {
+			t.Errorf("ratio %v: root Ratio %v, want 0.5", r, got.Ratio)
 		}
 	}
-	if got := nilLayout.WrapRight("a", "e1", 0.01); math.Abs(got.Ratio-0.88) > 1e-9 {
-		t.Errorf("tiny ratio -> root Ratio %v, want 0.88", got.Ratio)
+	if got := leaf.WrapRight("e1", 0.01); math.Abs(got.Ratio-(1-MinRatio)) > 1e-9 {
+		t.Errorf("tiny ratio: root Ratio %v, want %v", got.Ratio, 1-MinRatio)
 	}
-	if got := nilLayout.WrapRight("a", "e1", 0.99); math.Abs(got.Ratio-0.12) > 1e-9 {
-		t.Errorf("huge ratio -> root Ratio %v, want 0.12", got.Ratio)
+	if got := leaf.WrapRight("e1", 0.99); math.Abs(got.Ratio-(1-MaxRatio)) > 1e-9 {
+		t.Errorf("huge ratio: root Ratio %v, want %v", got.Ratio, 1-MaxRatio)
 	}
 }
