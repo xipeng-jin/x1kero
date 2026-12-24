@@ -652,7 +652,7 @@ func TestChangesOpenFileIsOfThisMachineOnly(t *testing.T) {
 	rs.Pane = rs.Panes[0]
 	a.selectSession("rs-build")
 	a.toggleSide(sideChanges)
-	a.openView(rs, sideChanges, nil)
+	a.openView(rs)
 
 	ch = &a.side.changes
 	ch.base, ch.stamp = git.BaseHead, gitStamp(g)

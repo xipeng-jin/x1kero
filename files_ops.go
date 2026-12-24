@@ -220,22 +220,6 @@ func (a *App) renamed(h *host, r proto.FileRenameParams) {
 			a.toastEditorErr(h, err)
 		})
 	}
-	for _, v := range a.side.views {
-		fv := v.file
-		if fv == nil || a.hostOf(fv.pane) != h {
-			continue
-		}
-		if p, ok := h.rewritePath(fv.path, from, to); ok {
-			old := fv.path
-			fv.path = p
-			if rel, ok := rewriteRel(fv.rel); ok {
-				fv.rel = rel
-			}
-			if pathBase(old) != pathBase(p) {
-				refreshFileLanguage(fv)
-			}
-		}
-	}
 	fs := &a.side.files
 	prefix := filesKey(h, "")
 	for k := range fs.open {
@@ -248,15 +232,10 @@ func (a *App) renamed(h *host, r proto.FileRenameParams) {
 	}
 }
 
-// deleted invalidates cached file reads for open Editor Panes and legacy
-// viewers showing deletedPath (or a file inside it) on h: unmodified ones
-// reload and show "The file is gone", while dirty buffers keep their edits.
+// deleted invalidates cached file reads for open Editor Panes showing
+// deletedPath (or a file inside it) on h: unmodified ones reload and show
+// "The file is gone", while dirty buffers keep their edits.
 func (a *App) deleted(h *host, deletedPath string) {
-	for _, v := range a.side.views {
-		if fv := v.file; fv != nil && a.hostOf(fv.pane) == h && h.withinPath(fv.path, deletedPath) {
-			fv.fetched = time.Time{}
-		}
-	}
 	for _, ep := range a.editors {
 		if ep != nil && ep.file != nil && ep.host == h.name && h.withinPath(ep.file.path, deletedPath) {
 			ep.file.fetched = time.Time{}

@@ -86,10 +86,9 @@ type fileItem struct {
 // types its path there (insertPath).
 type fileDrag struct{ host, path string }
 
-// fileView is a file the viewer shows, as its text, or an Editor Pane
-// does (editor).
+// fileView is an Editor Pane's file state and text buffer.
 type fileView struct {
-	pane  string // a pane of the host it is on
+	pane  string // the Editor Pane's ID
 	path  string // on the host
 	rel   string // in the Files' root, which its header shows
 	st    *editor.State
@@ -100,17 +99,8 @@ type fileView struct {
 	// there any more, or one too large, or one that isn't text.
 	gone, large, binary bool
 	busy                bool
-	editor              bool
 	stamp               string
 	fetched             time.Time
-}
-
-// editKind is what fv's edits are kept as (editTarget, unsavedKey).
-func (fv *fileView) editKind() string {
-	if fv.editor {
-		return editorFiles
-	}
-	return sideFiles
 }
 
 // maxView bounds the files the viewer shows as text.
@@ -464,27 +454,6 @@ func (a *App) fetchDir(h *host, dir string, ignored bool, stamp string) *dirList
 	return l
 }
 
-// fileViewer is the viewer of a file of Files: its text, which it reads
-// again as the worktree changes, and every few seconds while an agent
-// works, while the user has no edits of it to save.
-func (a *App) fileViewer(c *ui.Context, pal *palette, s *proto.Session, fv *fileView) {
-	editing := a.refreshFile(c, s, fv)
-	h := a.hostOf(fv.pane)
-	dir, name := path.Split(fv.rel)
-	a.viewerHeader(c, pal, s, fileIcon, name, editing, func() {
-		if dir = strings.TrimSuffix(dir, "/"); dir != "" {
-			paneDir(c, pal, dir).Tooltip(fv.path)
-		}
-	}, func() {
-		a.wrapButton(c, pal)
-		if !h.remote() && !fv.gone {
-			full := fv.path
-			iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
-		}
-	})
-	a.fileBody(c, pal, fv, a.codeThemes(c, pal).card, nil)
-}
-
 // refreshFile reads fv's file again as its worktree changes, and every
 // few seconds while an agent works, unless the user has edits of it to
 // save, which it reports.
@@ -583,14 +552,14 @@ func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
 	}()
 }
 
-// showFile puts a file as read in its viewer, and with its first text the
-// user's edit of it backed up as the app last quit, if any.
+// showFile puts a file as read in its Editor Pane, and with its first
+// text the user's edit of it backed up as the app last quit, if any.
 func (a *App) showFile(fv *fileView, data []byte) {
 	first := fv.st == nil
 	fv.hash = git.Hash(data)
 	showFileText(fv, string(data))
 	if first {
-		a.restoreEdit(fv.editKind(), a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
+		a.restoreEdit(editorFiles, a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
 	}
 	// The text as loaded, edits restored and all, is no edit of the user's
 	// (pinOnEdit).
@@ -667,7 +636,7 @@ func (a *App) ensureEditor(p *proto.Pane) *editorPane {
 		ep = nil
 	}
 	if ep == nil {
-		ep = &editorPane{file: &fileView{pane: p.ID, path: p.File, editor: true}, host: a.hostOf(p.ID).name}
+		ep = &editorPane{file: &fileView{pane: p.ID, path: p.File}, host: a.hostOf(p.ID).name}
 		a.editors[p.ID] = ep
 	}
 	if ep.file.path == p.File {
@@ -714,21 +683,14 @@ func (a *App) focusedEditor(s *proto.Session) *editorPane {
 // paneUnsaved tells that a pane has edits to save: an Editor Pane's text.
 func (a *App) paneUnsaved(id string) bool {
 	ep := a.editors[id]
-	return ep != nil && ep.file.st != nil && ep.file.st.Buffer.Modified()
+	return ep != nil && a.editorTarget(ep).dirty()
 }
 
-// fileViewLive reports whether fv is still an Editor Pane's or the
-// viewer's, so that a read of it that comes after it went is dropped.
+// fileViewLive reports whether fv is still an open Editor Pane's, so that
+// a read of it that comes after it went is dropped.
 func (a *App) fileViewLive(fv *fileView) bool {
-	if ep := a.editors[fv.pane]; ep != nil && ep.file == fv {
-		return true
-	}
-	for _, v := range a.side.views {
-		if v.file == fv {
-			return true
-		}
-	}
-	return false
+	ep := a.editors[fv.pane]
+	return ep != nil && ep.file == fv
 }
 
 // pinPane makes a Preview Editor Pane a Pinned one.
@@ -808,7 +770,7 @@ func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *pro
 			}
 			// Alone in its session the pane has no close button to say it.
 			if !f.multi && a.paneUnsaved(p.ID) {
-				unsavedDot(c, pal).Description(locales.ViewerUnsaved())
+				unsavedDot(c, pal).Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved())
 			}
 			if dir != "" {
 				paneDir(c, pal, dir).Tooltip(p.File)

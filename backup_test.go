@@ -80,8 +80,8 @@ func TestBackupSigSteady(t *testing.T) {
 	a := testApp(t)
 	a.side.views = map[string]*sideView{
 		"s1": {kind: sideChanges},
-		"s2": {kind: sideFiles, file: &fileView{pane: "a", path: "/x/a.go"}},
-		"s3": {kind: sideFiles, file: &fileView{pane: "a", path: "/x/b.go"}},
+		"s2": {kind: sideChanges},
+		"s3": {kind: sideChanges},
 		"s4": {kind: sideChanges},
 	}
 	sig := a.backupSig()
@@ -97,15 +97,11 @@ func TestBackupSigSteady(t *testing.T) {
 // unbacked until the app quit.
 func TestBackupWriteIsRetried(t *testing.T) {
 	a := testApp(t)
-	s := &a.st.Sessions[0]
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/main.go", "main.go", false)
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
 	s.Panes[0].Git, s.Panes[1].Git = g, g
-	a.prefs.Side = sideFiles
-	disk := []byte("package main\n")
-	fv := &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go", fetched: time.Now(), stamp: gitStamp(g)}
-	a.showFile(fv, disk)
-	a.openView(s, sideFiles, fv)
-	fv.st.Buffer.Edit(editor.Edit{Start: 12, End: 12, Text: "\n\nfunc main() {}"})
+	fv.stamp = gitStamp(g)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// retry\n"})
 
 	// Nothing can be written where the backup's temp file goes.
 	if err := os.MkdirAll(backupPath()+".tmp", 0o700); err != nil {
@@ -202,15 +198,11 @@ func TestUnreadableBackupIsSaid(t *testing.T) {
 // second while the trouble goes on.
 func TestUnwritableBackupIsSaid(t *testing.T) {
 	a := testApp(t)
-	s := &a.st.Sessions[0]
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/main.go", "main.go", false)
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
 	s.Panes[0].Git, s.Panes[1].Git = g, g
-	a.prefs.Side = sideFiles
-	disk := []byte("package main\n")
-	fv := &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go", fetched: time.Now(), stamp: gitStamp(g)}
-	a.showFile(fv, disk)
-	a.openView(s, sideFiles, fv)
-	fv.st.Buffer.Edit(editor.Edit{Start: 12, End: 12, Text: "\n\nfunc main() {}"})
+	fv.stamp = gitStamp(g)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// unwritable\n"})
 
 	// Nothing can be written where the backup's temp file goes.
 	if err := os.MkdirAll(backupPath()+".tmp", 0o700); err != nil {
@@ -364,5 +356,150 @@ func TestBackupThatCannotBeRemovedIsSaid(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "unsaved.json")); string(b) != "old edits" {
 		t.Errorf("the backup was taken away: %q", b)
+	}
+}
+
+func TestLoadBackupIgnoresLegacySideFilesViewsAndPreservesUnsaved(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KERO_HOME", home)
+	t.Setenv("KERO_CONFIG", filepath.Join(home, "config"))
+
+	legacyJSON := `{
+		"views": {
+			"s1": {"kind": "files", "pane": "a", "path": "/tmp/demo/main.go", "rel": "main.go"},
+			"s2": {"kind": "changes"}
+		},
+		"unsaved": [
+			{"kind": "files", "pane": "a", "path": "/tmp/demo/main.go", "hash": "h-legacy", "text": "// legacy edit\n"},
+			{"kind": "editor", "pane": "e1", "path": "/tmp/demo/auth.go", "hash": "h-editor", "text": "// editor edit\n"},
+			{"kind": "files", "pane": "a", "path": "/tmp/demo/both.go", "hash": "h-old", "text": "// old\n"},
+			{"kind": "editor", "pane": "e2", "path": "/tmp/demo/both.go", "hash": "h-new", "text": "// new\n"},
+			{"kind": "changes", "scope": "/tmp/demo|head", "pane": "a", "path": "/tmp/demo/diff.go", "hash": "h-diff", "text": "// diff edit\n"}
+		]
+	}`
+	if err := os.WriteFile(backupPath(), []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newApp()
+	if a.pendingToast != "" {
+		t.Fatalf("unexpected toast loading legacy backup: %q", a.pendingToast)
+	}
+	if a.side.views["s1"] != nil {
+		t.Fatalf("legacy sideFiles view was not ignored: %+v", a.side.views["s1"])
+	}
+	if v := a.side.views["s2"]; v == nil || v.kind != sideChanges {
+		t.Fatalf("sideChanges view was not restored: %+v", v)
+	}
+	if len(a.side.backup.unsaved) != 5 {
+		t.Fatalf("preserved %d unsaved entries, want 5: %+v", len(a.side.backup.unsaved), a.side.backup.unsaved)
+	}
+
+	// Opening main.go in an Editor Pane restores its legacy sideFiles edit + base hash.
+	s := proto.Session{
+		ID: "s1", Project: "p1", Name: "demo",
+		Panes: []proto.Pane{
+			{ID: "e1", File: "/tmp/demo/main.go", Rel: "main.go", Dir: "/tmp/demo", Status: proto.Idle},
+			{ID: "e2", File: "/tmp/demo/auth.go", Rel: "auth.go", Dir: "/tmp/demo", Status: proto.Idle},
+			{ID: "e3", File: "/tmp/demo/both.go", Rel: "both.go", Dir: "/tmp/demo", Status: proto.Idle},
+		},
+		Focus: "e1",
+	}
+	a.st.Sessions = []proto.Session{s}
+
+	ep1 := a.ensureEditor(&a.st.Sessions[0].Panes[0])
+	a.showFile(ep1.file, []byte("package main\n"))
+	if got := bufferText(ep1.file.st.Buffer); got != "// legacy edit\n" || !ep1.file.st.Buffer.Modified() || ep1.file.hash != "h-legacy" {
+		t.Fatalf("legacy edit restored as %q (modified=%v hash=%q), want // legacy edit\\n (true, h-legacy)", got, ep1.file.st.Buffer.Modified(), ep1.file.hash)
+	}
+	if _, ok := a.side.backup.unsaved[unsavedKey(sideFiles, "", "", "/tmp/demo/main.go")]; ok {
+		t.Error("restored legacy edit stayed in backup map")
+	}
+
+	ep2 := a.ensureEditor(&a.st.Sessions[0].Panes[1])
+	a.showFile(ep2.file, []byte("package auth\n"))
+	if got := bufferText(ep2.file.st.Buffer); got != "// editor edit\n" || !ep2.file.st.Buffer.Modified() || ep2.file.hash != "h-editor" {
+		t.Fatalf("editor edit restored as %q (modified=%v hash=%q)", got, ep2.file.st.Buffer.Modified(), ep2.file.hash)
+	}
+
+	// When both editor and legacy files entries exist for the same path, editor wins.
+	ep3 := a.ensureEditor(&a.st.Sessions[0].Panes[2])
+	a.showFile(ep3.file, []byte("package both\n"))
+	if got := bufferText(ep3.file.st.Buffer); got != "// new\n" || ep3.file.hash != "h-new" {
+		t.Fatalf("both.go restored %q (hash=%q), want // new\\n (h-new)", got, ep3.file.hash)
+	}
+}
+
+func TestBackupMultiSessionEditorsAndChangesViews(t *testing.T) {
+	a := testApp(t)
+	s1, fv1 := withEditorPane(a, "e1", "/tmp/demo/main.go", "main.go", false)
+	fv1.hash = "h1"
+	fv1.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// local s1\n"})
+
+	// Second session on a remote host with the same file path.
+	box := &host{name: "devbox", conn: connReady, loaded: true}
+	a.hosts = append(a.hosts, box)
+	s2 := proto.Session{
+		ID: "s2", Project: "p2", Name: "remote",
+		Panes: []proto.Pane{{ID: "e2", File: "/tmp/demo/main.go", Rel: "main.go", Dir: "/tmp/demo", Status: proto.Idle}},
+		Focus: "e2",
+	}
+	a.mergeState(box, proto.State{
+		Projects: []proto.Project{{ID: "p2", Name: "demo", Dir: "/tmp/demo"}},
+		Sessions: []proto.Session{s2},
+	})
+	ep2 := a.ensureEditor(&a.session("s2").Panes[0])
+	ep2.file.fetched = time.Now()
+	ep2.file.hash = "h2"
+	showFileText(ep2.file, "package remote\n")
+	ep2.file.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// remote s2\n"})
+
+	// Changes Diff Viewer open on s1 with a dirty diff.
+	s1 = a.session("s1")
+	s1.Panes[0].Git = &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main"}
+	a.side.views = map[string]*sideView{"s1": {kind: sideChanges}}
+	scope := changesScope(&s1.Panes[0], git.BaseHead)
+	a.side.changes.base = git.BaseHead
+	sf := &sideFile{pane: "a", scope: scope, root: "/tmp/demo", f: proto.GitFile{Path: "diff.go"}}
+	a.showText(sf, proto.GitText{Old: "package demo\n", New: "package demo\n", Hash: "h3"})
+	sf.d.New.Edit(editor.Edit{Start: 0, End: 0, Text: "// diff\n"})
+	a.side.changes.files = map[string]*sideFile{scope + "|diff.go": sf}
+
+	// backupSig must stay deterministic with same-path editors across hosts.
+	sig := a.backupSig()
+	for range 100 {
+		if got := a.backupSig(); got != sig {
+			t.Fatalf("backupSig fluctuated: %q vs %q", sig, got)
+		}
+	}
+
+	// Hot-exit writes unsaved.json with no confirmation prompt.
+	a.backupOnQuit()
+	if a.confirm != nil {
+		t.Fatalf("backupOnQuit prompted %+v", a.confirm)
+	}
+
+	// Reload in a fresh App instance.
+	b := newApp()
+	if len(b.side.views) != 1 || b.side.views["s1"] == nil || b.side.views["s1"].kind != sideChanges {
+		t.Fatalf("restored views = %+v, want only s1 sideChanges", b.side.views)
+	}
+	if len(b.side.backup.unsaved) != 3 {
+		t.Fatalf("restored unsaved count = %d, want 3: %+v", len(b.side.backup.unsaved), b.side.backup.unsaved)
+	}
+
+	// Reopened Editor Panes restore their respective host's unsaved buffer and hash.
+	b.hosts = append(b.hosts, &host{name: "devbox", conn: connReady, loaded: true})
+	b.st = a.st
+	b.owner = map[string]*host{"s1": b.local(), "a": b.local(), "e1": b.local(), "s2": b.hosts[1], "e2": b.hosts[1]}
+	rp1 := b.ensureEditor(b.session("s1").PaneByID("e1"))
+	b.showFile(rp1.file, []byte("package auth\n"))
+	if !strings.HasPrefix(bufferText(rp1.file.st.Buffer), "// local s1\n") || rp1.file.hash != "h1" {
+		t.Fatalf("local e1 restored %q (hash=%q)", bufferText(rp1.file.st.Buffer), rp1.file.hash)
+	}
+	rp2 := b.ensureEditor(b.session("s2").PaneByID("e2"))
+	b.showFile(rp2.file, []byte("package remote\n"))
+	if !strings.HasPrefix(bufferText(rp2.file.st.Buffer), "// remote s2\n") || rp2.file.hash != "h2" {
+		t.Fatalf("remote e2 restored %q (hash=%q)", bufferText(rp2.file.st.Buffer), rp2.file.hash)
 	}
 }

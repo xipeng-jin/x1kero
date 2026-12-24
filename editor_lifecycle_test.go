@@ -65,7 +65,7 @@ func TestEditorRatio(t *testing.T) {
 	if got := a.panesRowWidth(s); got != 1000 {
 		t.Errorf("panesRowWidth without viewer = %v, want 1000", got)
 	}
-	a.openView(s, sideChanges, nil)
+	a.openView(s)
 	want := float32(1000) - a.sideWidth(1000) - paneGap
 	if got := a.panesRowWidth(s); got != want {
 		t.Errorf("panesRowWidth with Diff Viewer = %v, want %v", got, want)
@@ -856,20 +856,6 @@ func TestRightSidebarAndDiffViewerDecoupledFromEditorPanes(t *testing.T) {
 	if a.session("s1").PaneByID("e1") == nil {
 		t.Fatal("changes.toggle off closed Editor Pane e1")
 	}
-
-	// Hiding Files closes a file viewer it opened (as a backup restores),
-	// still leaving the Editor Pane open.
-	a.showTab(sideFiles)
-	a.openView(a.session("s1"), sideFiles, &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go"})
-	tt.Frame()
-	a.run("files.toggle", nil)
-	tt.Frame()
-	if a.viewOf(a.session("s1")) != nil {
-		t.Fatal("files.toggle off left the Files viewer open")
-	}
-	if a.session("s1").PaneByID("e1") == nil {
-		t.Fatal("files.toggle off closed Editor Pane e1")
-	}
 }
 
 func TestFilesTreeHighlightsFocusedEditorPane(t *testing.T) {
@@ -894,18 +880,6 @@ func TestFilesTreeHighlightsFocusedEditorPane(t *testing.T) {
 	s.Focus = "e1"
 	if got := highlighted(); got != "/tmp/demo/internal/auth.go" {
 		t.Errorf("highlight with e1 focused = %q, want /tmp/demo/internal/auth.go", got)
-	}
-
-	// Even if a legacy sideFiles viewer is open, focused Terminal does not highlight it
-	// and focused Editor Pane highlights the Editor Pane's file.
-	a.openView(s, sideFiles, &fileView{pane: "a", path: "/tmp/demo/other.go", rel: "other.go"})
-	if got := highlighted(); got != "/tmp/demo/internal/auth.go" {
-		t.Errorf("highlight with e1 focused and sideView = %q, want /tmp/demo/internal/auth.go", got)
-	}
-	a.focus[s.ID] = "a"
-	s.Focus = "a"
-	if got := highlighted(); got != "" {
-		t.Errorf("highlight with terminal focused and sideView = %q, want empty", got)
 	}
 }
 

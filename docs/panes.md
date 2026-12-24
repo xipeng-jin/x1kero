@@ -19,7 +19,7 @@ Split a session to run things side by side: an agent on the left, its dev server
 
 **Zoom** fills the session with one pane; press it again to bring the others back.
 
-In the sidebar, a split session's row shows how many panes it has, after its name. Click the count to list the panes under the row, each with its program, its name, its branch or folder when it differs, and its status; it tells which pane needs you. Click a pane there to go to it, or right-click it to zoom or close it. Click the count again to fold them back.
+In the sidebar, a split session's row shows how many panes it has, after its name. Click the count to list the panes under the row, each with its program (or file icon for an editor pane), its name (italic for a preview editor pane), its branch or folder when it differs, and its status or unsaved dot; it tells which pane needs you. Click a pane there to go to it, or right-click it to pin, zoom, or close it. Click the count again to fold them back.
 
 When a pane's program exits, the pane stays so you can read its output. **Restart Pane** starts its shell again in the same directory.
 
@@ -44,6 +44,14 @@ kero split --right --ratio 0.3 -- go test ./... -count=1
 | `--json`                              | Print the session as JSON                      |
 
 Run inside Kero, `kero split` splits the pane it runs in. Elsewhere, name a target: `kero split my-session --down`.
+
+## Editor panes
+
+An editor pane opens a file from the right sidebar's **Files** tab directly inside your session's split layout. It splits, drags, swaps, resizes, zooms, moves with pane shortcuts, dims when unfocused, and comes back when Kero restarts, just like any other pane. Hiding the right sidebar or opening the **Changes** diff viewer leaves open editor panes in place.
+
+- **Preview and pinned:** Single-clicking a file in **Files** opens or replaces the session's one **preview** editor pane (shown with an italic title). Clicking a file that is already open focuses it instead of opening a duplicate. Double-clicking a file in **Files**, creating a new file, editing the file, dragging or swapping the pane, double-clicking the pane's filename, or choosing **Pin Pane** from its sidebar menu pins it (regular title) so opening other files keeps it open. Zooming a preview pane or closing its sibling panes leaves it as a preview pane.
+- **Saving and closing:** Press <kbd>⌘</kbd> <kbd>S</kbd> (<kbd>Ctrl</kbd> <kbd>S</kbd> in editors or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> on Windows and Linux) to save, and <kbd>⌘</kbd> <kbd>F</kbd> to find in the file. Closing an editor pane or a session with unsaved changes asks whether to save them first; quitting Kero (<kbd>⌘</kbd> <kbd>Q</kbd>) keeps open editor panes and their unsaved edits for the next launch without asking.
+- **Editor-only sessions:** Closing all terminal panes in a session leaves its editor panes open and functional. Each editor pane stays anchored to the session's working folder, so **Files**, **Changes**, and splitting a new terminal keep working.
 
 ## Browser panes
 

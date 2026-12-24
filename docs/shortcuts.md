@@ -41,6 +41,7 @@ On Windows and Linux, <kbd>Ctrl</kbd> with a letter belongs to the shell (<kbd>C
 
 | Action        | macOS                     | Windows & Linux                               | Action id        |
 | ------------- | ------------------------- | --------------------------------------------- | ---------------- |
+| Save          | <kbd>⌘</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> (<kbd>Ctrl</kbd> <kbd>S</kbd> in editors) | `editor.save`    |
 | Find…         | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | `find.open`      |
 | Find Next     | <kbd>⌘</kbd> <kbd>G</kbd> | –                                             | `find.next`      |
 | Find Previous | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> | –                                 | `find.previous`  |

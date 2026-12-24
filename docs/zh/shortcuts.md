@@ -41,6 +41,7 @@ description: Kero 的默认键盘快捷键，以及用于重新绑定的操作 i
 
 | 操作          | macOS                     | Windows 和 Linux                              | 操作 id          |
 | ------------- | ------------------------- | --------------------------------------------- | ---------------- |
+| 保存          | <kbd>⌘</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd>（编辑器内为 <kbd>Ctrl</kbd> <kbd>S</kbd>） | `editor.save`    |
 | 查找…         | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | `find.open`      |
 | 查找下一个    | <kbd>⌘</kbd> <kbd>G</kbd> | –                                             | `find.next`      |
 | 查找上一个    | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> | –                                | `find.previous`  |

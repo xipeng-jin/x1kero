@@ -29,9 +29,10 @@ type edited struct {
 	saving bool
 }
 
-// editTarget is a text the user edits in the viewer, and its file.
+// editTarget is a text the user edits in an Editor Pane or the Diff Viewer,
+// and its file.
 type editTarget struct {
-	kind   string // sideFiles, sideChanges for a diff's, or editorFiles for an Editor Pane's
+	kind   string // sideChanges for a diff's, or editorFiles for an Editor Pane's
 	name   string // as prompts say it
 	pane   string // a pane of the host the file is on
 	host   string // that host's name, "" for this machine
@@ -55,13 +56,13 @@ const editorFiles = "editor"
 // dirty tells that the text has edits to save.
 func (t editTarget) dirty() bool { return t.buf != nil && t.buf.Modified() && !t.gone }
 
-// fileTarget is a file of Files the viewer shows, or an Editor Pane's.
+// fileTarget is an Editor Pane's file.
 func (a *App) fileTarget(fv *fileView) editTarget {
 	name := pathBase(fv.rel)
 	if name == "" {
 		name = pathBase(fv.path)
 	}
-	t := editTarget{kind: fv.editKind(), name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
+	t := editTarget{kind: editorFiles, name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
 		reload: func() { fv.fetched = time.Time{} }}
 	if fv.st != nil {
 		t.buf = fv.st.Buffer
@@ -91,6 +92,23 @@ func (a *App) editorTargets(panes ...string) []editTarget {
 	return ts
 }
 
+// sessionTargets are the texts of s with edits to save: its dirty Editor
+// Panes, plus any dirty diffs in its open Diff Viewer.
+func (a *App) sessionTargets(s *proto.Session) []editTarget {
+	if s == nil {
+		return nil
+	}
+	panes := make([]string, len(s.Panes))
+	for i := range s.Panes {
+		panes[i] = s.Panes[i].ID
+	}
+	ts := a.editorTargets(panes...)
+	if v := a.viewOf(s); v != nil {
+		ts = append(ts, a.viewTargets(v, s)...)
+	}
+	return ts
+}
+
 // diffTarget is the new side of a file's diff.
 func (a *App) diffTarget(sf *sideFile) editTarget {
 	t := editTarget{kind: sideChanges, name: pathBase(sf.f.Path), pane: sf.pane, host: sf.host, scope: sf.scope,
@@ -107,16 +125,10 @@ func (a *App) diffTarget(sf *sideFile) editTarget {
 
 func pathBase(p string) string { return p[strings.LastIndexAny(p, `/\`)+1:] }
 
-// viewTargets are the texts of a viewer with edits to save: its file, or
-// its diffs.
+// viewTargets are the diffs of the Changes Diff Viewer with edits to save.
 func (a *App) viewTargets(v *sideView, s *proto.Session) []editTarget {
 	var ts []editTarget
-	if v.kind == sideFiles {
-		if v.file != nil {
-			if t := a.fileTarget(v.file); t.dirty() {
-				ts = append(ts, t)
-			}
-		}
+	if v == nil || v.kind != sideChanges {
 		return ts
 	}
 	// The diffs of the list the viewer shows: those of another
@@ -133,17 +145,10 @@ func (a *App) viewTargets(v *sideView, s *proto.Session) []editTarget {
 	return ts
 }
 
-// allTargets are every text with edits to save, of every session's
-// viewer and every Editor Pane.
+// allTargets are every text with edits to save, across the Diff Viewer
+// and every open Editor Pane.
 func (a *App) allTargets() []editTarget {
 	var ts []editTarget
-	for _, v := range a.side.views {
-		if v.file != nil {
-			if t := a.fileTarget(v.file); t.dirty() {
-				ts = append(ts, t)
-			}
-		}
-	}
 	for _, sf := range a.side.changes.files {
 		if t := a.diffTarget(sf); t.dirty() {
 			ts = append(ts, t)
@@ -162,14 +167,14 @@ func (a *App) saveTarget(t editTarget) {
 	}
 }
 
-// saveFocusedEdit saves the text the user is in: the viewer's while it
-// has the keyboard, else the focused Editor Pane's.
+// saveFocusedEdit saves the text the user is in: the Diff Viewer's while
+// it has the keyboard, else the focused Editor Pane's.
 func (a *App) saveFocusedEdit(s *proto.Session) {
 	if s == nil {
 		return
 	}
-	if v := a.viewOf(s); a.side.focused && v != nil {
-		a.saveFocused(v)
+	if a.side.focused && a.viewOf(s) != nil {
+		a.saveFocused()
 		return
 	}
 	if ep := a.focusedEditor(s); ep != nil {
@@ -177,16 +182,11 @@ func (a *App) saveFocusedEdit(s *proto.Session) {
 	}
 }
 
-// saveFocused saves the text the viewer's keyboard is in: its file, or
-// the diff last focused.
-func (a *App) saveFocused(v *sideView) {
-	var t editTarget
-	if v.kind == sideFiles && v.file != nil {
-		t = a.fileTarget(v.file)
-	} else if sf := a.side.changes.focus; sf != nil {
-		t = a.diffTarget(sf)
+// saveFocused saves the diff last focused in the Changes Diff Viewer.
+func (a *App) saveFocused() {
+	if sf := a.side.changes.focus; sf != nil {
+		a.saveTarget(a.diffTarget(sf))
 	}
-	a.saveTarget(t)
 }
 
 // saveTargets saves texts, then runs then once every one is saved: not

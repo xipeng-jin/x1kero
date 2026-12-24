@@ -67,16 +67,17 @@ func (a *App) run(id string, args map[string]string) {
 	case "pane.close":
 		a.closeFocused()
 	case "session.close":
+		if a.confirm != nil && a.from == nil {
+			break
+		}
 		a.closeSession(a.selected, true)
 	case "editor.save":
 		a.saveFocusedEdit(s)
 	case "find.open":
-		// In the viewer, its file's find bar, or its diff's: none while it
-		// has neither, as its keyboard is still the viewer's.
+		// In the Changes Diff Viewer, its diff's find bar: none while it
+		// has none, as its keyboard is still the viewer's.
 		if v := a.viewOf(s); a.side.focused && v != nil {
-			if v.kind == sideFiles && v.file != nil && v.file.st != nil {
-				v.file.st.Find("")
-			} else if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
+			if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
 				f.d.Find("")
 			}
 			break

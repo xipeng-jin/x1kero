@@ -973,7 +973,7 @@ func (a *App) closePane(s *proto.Session, pane string, ask bool) {
 	// viewer does. Its pane closes once they are, or the user says not to.
 	if ts := a.editorTargets(pane); ask && len(ts) > 0 {
 		sid := s.ID
-		a.askToSave(ts, func() { a.defer_(func() { a.closePane(a.session(sid), pane, false) }) })
+		a.askToSave(ts, func() { a.defer_(func() { a.closePane(a.session(sid), pane, true) }) })
 		return
 	}
 	if ask && a.set.ConfirmClose && p.Status != proto.Exited && p.Process != "" {

@@ -158,7 +158,7 @@ func (a *App) changesTree(c *ui.Context, pal *palette, s *proto.Session, cf *cha
 				return
 			}
 			ch.reveal = f.Path
-			a.openView(s, sideChanges, nil)
+			a.openView(s)
 		})
 		drag(row, f.Path)
 	}).Grow(1).MinHeight(0).Padding(0, 10, 16, 10)

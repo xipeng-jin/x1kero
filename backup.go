@@ -18,15 +18,17 @@ import (
 	"kero/locales"
 )
 
-// The viewer's edits not saved outlast the app, as VS Code's hot exit
-// keeps them: quitting asks nothing, and the next launch shows them as it
-// left them, not saved still. The app writes them, with what each
-// session's viewer showed, to unsaved.json, a moment after the user
-// pauses typing, so that a crash loses no more than that, and as it
-// quits. An edit comes back as its file's text loads, in Files or in a
-// diff of Changes, and with the hash of the file it was made on, so that
-// saving it over a file changed meanwhile asks first (askOverwrite);
-// until then it stays in the file.
+// The editors' and Diff Viewer's edits not saved outlast the app, as
+// VS Code's hot exit keeps them: quitting asks nothing, and the next
+// launch shows them as it left them, not saved still. Open Editor Panes
+// are persisted by kerod in state.json; the desktop app writes open
+// Changes Diff Viewers and all unsaved texts (for Editor Panes and diffs)
+// to unsaved.json, a moment after the user pauses typing, so that a crash
+// loses no more than that, and as it quits. An edit comes back as its
+// file's text loads, in an Editor Pane or in a diff of Changes, and with
+// the hash of the file it was made on, so that saving it over a file
+// changed meanwhile asks first (askOverwrite); until then it stays in the
+// file.
 
 // backupDelay is how long the user pauses typing before their edits are
 // backed up.
@@ -39,13 +41,9 @@ type viewerBackup struct {
 	Unsaved []unsavedText         `json:"unsaved,omitempty"`
 }
 
-// viewBackup is what a session's viewer shows: the diffs of Changes, or a
-// file of Files.
+// viewBackup is what a session's viewer shows: the diffs of Changes.
 type viewBackup struct {
 	Kind string `json:"kind"`
-	Pane string `json:"pane,omitempty"` // the file's
-	Path string `json:"path,omitempty"`
-	Rel  string `json:"rel,omitempty"`
 }
 
 // unsavedText is a text the user edited and didn't save: a file of
@@ -114,20 +112,16 @@ func (a *App) loadBackup() {
 		a.side.backup.unsaved[u.key()] = u
 	}
 	for sid, v := range vb.Views {
-		if v.Kind != sideChanges && v.Kind != sideFiles {
+		// Only the Changes Diff Viewer lives in Views now; legacy sideFiles
+		// entries are ignored cleanly while their Unsaved edits stay kept
+		// above so they still restore when those files load.
+		if v.Kind != sideChanges {
 			continue
 		}
 		if a.side.views == nil {
 			a.side.views = map[string]*sideView{}
 		}
-		sv := &sideView{kind: v.Kind}
-		if v.Path != "" {
-			sv.file = &fileView{pane: v.Pane, path: v.Path, rel: v.Rel}
-		}
-		if v.Kind == sideFiles && sv.file == nil {
-			continue
-		}
-		a.side.views[sid] = sv
+		a.side.views[sid] = &sideView{kind: sideChanges}
 	}
 }
 
@@ -136,6 +130,12 @@ func (a *App) loadBackup() {
 func (a *App) restoreEdit(kind string, h *host, scope, path string, b *editor.Buffer, hash *string) {
 	key := unsavedKey(kind, h.name, scope, path)
 	u, ok := a.side.backup.unsaved[key]
+	if !ok && kind == editorFiles {
+		// Legacy unsaved.json entries from the removed sideFiles viewer
+		// restore into Editor Panes when those files load.
+		key = unsavedKey(sideFiles, h.name, scope, path)
+		u, ok = a.side.backup.unsaved[key]
+	}
 	if !ok {
 		return
 	}
@@ -155,18 +155,14 @@ func (a *App) keepUnsaved(t editTarget) {
 	a.side.backup.unsaved[u.key()] = u
 }
 
-// backupNow is the backup of the viewers as they are.
+// backupNow is the backup of open Diff Viewers and unsaved texts as they are.
 func (a *App) backupNow() viewerBackup {
 	vb := viewerBackup{Views: map[string]viewBackup{}}
 	for sid, v := range a.side.views {
-		if v.kind == "" {
+		if v.kind != sideChanges {
 			continue
 		}
-		b := viewBackup{Kind: v.kind}
-		if f := v.file; f != nil {
-			b.Pane, b.Path, b.Rel = f.pane, f.path, f.rel
-		}
-		vb.Views[sid] = b
+		vb.Views[sid] = viewBackup{Kind: v.kind}
 	}
 	for _, t := range a.allTargets() {
 		vb.Unsaved = append(vb.Unsaved, a.unsavedOf(t))
@@ -181,7 +177,12 @@ func (a *App) backupNow() viewerBackup {
 	for _, u := range a.side.backup.unsaved {
 		vb.Unsaved = append(vb.Unsaved, u)
 	}
-	slices.SortFunc(vb.Unsaved, func(x, y unsavedText) int { return strings.Compare(x.key(), y.key()) })
+	slices.SortFunc(vb.Unsaved, func(x, y unsavedText) int {
+		if c := strings.Compare(x.key(), y.key()); c != 0 {
+			return c
+		}
+		return strings.Compare(x.Pane, y.Pane)
+	})
 	return vb
 }
 
@@ -190,9 +191,9 @@ func (a *App) unsavedOf(t editTarget) unsavedText {
 	return unsavedText{Kind: t.kind, Host: t.host, Scope: t.scope, Pane: t.pane, Path: t.path, Hash: *t.hash, Text: bufferText(t.buf)}
 }
 
-// backupSig is what the backup is of, cheaply: each viewer's, and each
-// text's with edits, at its version. The entries are sorted: the maps
-// yield them in any order, and a signature that changed with nothing
+// backupSig is what the backup is of, cheaply: each Diff Viewer's, and
+// each text's with edits, at its version. The entries are sorted: the
+// maps yield them in any order, and a signature that changed with nothing
 // changed would read as the user typing on, and the write would wait
 // for a pause that never comes.
 func (a *App) backupSig() string {
@@ -203,22 +204,29 @@ func (a *App) backupSig() string {
 	}
 	slices.Sort(sids)
 	for _, sid := range sids {
-		if v := a.side.views[sid]; v.kind != "" {
-			fmt.Fprint(&b, sid, v.kind)
-			if v.file != nil {
-				b.WriteString(v.file.path)
-			}
-			b.WriteByte(0)
+		if v := a.side.views[sid]; v.kind == sideChanges {
+			fmt.Fprint(&b, sid, v.kind, "\x00")
 		}
 	}
 	ts := a.allTargets()
 	slices.SortFunc(ts, func(x, y editTarget) int {
-		return strings.Compare(x.kind+"\x00"+x.scope+"\x00"+x.path, y.kind+"\x00"+y.scope+"\x00"+y.path)
+		return strings.Compare(
+			x.kind+"\x00"+x.host+"\x00"+x.scope+"\x00"+x.pane+"\x00"+x.path,
+			y.kind+"\x00"+y.host+"\x00"+y.scope+"\x00"+y.pane+"\x00"+y.path,
+		)
 	})
 	for _, t := range ts {
-		fmt.Fprint(&b, t.kind, t.scope, t.path, t.buf.Version(), *t.hash, "\x00")
+		fmt.Fprint(&b, t.kind, "\x00", t.host, "\x00", t.scope, "\x00", t.pane, "\x00", t.path, "\x00", t.buf.Version(), "\x00", *t.hash, "\x00")
 	}
-	fmt.Fprint(&b, len(a.side.backup.unsaved))
+	ukeys := make([]string, 0, len(a.side.backup.unsaved))
+	for k := range a.side.backup.unsaved {
+		ukeys = append(ukeys, k)
+	}
+	slices.Sort(ukeys)
+	for _, k := range ukeys {
+		u := a.side.backup.unsaved[k]
+		fmt.Fprint(&b, k, "\x00", u.Hash, "\x00", len(u.Text), "\x00")
+	}
 	return b.String()
 }
 

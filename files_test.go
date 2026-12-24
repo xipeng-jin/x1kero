@@ -170,8 +170,8 @@ func TestFilesTab(t *testing.T) {
 	}
 }
 
-// Close takes the viewer while it has the keyboard, not the pane beside it;
-// else the pane, viewer or not.
+// Close takes the Diff Viewer while it has the keyboard, not the pane
+// beside it; else the pane, viewer or not.
 func TestCloseInViewer(t *testing.T) {
 	a := testApp(t)
 	s := &a.st.Sessions[0]
@@ -179,6 +179,14 @@ func TestCloseInViewer(t *testing.T) {
 	s.Panes[0].Git, s.Panes[1].Git = g, g
 	s.Panes[0].Process, s.Panes[1].Process = "", ""
 	a.prefs.Side = sideFiles
+	ch := &a.side.changes
+	scope := changesScope(&s.Panes[0], git.BaseHead)
+	list := func() {
+		ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
+		ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "main.go", Status: "modified", Added: 1}}}
+		ch.fetched = time.Now()
+	}
+	list()
 	panes := len(s.Panes)
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
@@ -186,7 +194,8 @@ func TestCloseInViewer(t *testing.T) {
 	tt.Frame()
 	open := func() *sideView {
 		t.Helper()
-		a.openView(s, sideFiles, &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go"})
+		list()
+		a.openView(s)
 		a.focusViewer()
 		tt.Frame()
 		tt.Frame()
@@ -198,11 +207,14 @@ func TestCloseInViewer(t *testing.T) {
 	}
 
 	// With edits it asks first, and pressing it again doesn't reach the pane.
-	fv := open().file
-	fv.fetched = time.Now()
-	showFileText(fv, "package main\n")
+	open()
+	sf := ch.files[scope+"|main.go"]
+	if sf == nil {
+		t.Fatal("no diff of main.go")
+	}
+	a.showText(sf, proto.GitText{Old: "package main\n", New: "package main\n", Hash: "h1"})
 	tt.Frame()
-	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Main.\n"})
+	sf.d.New.Edit(editor.Edit{Start: 0, End: 0, Text: "// Main.\n"})
 	tt.Frame()
 	a.run("pane.close", nil)
 	tt.Frame()
@@ -419,9 +431,7 @@ func TestCloseInBrowserBesideViewer(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	tt.Frame()
-	fv := &fileView{pane: s.Panes[0].ID, path: "/tmp/a.go", rel: "a.go", fetched: time.Now()}
-	a.showFile(fv, []byte("package a\n"))
-	a.openView(s, sideFiles, fv)
+	a.openView(s)
 	a.focusViewer()
 	tt.Frame()
 	tt.Frame()
@@ -444,16 +454,15 @@ func TestCloseInBrowserBesideViewer(t *testing.T) {
 	}
 }
 
-// The button above a file of Files wraps its long lines, then stops, as
+// The button above an Editor Pane wraps its long lines, then stops, as
 // it does the diffs', keeping wrap-lines.
 func TestWrapFile(t *testing.T) {
 	a := testApp(t)
-	s := &a.st.Sessions[0]
+	s, fv := withEditorPane(a, "e1", "/tmp/a.go", "a.go", false)
+	showFileText(fv, "package a\n\nvar s = \""+strings.Repeat("a long line ", 30)+"\"\n")
+	a.focus[s.ID] = "e1"
+	s.Focus = "e1"
 	tt := ui.NewTester(a.view, 1280, 720)
-	tt.Frame()
-	fv := &fileView{pane: s.Panes[0].ID, path: "/tmp/a.go", rel: "a.go", fetched: time.Now()}
-	a.showFile(fv, []byte("package a\n\nvar s = \""+strings.Repeat("a long line ", 30)+"\"\n"))
-	a.openView(s, sideFiles, fv)
 	tt.Frame()
 
 	for _, want := range []bool{true, false} {
@@ -516,13 +525,16 @@ func TestViewerEdits(t *testing.T) {
 		}
 	}
 
-	// A file of Files, with \r\n line endings, an agent working.
-	a.prefs.Side = sideFiles
-	s.Panes[1].Status = proto.Working
-	fv := &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go", fetched: time.Now(), stamp: gitStamp(g)}
+	// An Editor Pane, with \r\n line endings, an agent working.
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/main.go", "main.go", false)
+	s.Panes[0].Git, s.Panes[1].Git = g, g
+	s.Panes[0].Status = proto.Working
+	fv.stamp = gitStamp(g)
 	fv.hash = git.Hash([]byte("package main\r\n"))
+	fv.st = nil
 	showFileText(fv, "package main\r\n")
-	a.openView(s, sideFiles, fv)
+	a.focus[s.ID] = "e1"
+	s.Focus = "e1"
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	a.local().cl = cl
@@ -530,7 +542,7 @@ func TestViewerEdits(t *testing.T) {
 		t.Fatal("the file is read only")
 	}
 	if tt.HasText("Unsaved changes") {
-		t.Error("the viewer says it has unsaved changes before any edit")
+		t.Error("the editor says it has unsaved changes before any edit")
 	}
 	fv.st.Buffer.Edit(editor.Edit{Start: 12, End: 12, Text: "\n\nfunc main() {}"})
 	tt.Frame()
@@ -542,10 +554,11 @@ func TestViewerEdits(t *testing.T) {
 	default:
 	}
 	if !tt.HasText("Unsaved changes") {
-		t.Error("the viewer doesn't say it has unsaved changes")
+		t.Error("the editor doesn't say it has unsaved changes")
 	}
 	shot(t, tt, "viewer-unsaved")
-	a.paneRef("side-card").Focus() // as the user typing there has it
+	a.focusPane("e1")
+	tt.Frame()
 	tt.Frame()
 	pressSave(tt, a)
 	p, ok := written()
@@ -555,24 +568,25 @@ func TestViewerEdits(t *testing.T) {
 	if want := (proto.FSWriteParams{Path: "/tmp/demo/main.go", Hash: fv.hash, Text: "package main\r\n\r\nfunc main() {}\r\n"}); p != want {
 		t.Errorf("wrote %+v, want %+v", p, want)
 	}
-	s.Panes[1].Status = proto.Idle
+	s.Panes[0].Status = proto.Idle
 
-	// Closing the viewer with edits asks to save them; Don't Save drops
-	// them, for the file as it is.
+	// Closing the Editor Pane with edits asks to save them; Don't Save drops
+	// them and closes the pane.
 	fv.edits.saving = false // as the write answered, which no window runs here
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Main.\n"})
-	a.closeView(s)
+	a.closePane(s, "e1", true)
 	tt.Frame()
-	if a.viewOf(s) == nil || !tt.HasText("Do you want to save the changes you made to “main.go”?") {
+	if s.PaneByID("e1") == nil || !tt.HasText("Do you want to save the changes you made to “main.go”?") {
 		t.Fatalf("closing with edits didn't ask to save them; texts %q", tt.Texts())
 	}
 	shot(t, tt, "viewer-ask-save")
+	a.local().cl = nil
 	if err := tt.Click("Don't Save"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.viewOf(s) != nil || fv.st.Buffer.Modified() || !fv.fetched.IsZero() {
-		t.Error("Don't Save didn't close the viewer, dropping the edits for the file read anew")
+	if s.PaneByID("e1") != nil || fv.st.Buffer.Modified() || !fv.fetched.IsZero() {
+		t.Error("Don't Save didn't close the Editor Pane, dropping the edits")
 	}
 
 	// The new side of a diff edits, and Save writes the one focused.
@@ -638,17 +652,17 @@ func TestViewerEdits(t *testing.T) {
 // Edits not saved outlast the app, as VS Code's hot exit keeps them: they
 // are backed up as the user pauses typing and as the app quits, which
 // asks nothing, and come back, not saved still, as their files' texts
-// load again, with the viewers that showed them.
+// load again, with open Changes Diff Viewers.
 func TestUnsavedOutlastQuit(t *testing.T) {
 	a := testApp(t)
-	s := &a.st.Sessions[0]
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/main.go", "main.go", false)
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
 	s.Panes[0].Git, s.Panes[1].Git = g, g
-	a.prefs.Side = sideFiles
 	disk := []byte("package main\r\n")
-	fv := &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go", fetched: time.Now(), stamp: gitStamp(g)}
+	fv.stamp = gitStamp(g)
+	fv.st = nil
 	a.showFile(fv, disk)
-	a.openView(s, sideFiles, fv)
+	a.openView(s)
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	fv.st.Buffer.Edit(editor.Edit{Start: 12, End: 12, Text: "\n\nfunc main() {}"})
@@ -664,7 +678,7 @@ func TestUnsavedOutlastQuit(t *testing.T) {
 	if b, err := os.ReadFile(backupPath()); err == nil {
 		json.Unmarshal(b, &vb)
 	}
-	want := unsavedText{Kind: sideFiles, Pane: "a", Path: "/tmp/demo/main.go", Hash: git.Hash(disk), Text: "package main\r\n\r\nfunc main() {}\r\n"}
+	want := unsavedText{Kind: editorFiles, Pane: "e1", Path: "/tmp/demo/main.go", Hash: git.Hash(disk), Text: "package main\r\n\r\nfunc main() {}\r\n"}
 	if len(vb.Unsaved) != 1 || vb.Unsaved[0] != want {
 		t.Fatalf("backed up %+v, want %+v", vb.Unsaved, want)
 	}
@@ -678,19 +692,22 @@ func TestUnsavedOutlastQuit(t *testing.T) {
 		t.Fatalf("quitting asked %q", a.confirm.title)
 	}
 
-	// The next launch shows the viewer as it was, and the edit as the
-	// file loads, not saved, with the hash of the file it was made on.
+	// The next launch restores the Diff Viewer view, and the Editor Pane's
+	// edit as its file loads, not saved, with the hash of the file it was
+	// made on.
 	b := newApp()
 	v := b.side.views[s.ID]
-	if v == nil || v.kind != sideFiles || v.file == nil || v.file.path != "/tmp/demo/main.go" || v.file.rel != "main.go" {
-		t.Fatalf("the viewer came back as %+v", v)
+	if v == nil || v.kind != sideChanges {
+		t.Fatalf("the Diff Viewer came back as %+v", v)
 	}
+	b.st = a.st
+	ep := b.ensureEditor(b.session(s.ID).PaneByID("e1"))
 	now := []byte("package main\r\n\r\n// Changed meanwhile.\r\n")
-	b.showFile(v.file, now)
-	if got := bufferText(v.file.st.Buffer); got != want.Text || !v.file.st.Buffer.Modified() {
-		t.Errorf("the edit came back as %q, modified %v", got, v.file.st.Buffer.Modified())
+	b.showFile(ep.file, now)
+	if got := bufferText(ep.file.st.Buffer); got != want.Text || !ep.file.st.Buffer.Modified() {
+		t.Errorf("the edit came back as %q, modified %v", got, ep.file.st.Buffer.Modified())
 	}
-	if v.file.hash != git.Hash(disk) {
+	if ep.file.hash != git.Hash(disk) {
 		t.Error("the edit came back without the hash of the file it was made on, saving over the change made meanwhile")
 	}
 	if len(b.side.backup.unsaved) != 0 {
@@ -808,15 +825,15 @@ func TestFilesTabChanges(t *testing.T) {
 		t.Errorf("a name with a slash renamed: %q", c)
 	}
 
-	// The viewer follows its file, and the folders theirs.
-	fv := &fileView{pane: "a", path: "/tmp/demo/internal/auth.go", rel: "internal/auth.go"}
+	// The Editor Pane follows its file, and the folders theirs.
+	s.Panes = append(s.Panes, proto.Pane{ID: "e1", File: "/tmp/demo/internal/auth.go", Rel: "internal/auth.go", Dir: "/tmp/demo", Status: proto.Idle})
+	fv := a.ensureEditor(&s.Panes[len(s.Panes)-1]).file
 	showFileText(fv, "package internal\n")
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
-	a.openView(s, sideFiles, fv)
 	fs.open[filesKey(h, "/tmp/demo/internal")] = true
 	a.renamed(h, proto.FileRenameParams{From: "/tmp/demo/internal", To: "/tmp/demo/pkg", FromRel: "internal", ToRel: "pkg"})
 	if fv.path != "/tmp/demo/pkg/auth.go" || fv.rel != "pkg/auth.go" || !fv.st.Buffer.Modified() {
-		t.Errorf("the viewer's file went to %q (%q), modified %v", fv.path, fv.rel, fv.st.Buffer.Modified())
+		t.Errorf("the Editor Pane's file went to %q (%q), modified %v", fv.path, fv.rel, fv.st.Buffer.Modified())
 	}
 	if !fs.open[filesKey(h, "/tmp/demo/pkg")] || fs.open[filesKey(h, "/tmp/demo/internal")] {
 		t.Error("the folder renamed didn't stay unfolded")
@@ -903,9 +920,7 @@ func TestNarrowWindowKeepsViewerBesideSidebar(t *testing.T) {
 	s := &a.st.Sessions[0]
 	a.prefs.SidebarHidden = true
 	a.prefs.Side = sideFiles
-	fv := &fileView{pane: "a", path: "/tmp/main.go", rel: "main.go", fetched: time.Now()}
-	a.showFile(fv, []byte("package main\n"))
-	a.openView(s, sideFiles, fv)
+	a.openView(s)
 	var card, row ui.Rect
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.view(c)
@@ -985,9 +1000,7 @@ func TestViewerFollowsResize(t *testing.T) {
 	s := &a.st.Sessions[0]
 	a.prefs.Side = sideFiles
 	a.prefs.SideWidth = 600 // wider than the room: the panes' least decides
-	fv := &fileView{pane: "a", path: "/tmp/main.go", rel: "main.go", fetched: time.Now()}
-	a.showFile(fv, []byte("package main\n"))
-	a.openView(s, sideFiles, fv)
+	a.openView(s)
 	var card, row ui.Rect
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.view(c)
@@ -1056,8 +1069,8 @@ func TestDragFileIntoPane(t *testing.T) {
 	if s.Focus != "b" {
 		t.Errorf("the keyboard is in %q", s.Focus)
 	}
-	if v := a.viewOf(s); v != nil && v.file != nil {
-		t.Errorf("the drag opened %q", v.file.path)
+	if v := a.viewOf(s); v != nil || len(s.Panes) != 2 {
+		t.Errorf("the drag opened viewer %+v or extra panes (%d)", v, len(s.Panes))
 	}
 }
 

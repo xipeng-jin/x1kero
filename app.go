@@ -1509,14 +1509,10 @@ func (a *App) closeSession(id string, ask bool) {
 	if s == nil {
 		return
 	}
-	// Its Editor Panes' edits not saved: asking first to save them, then
-	// what closing it asks besides.
+	// Its Editor Panes' and open Diff Viewer's edits not saved: asking first
+	// to save them, then what closing it asks besides.
 	if ask {
-		panes := make([]string, len(s.Panes))
-		for i := range s.Panes {
-			panes[i] = s.Panes[i].ID
-		}
-		if ts := a.editorTargets(panes...); len(ts) > 0 {
+		if ts := a.sessionTargets(s); len(ts) > 0 {
 			a.askToSave(ts, func() { a.defer_(func() { a.closeSession(id, true) }) })
 			return
 		}
@@ -1548,6 +1544,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 	}
 	h := a.hostOf(id)
 	if id == a.selected {
+		a.side.focused = false
 		// The next session takes its place, else the one before.
 		ids := a.visibleOrder()
 		i := slices.Index(ids, id)
@@ -1562,6 +1559,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 			a.selectSession(next)
 		}
 	}
+	delete(a.side.views, id)
 	for _, p := range s.Panes {
 		a.dropTerm(p.ID)
 		a.dropEditor(p.ID)

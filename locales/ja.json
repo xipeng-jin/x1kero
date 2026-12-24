@@ -181,6 +181,7 @@
   "paneSwap": "ペインを入れ替え",
   "paneDragTip": "ドラッグしてこのペインを移動",
   "paneShowAll": "すべてのペインを表示",
+  "panePin": "ペインを固定",
   "paneClose": "ペインを閉じる",
   "sidebarShowPanes": "ペインを表示",
   "sidebarHidePanes": "ペインを隠す",

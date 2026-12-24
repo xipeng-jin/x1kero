@@ -285,6 +285,7 @@
   "paneSwap": "Swap Panes",
   "paneDragTip": "Drag to move this pane",
   "paneShowAll": "Show All Panes",
+  "panePin": "Pin Pane",
   "paneClose": "Close Pane",
   "sidebarShowPanes": "Show Panes",
   "sidebarHidePanes": "Hide Panes",

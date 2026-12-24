@@ -92,6 +92,9 @@ func programIcon(p *proto.Pane) *ui.SVG {
 	if p.Browser() {
 		return globeIcon
 	}
+	if p.Editor() {
+		return fileIcon
+	}
 	for _, name := range []string{p.Agent, p.Process, p.Runtime} {
 		if i := programIcons[name]; i != nil {
 			return i
@@ -120,7 +123,7 @@ func programColor(pal *palette, p *proto.Pane) ui.Color {
 			return col
 		}
 		return pal.text
-	case p.Process != "", p.Browser():
+	case p.Process != "", p.Browser(), p.Editor():
 		return pal.textMuted
 	}
 	return pal.textFaint

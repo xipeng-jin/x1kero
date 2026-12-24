@@ -41,6 +41,7 @@ Windows と Linux では、<kbd>Ctrl</kbd> と文字キーの組み合わせは�
 
 | アクション      | macOS                     | Windows と Linux                              | アクション ID    |
 | --------------- | ------------------------- | --------------------------------------------- | ---------------- |
+| 保存            | <kbd>⌘</kbd> <kbd>S</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd>（エディタ内は <kbd>Ctrl</kbd> <kbd>S</kbd>） | `editor.save`    |
 | 検索…           | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | `find.open`      |
 | 次を検索        | <kbd>⌘</kbd> <kbd>G</kbd> | –                                             | `find.next`      |
 | 前を検索        | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> | –                                | `find.previous`  |

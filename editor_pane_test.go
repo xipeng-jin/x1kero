@@ -39,7 +39,7 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	// ensureEditor creates and reuses state per pane ID.
 	st := a.ensureEditor(&s.Panes[2])
 	fv := st.file
-	if fv.pane != "e1" || fv.path != ep.File || fv.rel != ep.Rel || !fv.editor {
+	if fv.pane != "e1" || fv.path != ep.File || fv.rel != ep.Rel {
 		t.Fatalf("ensureEditor = %+v", fv)
 	}
 	if got := a.ensureEditor(&s.Panes[2]); got != st {
@@ -101,20 +101,21 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	}
 }
 
-// An Editor Pane's edits are backed up as the viewer's are, under their
-// own kind, and outlast a pane closed without asking, coming back as an
-// Editor Pane opens the file again.
+// An Editor Pane's edits are backed up under their own kind, and outlast
+// a pane closed without asking, coming back as an Editor Pane opens the
+// file again.
 func TestEditorPaneEditsAreBackedUp(t *testing.T) {
 	a := testApp(t)
 	const file = "/tmp/demo/internal/auth.go"
 	s, fv := withEditorPane(a, "e1", file, "internal/auth.go", false)
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Auth.\n"})
 
-	// The viewer showing the same file keeps its own edits.
-	side := &fileView{pane: "a", path: file, rel: "internal/auth.go"}
-	showFileText(side, "package auth\n")
-	side.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Side.\n"})
-	a.side.views = map[string]*sideView{"s1": {kind: sideFiles, file: side}}
+	// A diff of the same file in Changes keeps its own edits.
+	scope := "/tmp/demo|" + git.BaseHead
+	sf := &sideFile{pane: "a", scope: scope, root: "/tmp/demo", f: proto.GitFile{Path: "internal/auth.go"}}
+	a.showText(sf, proto.GitText{Old: "package auth\n", New: "package auth\n", Hash: "hd"})
+	sf.d.New.Edit(editor.Edit{Start: 0, End: 0, Text: "// Diff.\n"})
+	a.side.changes.files = map[string]*sideFile{scope + "|internal/auth.go": sf}
 
 	keys := map[string]string{}
 	for _, u := range a.backupNow().Unsaved {
@@ -124,12 +125,12 @@ func TestEditorPaneEditsAreBackedUp(t *testing.T) {
 	if got := keys[unsavedKey(editorFiles, host, "", file)]; got != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
 		t.Errorf("Editor Pane's edit backed up as %q; backup %q", got, keys)
 	}
-	if got := keys[unsavedKey(sideFiles, host, "", file)]; got != "// Side.\npackage auth\n" {
-		t.Errorf("viewer's edit of the same file backed up as %q; backup %q", got, keys)
+	if got := keys[unsavedKey(sideChanges, host, scope, file)]; got != "// Diff.\npackage auth\n" {
+		t.Errorf("diff's edit of the same file backed up as %q; backup %q", got, keys)
 	}
 
 	// Closed without asking: the edit stays backed up.
-	a.side.views = nil
+	a.side.changes.files = nil
 	a.closePane(s, "e1", false)
 	if _, ok := a.side.backup.unsaved[unsavedKey(editorFiles, host, "", file)]; !ok {
 		t.Fatalf("closing a dirty Editor Pane without asking dropped its edit; kept %q", a.side.backup.unsaved)
@@ -597,7 +598,7 @@ func TestEditorPaneDiffViewerCoexistence(t *testing.T) {
 	cl := a.local().cl
 	a.local().cl = nil
 	a.prefs.Side = sideChanges
-	a.openView(s, sideChanges, nil)
+	a.openView(s)
 	ch := &a.side.changes
 	scope := changesScope(&s.Panes[0], git.BaseHead)
 	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(s.Panes[0].Git)

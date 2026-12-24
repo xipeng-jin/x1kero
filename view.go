@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -588,12 +589,16 @@ func (a *App) sessionRow(c *ui.Context, pal *palette, s *proto.Session, n *int) 
 			}
 			return
 		}
-		// The program the lead pane runs, whose status the row shows.
+		// The program the lead pane runs, or file icon for an editor-only session.
 		size := float32(14)
 		if detailed {
 			size = 16
 		}
-		ui.Icon(c, programIcon(&s.Pane)).Size(size, size).TextColor(programColor(pal, &s.Pane)).Shrink(0)
+		if s.Pane.Editor() {
+			fileIconImage(c, pal, s.Pane.PaneName(), false, false).Size(size, size)
+		} else {
+			ui.Icon(c, programIcon(&s.Pane)).Size(size, size).TextColor(programColor(pal, &s.Pane)).Shrink(0)
+		}
 		name := func() {
 			name := ui.Text(c, s.DisplayName(a.set.SessionName)).FontSize(13.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.text)
 			if s.Unread {
@@ -695,9 +700,29 @@ func (a *App) panesToggle(c *ui.Context, pal *palette, s *proto.Session, expande
 	})
 }
 
+// paneRowDetails returns the secondary label (branch, folder, or relative
+// parent directory) and hover tooltip for a pane row in the left sidebar.
+func paneRowDetails(h *host, s *proto.Session, p *proto.Pane) (where, tip string) {
+	if p.Editor() {
+		dir, _ := path.Split(p.Rel)
+		return strings.TrimSuffix(dir, "/"), h.shortDir(p.File)
+	}
+	dir := h.shortDir(p.WorkDir())
+	if b := offBranch(p.Git); b != "" {
+		where = b
+	} else if p.WorkDir() != s.WorkDir() && p.WorkDir() != "" {
+		where = proto.DirName(p.WorkDir())
+	}
+	tip = dir
+	if p.Message != "" {
+		tip = p.Message + "\n" + tip
+	}
+	return where, tip
+}
+
 // paneRow is a pane of an expanded split session, under its row: its
-// program, its name, where it works and its status. A click shows the
-// session with that pane focused.
+// program (or file icon), its name, where it works and its status (or
+// unsaved dot). A click shows the session with that pane focused.
 func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, detailed bool) {
 	sid, pid := s.ID, p.ID
 	h := a.hostOf(sid)
@@ -732,21 +757,16 @@ func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pa
 			a.focusPane(pid)
 		})
 	}
-	// Where it works: a branch other than the default, else a folder
-	// other than the session's.
-	dir := h.shortDir(p.WorkDir())
-	where := ""
-	if b := offBranch(p.Git); b != "" {
-		where = b
-	} else if p.WorkDir() != s.WorkDir() && p.WorkDir() != "" {
-		where = proto.DirName(p.WorkDir())
-	}
-	tip := dir
-	if p.Message != "" {
-		tip = p.Message + "\n" + tip
-	}
+	where, tip := paneRowDetails(h, s, p)
 	pointerTooltip(c, row, "tip-"+sid+"/"+pid, tip)
 	row.ContextMenu(func(m *ui.Menu) {
+		if p.Editor() && p.Preview && m.Item(locales.PanePin()).Chosen() {
+			a.defer_(func() {
+				if s := a.session(sid); s != nil {
+					a.pinPane(s.PaneByID(pid))
+				}
+			})
+		}
 		if s.Zoomed != pid && m.Item(locales.ActionZoomPane()).Chosen() {
 			a.defer_(func() {
 				if s := a.session(sid); s != nil && s.PaneByID(pid) != nil {
@@ -760,15 +780,30 @@ func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pa
 		}
 	})
 	row.Children(func() {
-		ui.Icon(c, programIcon(p)).Size(13, 13).TextColor(programColor(pal, p)).Shrink(0)
+		if p.Editor() {
+			fileIconImage(c, pal, p.PaneName(), false, false).Size(14, 14)
+		} else {
+			ui.Icon(c, programIcon(p)).Size(13, 13).TextColor(programColor(pal, p)).Shrink(0)
+		}
 		name := ui.Text(c, p.PaneName()).FontSize(12.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.textMuted)
 		if focused || p.Unread {
 			name.TextColor(pal.text)
+		}
+		if p.Editor() && p.Preview {
+			name.Italic()
 		}
 		if where != "" && where != p.PaneName() {
 			ui.Text(c, where).FontSize(12).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(3).MinWidth(24).MaxWidth(100)
 		}
 		ui.Spacer(c)
+		if p.Editor() {
+			if a.paneUnsaved(pid) {
+				ui.Box(c).Size(13, 13).Shrink(0).Center().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
+					unsavedDot(c, pal)
+				})
+			}
+			return
+		}
 		statusIconP(c, pal, p.Status, p.Unread, p.Progress, 13)
 	})
 }
@@ -1077,7 +1112,7 @@ func (a *App) card(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32) 
 				a.panes(c, pal, bar, shown, s, false)
 			})
 			a.sideEdge(c, pal, w)
-			a.viewerCard(c, pal, s, v, a.sideWidth(w))
+			a.viewerCard(c, pal, s, a.sideWidth(w))
 		})
 		return
 	}

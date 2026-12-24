@@ -1876,6 +1876,16 @@ func (msgs Messages) PaneShowAll() string {
 	return Catalog.Format(msgs.locale, "paneShowAll", nil)
 }
 
+// PanePin says "Pin Pane"
+// in the language the app shows.
+func PanePin() string { return In(i18n.Locale()).PanePin() }
+
+// PanePin says "Pin Pane"
+// in the language of msgs.
+func (msgs Messages) PanePin() string {
+	return Catalog.Format(msgs.locale, "panePin", nil)
+}
+
 // PaneClose says "Close Pane"
 // in the language the app shows.
 func PaneClose() string { return In(i18n.Locale()).PaneClose() }

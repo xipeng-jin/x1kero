@@ -68,11 +68,10 @@ type sideState struct {
 	themeKey string
 }
 
-// sideView is what a session's viewer shows: the diffs of Changes, or a
-// file of Files; kind is "" while it is closed.
+// sideView is what a session's viewer shows: the diffs of Changes;
+// kind is "" while it is closed.
 type sideView struct {
 	kind string
-	file *fileView // the file of Files it shows last
 }
 
 // changesState is the Changes tab's: the files changed since a base,
@@ -155,22 +154,22 @@ func (a *App) showTab(tab string) {
 }
 
 // toggleSide shows a tab of the sidebar, and for Changes their diffs; or,
-// when the sidebar shows it, hides the sidebar, closing the viewer with
-// what the tab opened in it. Editor Panes are panes, not the viewer: they
-// stay open.
+// when the sidebar shows it, hides the sidebar, closing the Diff Viewer
+// when hiding Changes. Editor Panes are panes, not the viewer: they stay
+// open.
 func (a *App) toggleSide(tab string) {
 	s := a.session(a.selected)
 	if a.prefs.Side == tab && a.rightShown() {
 		a.prefs.Side, a.prefs.SideTab = "", tab
 		a.side.forced = false
-		if v := a.viewOf(s); v != nil && v.kind == tab {
+		if tab == sideChanges {
 			a.closeView(s)
 		}
 	} else {
 		a.prefs.Side, a.prefs.SideTab = tab, tab
 		a.side.forced = a.side.crowded
 		if tab == sideChanges && s != nil {
-			a.openView(s, sideChanges, nil)
+			a.openView(s)
 			// A program asking through kero do leaves the user's keyboard be.
 			if a.from == nil {
 				a.focusViewer()
@@ -215,9 +214,8 @@ func (a *App) viewOf(s *proto.Session) *sideView {
 	return nil
 }
 
-// openView opens a session's viewer on the diffs of Changes, or on a file
-// of Files, f, or the one it showed last when nil.
-func (a *App) openView(s *proto.Session, kind string, f *fileView) {
+// openView opens a session's Changes Diff Viewer.
+func (a *App) openView(s *proto.Session) {
 	if a.side.views == nil {
 		a.side.views = map[string]*sideView{}
 	}
@@ -226,10 +224,7 @@ func (a *App) openView(s *proto.Session, kind string, f *fileView) {
 		v = &sideView{}
 		a.side.views[s.ID] = v
 	}
-	v.kind = kind
-	if f != nil {
-		v.file = f
-	}
+	v.kind = sideChanges
 }
 
 // closeView closes a session's viewer, giving the keyboard back to its
@@ -392,20 +387,15 @@ func (a *App) sideEdge(c *ui.Context, pal *palette, row float32) {
 	}
 }
 
-// viewerCard is the viewer, a card beside the panes as theirs: a header
-// saying what it shows, then the diffs or the file. It is the card at
-// the window's right edge, whose header keeps room for the window's
-// controls (controlsRoom).
-func (a *App) viewerCard(c *ui.Context, pal *palette, s *proto.Session, v *sideView, width float32) {
+// viewerCard is the Changes Diff Viewer, a card beside the panes as
+// theirs. It is the card at the window's right edge, whose header keeps
+// room for the window's controls (controlsRoom).
+func (a *App) viewerCard(c *ui.Context, pal *palette, s *proto.Session, width float32) {
 	card := paned(ui.Column(c.Key("side")).Width(width).Shrink(0).MinHeight(0).Radius(14).Clip().Background(pal.card), pal).
 		Focusable().Bind(a.paneRef("side-card"))
 	a.side.focused = card.FocusWithin()
 	card.Children(func() {
-		if v.kind == sideFiles && v.file != nil {
-			a.fileViewer(c, pal, s, v.file)
-		} else {
-			a.changesViewer(c, pal, s, width)
-		}
+		a.changesViewer(c, pal, s, width)
 	})
 	if card.Shortcut(0, ui.KeyEscape) {
 		a.focusTerminal()
@@ -727,7 +717,7 @@ func (a *App) changesSide(c *ui.Context, pal *palette, s *proto.Session) {
 			ui.Spacer(c)
 			if v := a.viewOf(s); v == nil || v.kind != sideChanges {
 				iconButton(c, "show-diffs", diffIcon, locales.ChangesShowDiffs(), pal, func() {
-					a.openView(s, sideChanges, nil)
+					a.openView(s)
 					a.focusViewer()
 				})
 			}
