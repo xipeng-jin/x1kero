@@ -580,6 +580,29 @@ func (s *pane) pin() error {
 	return nil
 }
 
+// renameFile rewrites an editor pane's File and Rel when its File matches
+// from or lies inside directory from. It reports whether the pane changed.
+func (s *pane) renameFile(from, to, fromRel, toRel string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.info.Editor() {
+		return false
+	}
+	nextFile, ok := rewritePath(s.info.File, from, to)
+	if !ok {
+		return false
+	}
+	s.info.File = nextFile
+	if s.info.Dir != "" {
+		s.info.Rel = relativeToDir(s.info.Dir, nextFile)
+	} else if fromRel != "" && toRel != "" {
+		if nextRel, ok := rewritePath(s.info.Rel, fromRel, toRel); ok {
+			s.info.Rel = nextRel
+		}
+	}
+	return true
+}
+
 // useTheme gives the panes, and those to come, a client's colors, which
 // programs asking about them get: Copilot CLI drew its input box dark on
 // a light background, as kerod's terminals answered with a dark theme.

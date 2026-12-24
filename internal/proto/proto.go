@@ -492,16 +492,14 @@ func (s *Session) DisplayName(from string) string {
 	// A session of browsers or editors alone goes by its page or file:
 	// beside a terminal, neither names it more than a shell does.
 	if from != NameFolder && !s.hasTerminal() {
-		if from != NameLead {
-			if f := s.FocusPane(); f != nil && (f.Browser() || f.Editor()) {
-				return f.PaneName()
-			}
-		}
-		if p.Browser() || p.Editor() {
+		if from == NameLead && (p.Browser() || p.Editor()) {
 			return p.PaneName()
 		}
 		if f := s.FocusPane(); f != nil && (f.Browser() || f.Editor()) {
 			return f.PaneName()
+		}
+		if p.Browser() || p.Editor() {
+			return p.PaneName()
 		}
 	}
 	if p.Dir != "" {
@@ -820,8 +818,8 @@ type (
 	}
 	// EditorParams open a file in an editor pane of a session (pane.editor).
 	// Ratio is the new pane's share on the right (clamped/defaulted); Pin
-	// opens a pinned editor pane (or promotes an existing preview pane for
-	// the same file).
+	// opens a pinned editor pane (or promotes an existing preview editor
+	// pane for the same file).
 	EditorParams struct {
 		Session   string  `json:"session"`
 		File      string  `json:"file"`

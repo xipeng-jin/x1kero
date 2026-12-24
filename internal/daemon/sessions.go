@@ -430,8 +430,8 @@ func (d *Daemon) split(p proto.CreateParams) (proto.Session, error) {
 
 // openEditor opens a file in an editor pane of a session, following the
 // preview/pinned lifecycle: deduplicates already-open files, replaces an
-// existing preview pane in place when not pinning, or wraps the session's
-// layout root on the right with a new non-PTY editor pane.
+// existing preview editor pane in place when not pinning, or wraps the
+// session's layout root on the right with a new non-PTY editor pane.
 func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 	if strings.TrimSpace(p.File) == "" {
 		return proto.Session{}, errors.New("pane.editor: which file?")
@@ -453,6 +453,18 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 		return proto.Session{}, fmt.Errorf("no session %q", p.Session)
 	}
 
+	finish := func(id string) proto.Session {
+		s.zoomed = ""
+		if !p.KeepFocus {
+			s.focus = id
+		}
+		info := d.sessionInfo(s)
+		info.CreatedPane = id
+		d.mu.Unlock()
+		d.changed()
+		return info
+	}
+
 	// 1. Deduplication: focus (and optionally pin) an already-open pane for this file.
 	for _, existing := range s.panes {
 		existing.mu.Lock()
@@ -463,15 +475,7 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 			}
 			id := existing.info.ID
 			existing.mu.Unlock()
-			s.zoomed = ""
-			if !p.KeepFocus {
-				s.focus = id
-			}
-			info := d.sessionInfo(s)
-			info.CreatedPane = id
-			d.mu.Unlock()
-			d.changed()
-			return info, nil
+			return finish(id), nil
 		}
 		existing.mu.Unlock()
 	}
@@ -488,15 +492,7 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 				}
 				id := preview.info.ID
 				preview.mu.Unlock()
-				s.zoomed = ""
-				if !p.KeepFocus {
-					s.focus = id
-				}
-				info := d.sessionInfo(s)
-				info.CreatedPane = id
-				d.mu.Unlock()
-				d.changed()
-				return info, nil
+				return finish(id), nil
 			}
 			preview.mu.Unlock()
 		}
@@ -539,14 +535,7 @@ func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
 	}
 	s.panes = append(s.panes, pn)
 	d.panes[pn.info.ID] = pn
-	s.zoomed = ""
-	if !p.KeepFocus {
-		s.focus = pn.info.ID
-	}
-	info := d.sessionInfo(s)
-	info.CreatedPane = pn.info.ID
-	d.mu.Unlock()
-	d.changed()
+	info := finish(pn.info.ID)
 	d.log.Printf("editor pane %s opened in %s", pn.info.ID, s.id)
 	return info, nil
 }
@@ -566,23 +555,9 @@ func (d *Daemon) renameEditorFile(p proto.FileRenameParams) error {
 	changed := false
 	d.mu.Lock()
 	for _, pn := range d.panes {
-		pn.mu.Lock()
-		if pn.info.Editor() {
-			if nextFile, ok := rewritePath(pn.info.File, from, to); ok {
-				pn.info.File = nextFile
-				if p.FromRel != "" && p.ToRel != "" {
-					if nextRel, ok := rewritePath(pn.info.Rel, p.FromRel, p.ToRel); ok {
-						pn.info.Rel = nextRel
-					} else {
-						pn.info.Rel = relativeToDir(pn.info.Dir, nextFile)
-					}
-				} else if pn.info.Dir != "" {
-					pn.info.Rel = relativeToDir(pn.info.Dir, nextFile)
-				}
-				changed = true
-			}
+		if pn.renameFile(from, to, p.FromRel, p.ToRel) {
+			changed = true
 		}
-		pn.mu.Unlock()
 	}
 	d.mu.Unlock()
 	if changed {
@@ -604,6 +579,9 @@ func rewritePath(p, from, to string) (string, bool) {
 		return p, false
 	}
 	from = strings.TrimRight(from, `/\`)
+	if from == "" {
+		return p, false
+	}
 	to = strings.TrimRight(to, `/\`)
 	if samePath(p, from) {
 		return to, true

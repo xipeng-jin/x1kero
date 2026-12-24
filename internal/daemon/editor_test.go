@@ -127,7 +127,7 @@ func TestEditorPaneRPCs(t *testing.T) {
 	}
 	ep1 = got.PaneByID(e1)
 	if ep1.File != fileB || ep1.Rel != "pkg/b.go" || ep1.Dir != rootDir || !ep1.Preview {
-		t.Errorf("replaced preview pane = %+v", ep1)
+		t.Errorf("replaced preview editor pane = %+v", ep1)
 	}
 	if countPreview(got.Panes) != 1 {
 		t.Fatalf("preview count = %d, want 1", countPreview(got.Panes))
@@ -154,7 +154,7 @@ func TestEditorPaneRPCs(t *testing.T) {
 		t.Fatalf("pinned pane = %+v", ep2)
 	}
 	if !got.PaneByID(e1).Preview {
-		t.Error("opening pinned pane clobbered existing preview pane")
+		t.Error("opening pinned editor pane clobbered existing preview editor pane")
 	}
 
 	// 4. Deduplication: opening an already-open Preview file with Pin: false focuses it without duplicating.
@@ -170,7 +170,7 @@ func TestEditorPaneRPCs(t *testing.T) {
 		t.Fatalf("dedup focus: created=%q focus=%q zoomed=%q panes=%d", got.CreatedPane, got.Focus, got.Zoomed, len(got.Panes))
 	}
 	if !got.PaneByID(e1).Preview {
-		t.Error("dedup with Pin=false unexpectedly pinned preview pane")
+		t.Error("dedup with Pin=false unexpectedly pinned preview editor pane")
 	}
 
 	// 5. Deduplication with Pin: true promotes Preview -> Pinned without duplicating.
@@ -183,7 +183,7 @@ func TestEditorPaneRPCs(t *testing.T) {
 		t.Fatalf("dedup pin: created=%q panes=%d", got.CreatedPane, len(got.Panes))
 	}
 	if got.PaneByID(e1).Preview {
-		t.Error("dedup with Pin=true did not promote preview pane")
+		t.Error("dedup with Pin=true did not promote preview editor pane")
 	}
 	if countPreview(got.Panes) != 0 {
 		t.Errorf("preview count = %d, want 0", countPreview(got.Panes))
@@ -206,7 +206,7 @@ func TestEditorPaneRPCs(t *testing.T) {
 		t.Errorf("KeepFocus: Focus = %q, want %q", got.Focus, p1)
 	}
 	if !got.PaneByID(e3).Preview || countPreview(got.Panes) != 1 {
-		t.Fatalf("new preview pane = %+v, previews=%d", got.PaneByID(e3), countPreview(got.Panes))
+		t.Fatalf("new preview editor pane = %+v, previews=%d", got.PaneByID(e3), countPreview(got.Panes))
 	}
 
 	// 7. pane.pin promotes Preview -> Pinned, is idempotent, and rejects non-Editor panes.
@@ -267,6 +267,43 @@ func TestEditorPaneRPCs(t *testing.T) {
 	}
 	if p := st.PaneByID(eSib); p.File != siblingFile || p.Rel != "pkg2/keep.go" {
 		t.Errorf("dir rename touched sibling prefix: %+v", p)
+	}
+
+	// Cross-session rename with a different anchored Dir computes Rel against that pane's own Dir,
+	// and a root-only From ("/") never wildcard-matches open Editor Panes.
+	libDir := filepath.Join(rootDir, "lib")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sOther, err := d.create(proto.CreateParams{Dir: libDir, URL: "http://localhost:3002"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nestedFile := filepath.Join(rootDir, "lib", "lib", "nested.go")
+	res, err = callRPC(t, d, "pane.editor", proto.EditorParams{
+		Session: sOther.ID, File: nestedFile, Rel: "lib/nested.go", Dir: filepath.Join(rootDir, "lib"), Pin: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eOther := res.(proto.Session).CreatedPane
+
+	if _, err := callRPC(t, d, "pane.file", proto.FileRenameParams{
+		From: filepath.Join(rootDir, "lib"), To: filepath.Join(rootDir, "core"),
+		FromRel: "lib", ToRel: "core",
+	}); err != nil {
+		t.Fatalf("pane.file cross-session dir: %v", err)
+	}
+	otherSession := d.state().Sessions[1]
+	if p := otherSession.PaneByID(eOther); p.File != filepath.Join(rootDir, "core", "lib", "nested.go") || p.Rel != "" {
+		t.Errorf("cross-session dir rename = %+v, want File under core/lib and empty Rel", p)
+	}
+
+	if _, err := callRPC(t, d, "pane.file", proto.FileRenameParams{From: "/", To: "/moved"}); err != nil {
+		t.Fatalf("pane.file root guard: %v", err)
+	}
+	if p := d.state().Sessions[0].PaneByID(eSib); p.File != siblingFile {
+		t.Errorf("root-only From matched pane: %+v", p)
 	}
 }
 
@@ -413,7 +450,7 @@ func TestEditorPanePersistence(t *testing.T) {
 	}
 	pPrev := after.PaneByID(ePreview)
 	if pPrev == nil || !pPrev.Editor() || !pPrev.Preview || pPrev.File != file1 || pPrev.Rel != "internal/a.go" || pPrev.Dir != rootDir || pPrev.Status != proto.Idle || !pPrev.Restored {
-		t.Errorf("restored preview pane = %+v", pPrev)
+		t.Errorf("restored preview editor pane = %+v", pPrev)
 	}
 	pPin := after.PaneByID(ePinned)
 	if pPin == nil || !pPin.Editor() || pPin.Preview || pPin.File != file2 || pPin.Rel != "internal/b.go" || pPin.Dir != rootDir || pPin.Status != proto.Idle || !pPin.Restored {
