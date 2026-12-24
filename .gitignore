@@ -1,5 +1,7 @@
 /build/
 /.mygo/
+# Local scratch space: UI verification screenshots and throwaway files.
+/.scratch/
 mygo_windows_*.syso
 node_modules/
 .DS_Store

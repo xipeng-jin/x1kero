@@ -62,7 +62,7 @@ Global rules for all contributors (human or agent) working on **Kero** (`x1kero`
 ## Build & CI
 
 - **Development:** `go tool mygo dev`. **Desktop builds:** `go tool mygo build` exclusively. **Server builds:** `./cmd/kero-server` (`scripts/build-server.sh`).
-- **UI verification:** Build with `go build -tags e2e`, launch with `MYGO_AUTOMATION=<sock>`, and capture screenshots using `mygo-automation`; inspect both light and dark themes.
+- **UI verification:** Build with `go build -tags e2e` (the hook is `automation_e2e.go`), launch with `MYGO_AUTOMATION=<sock>` and an isolated `KERO_HOME`, and capture screenshots using `mygo-automation` into the git-ignored `.scratch/screenshots/`; inspect both light and dark themes. See [docs/agents/ui-verification.md](docs/agents/ui-verification.md).
 - Keep `.github/workflows/ci.yml` green; Git tags must match the version in `mygo.json`.
 
 ## Commits & Git
