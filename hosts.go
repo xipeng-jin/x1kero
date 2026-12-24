@@ -135,6 +135,24 @@ func (h *host) joinPath(dir, name string) string {
 	return path.Join(dir, name)
 }
 
+// isSep reports whether b is a path separator on the host. On POSIX hosts,
+// backslash is a valid filename character rather than a separator.
+func (h *host) isSep(b byte) bool {
+	return b == '/' || (h.windows() && b == '\\')
+}
+
+// trimEndSep strips trailing path separators while preserving volume roots
+// ("/", "C:\", "C:/").
+func (h *host) trimEndSep(p string) string {
+	for len(p) > 1 && h.isSep(p[len(p)-1]) {
+		if h.windows() && len(p) == 3 && p[1] == ':' {
+			break
+		}
+		p = p[:len(p)-1]
+	}
+	return p
+}
+
 // samePath reports whether two paths on the host name the same location,
 // folding case on Windows hosts.
 func (h *host) samePath(a, b string) bool {
@@ -146,32 +164,74 @@ func (h *host) samePath(a, b string) bool {
 
 // withinPath reports whether p is root or inside root on the host.
 func (h *host) withinPath(p, root string) bool {
-	root = strings.TrimRight(root, `/\`)
 	if root == "" {
 		return false
 	}
+	root = h.trimEndSep(root)
 	if h.samePath(p, root) {
 		return true
 	}
-	return len(p) > len(root) && h.samePath(p[:len(root)], root) && strings.ContainsAny(p[len(root):len(root)+1], `/\`)
+	if h.isSep(root[len(root)-1]) {
+		return len(p) >= len(root) && h.samePath(p[:len(root)], root)
+	}
+	return len(p) > len(root) && h.samePath(p[:len(root)], root) && h.isSep(p[len(root)])
+}
+
+// rewritePath rewrites p when it equals from or sits inside from, moving it
+// under to on the host.
+func (h *host) rewritePath(p, from, to string) (string, bool) {
+	if from == "" {
+		return p, false
+	}
+	from = h.trimEndSep(from)
+	to = h.trimEndSep(to)
+	if h.samePath(p, from) {
+		return to, true
+	}
+	if h.isSep(from[len(from)-1]) {
+		if len(p) > len(from) && h.samePath(p[:len(from)], from) {
+			if h.isSep(to[len(to)-1]) {
+				return to + p[len(from):], true
+			}
+			return to + p[len(from)-1:], true
+		}
+		return p, false
+	}
+	if len(p) > len(from) && h.samePath(p[:len(from)], from) && h.isSep(p[len(from)]) {
+		return to + p[len(from):], true
+	}
+	return p, false
 }
 
 // relPath returns file relative to dir with forward slashes, or "" if
 // file is not strictly inside dir.
 func (h *host) relPath(dir, file string) string {
-	dir = strings.TrimRight(dir, `/\`)
-	if dir == "" || len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) {
+	if dir == "" {
 		return ""
 	}
-	rest := file[len(dir):]
-	if rest[0] != '/' && rest[0] != '\\' {
+	dir = h.trimEndSep(dir)
+	var rest string
+	if h.isSep(dir[len(dir)-1]) {
+		if len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) {
+			return ""
+		}
+		rest = file[len(dir):]
+	} else {
+		if len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) || !h.isSep(file[len(dir)]) {
+			return ""
+		}
+		rest = file[len(dir)+1:]
+	}
+	for len(rest) > 0 && h.isSep(rest[0]) {
+		rest = rest[1:]
+	}
+	if rest == "" {
 		return ""
 	}
-	rel := strings.TrimLeft(rest, `/\`)
 	if h.windows() {
-		rel = strings.ReplaceAll(rel, `\`, "/")
+		rest = strings.ReplaceAll(rest, `\`, "/")
 	}
-	return rel
+	return rest
 }
 
 // stale reports whether kerod runs another version of Kero than the one

@@ -553,3 +553,61 @@ func TestEditHost(t *testing.T) {
 		t.Fatalf("a new address kept the connection: %+v", h)
 	}
 }
+
+func TestHostPathHelpers(t *testing.T) {
+	posix := &host{name: "linux", info: proto.HostInfo{OS: "linux"}}
+	win := &host{name: "win", info: proto.HostInfo{OS: "windows"}}
+
+	// samePath: exact on POSIX, case-insensitive on Windows.
+	if posix.samePath("/Tmp/A.go", "/tmp/a.go") || !posix.samePath("/tmp/a.go", "/tmp/a.go") {
+		t.Error("posix samePath mismatch")
+	}
+	if !win.samePath(`C:\Repo\Auth.go`, `c:\repo\auth.go`) {
+		t.Error("windows samePath should fold case")
+	}
+
+	// withinPath: POSIX root "/", POSIX backslash in filename, and Windows case folding.
+	if !posix.withinPath("/foo/bar.go", "/") || !posix.withinPath("/", "/") {
+		t.Error("posix withinPath failed for / root")
+	}
+	if posix.withinPath(`/a/b\c`, "/a/b") {
+		t.Error("posix withinPath treated backslash as separator")
+	}
+	if !posix.withinPath("/tmp/demo/internal/a.go", "/tmp/demo/") || posix.withinPath("/tmp/demo2/a.go", "/tmp/demo") {
+		t.Error("posix withinPath prefix mismatch")
+	}
+	if !win.withinPath(`C:\Repo\Sub\A.go`, `c:\repo`) || !win.withinPath(`C:\foo.go`, `C:\`) {
+		t.Error("windows withinPath mismatch")
+	}
+	if win.withinPath(`C:\Repo2\A.go`, `C:\Repo`) {
+		t.Error("windows withinPath matched sibling prefix")
+	}
+
+	// relPath: handles / root, POSIX backslash in filename, and Windows slash normalization.
+	if got := posix.relPath("/", "/foo/bar.go"); got != "foo/bar.go" {
+		t.Errorf("posix relPath(/, /foo/bar.go) = %q, want foo/bar.go", got)
+	}
+	if got := posix.relPath("/a/b", `/a/b\c`); got != "" {
+		t.Errorf("posix relPath treated backslash as separator: %q", got)
+	}
+	if got := posix.relPath("/tmp/demo/", "/tmp/demo/pkg/a.go"); got != "pkg/a.go" {
+		t.Errorf("posix relPath = %q, want pkg/a.go", got)
+	}
+	if got := win.relPath(`c:\repo\`, `C:\Repo\Internal\Auth.go`); got != "Internal/Auth.go" {
+		t.Errorf("windows relPath = %q, want Internal/Auth.go", got)
+	}
+	if got := win.relPath(`C:\`, `C:\a\b.go`); got != "a/b.go" {
+		t.Errorf("windows relPath from drive root = %q, want a/b.go", got)
+	}
+
+	// rewritePath: exact match, child rewrite, and non-matching sibling/POSIX backslash.
+	if got, ok := posix.rewritePath("/tmp/demo/internal/a.go", "/tmp/demo/internal", "/tmp/demo/pkg"); !ok || got != "/tmp/demo/pkg/a.go" {
+		t.Errorf("posix rewritePath child = (%q, %v)", got, ok)
+	}
+	if got, ok := posix.rewritePath(`/a/b\c`, "/a/b", "/a/x"); ok {
+		t.Errorf("posix rewritePath matched backslash suffix: %q", got)
+	}
+	if got, ok := win.rewritePath(`C:\Repo\Old\A.go`, `c:\repo\old`, `C:\Repo\New`); !ok || got != `C:\Repo\New\A.go` {
+		t.Errorf("windows rewritePath child = (%q, %v)", got, ok)
+	}
+}

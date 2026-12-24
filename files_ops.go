@@ -158,24 +158,22 @@ func (a *App) commitName() {
 // Panes (both locally and in kerod via pane.file), legacy viewers, edits
 // and syntax language, and its folders unfolded.
 func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
-	moved := func(p string) (string, bool) {
-		if h.samePath(p, from) {
-			return to, true
-		}
-		if len(p) > len(from) && h.samePath(p[:len(from)], from) && strings.ContainsAny(p[len(from):len(from)+1], `/\`) {
-			return to + p[len(from):], true
-		}
-		return p, false
-	}
-	rewriteRel := func(rel string) string {
+	rewriteRel := func(rel string) (string, bool) {
 		switch {
+		case fromRel == "":
+			return rel, false
 		case rel == fromRel:
-			return toRel
-		case fromRel != "" && strings.HasPrefix(rel, fromRel+"/"):
-			return toRel + rel[len(fromRel):]
+			return toRel, true
+		case strings.HasPrefix(rel, fromRel+"/"):
+			return toRel + rel[len(fromRel):], true
 		}
-		return rel
+		return rel, false
 	}
+	type pendingRename struct {
+		ep   *editorPane
+		prev string
+	}
+	var pending []pendingRename
 	for i := range a.st.Sessions {
 		if a.hostOf(a.st.Sessions[i].ID) != h {
 			continue
@@ -185,55 +183,77 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 			if !p.Editor() {
 				continue
 			}
-			newFile, ok := moved(p.File)
+			newFile, ok := h.rewritePath(p.File, from, to)
 			if !ok {
 				continue
 			}
-			if newDir, ok := moved(p.Dir); ok {
+			oldFile := p.File
+			if newDir, ok := h.rewritePath(p.Dir, from, to); ok {
 				p.Dir = newDir
 			}
 			p.File = newFile
 			if rel := h.relPath(p.Dir, p.File); rel != "" {
 				p.Rel = rel
+			} else if rel, ok := rewriteRel(p.Rel); ok && toRel != "" && h.samePath(pathBase(rel), pathBase(p.File)) {
+				p.Rel = rel
 			} else {
-				p.Rel = rewriteRel(p.Rel)
+				p.Rel = ""
 			}
 			if ep := a.editors[p.ID]; ep != nil {
+				if ep.prevPath == "" {
+					ep.prevPath = oldFile
+				}
+				pending = append(pending, pendingRename{ep: ep, prev: ep.prevPath})
 				ep.file.path = p.File
 				ep.file.rel = p.Rel
 				refreshFileLanguage(ep.file)
 			}
 		}
 	}
-	if h != nil && h.cl != nil {
+	if h.cl != nil {
 		a.callOn(h, "pane.file", proto.FileRenameParams{
 			From:    from,
 			To:      to,
 			FromRel: fromRel,
 			ToRel:   toRel,
 		}, func(err error) {
+			for _, pr := range pending {
+				if pr.ep.prevPath == pr.prev {
+					pr.ep.prevPath = ""
+				}
+			}
 			if err != nil && !isUnknownMethod(err) {
 				a.toast(err.Error())
 			}
 		})
+	} else {
+		for _, pr := range pending {
+			if pr.ep.prevPath == pr.prev {
+				pr.ep.prevPath = ""
+			}
+		}
 	}
 	for _, v := range a.side.views {
 		fv := v.file
 		if fv == nil || a.hostOf(fv.pane) != h {
 			continue
 		}
-		if p, ok := moved(fv.path); ok {
+		if p, ok := h.rewritePath(fv.path, from, to); ok {
 			fv.path = p
-			fv.rel = rewriteRel(fv.rel)
+			if rel, ok := rewriteRel(fv.rel); ok {
+				fv.rel = rel
+			}
 			refreshFileLanguage(fv)
 		}
 	}
 	fs := &a.side.files
 	prefix := filesKey(h, "")
 	for k := range fs.open {
-		if p, ok := moved(strings.TrimPrefix(k, prefix)); ok && strings.HasPrefix(k, prefix) {
-			delete(fs.open, k)
-			fs.open[filesKey(h, p)] = true
+		if strings.HasPrefix(k, prefix) {
+			if p, ok := h.rewritePath(strings.TrimPrefix(k, prefix), from, to); ok {
+				delete(fs.open, k)
+				fs.open[filesKey(h, p)] = true
+			}
 		}
 	}
 }

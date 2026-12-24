@@ -97,31 +97,7 @@ func TestFilesTab(t *testing.T) {
 		}},
 		filesKey(h, "/tmp/demo/internal"): {entries: []proto.FSEntry{{Name: "auth.go"}}},
 	}
-	srv := *s
-	srv.Panes = append([]proto.Pane(nil), s.Panes...)
-	srv.Layout = s.Layout.Clone()
-	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
-		switch method {
-		case "pane.editor":
-			var p proto.EditorParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
-			}
-			ep := proto.Pane{ID: "e1", File: p.File, Rel: p.Rel, Dir: p.Dir, Preview: !p.Pin, Status: proto.Idle}
-			srv.Layout = srv.Layout.WrapRight("e1", p.Ratio)
-			srv.Panes = append(srv.Panes, ep)
-			srv.Focus = "e1"
-			out := srv
-			out.Panes = append([]proto.Pane(nil), srv.Panes...)
-			out.Layout = srv.Layout.Clone()
-			out.CreatedPane = "e1"
-			return out, nil
-		case "fs.list":
-			return nil, errors.New("keep stubbed dir list")
-		default:
-			return true, nil
-		}
-	})
+	cl, stop, _ := fakeEditorDaemon(t, s)
 	defer stop()
 
 	tt := ui.NewTester(a.view, 1280, 720)

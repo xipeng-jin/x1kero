@@ -380,6 +380,12 @@ func (a *App) prunePanes() {
 	for i := range a.st.Sessions {
 		for j := range a.st.Sessions[i].Panes {
 			p := &a.st.Sessions[i].Panes[j]
+			// An optimistic rename awaits pane.file confirmation: keep the
+			// renamed path across any intervening state broadcast carrying
+			// the old path so the live buffer and undo history stay intact.
+			if ep := a.editors[p.ID]; ep != nil && ep.prevPath != "" && p.Editor() && p.File == ep.prevPath {
+				p.File, p.Rel = ep.file.path, ep.file.rel
+			}
 			live[p.ID] = p
 		}
 	}

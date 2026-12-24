@@ -127,6 +127,7 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 	fs := &a.side.files
 	if !fs.showed {
 		fs.gen++
+		fs.skipClick = ""
 	}
 	fs.shown, fs.showed = true, true
 	p, root := a.filesRoot(s)
@@ -224,6 +225,9 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 	if ls == nil {
 		ls = &ui.ListState{}
 		fs.places[filesKey(h, root)] = ls
+	}
+	if fs.skipClick != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.skipClick }) {
+		fs.skipClick = ""
 	}
 	ls.Key = func(i int) any { return treeKey{items[i].rel, items[i].Dir} }
 	shown := a.focusedEditorFile(s)
@@ -376,15 +380,15 @@ func (a *App) openEditorFile(s *proto.Session, file, rel string, pin bool) {
 		var ns proto.Session
 		err := cl.Call("pane.editor", params, &ns)
 		a.update(func() {
+			if gen != a.side.files.openGen {
+				return
+			}
 			if err != nil {
 				a.toastEditorErr(h, err)
 				return
 			}
 			a.replaceSession(h, ns)
 			a.prunePanes()
-			if gen != a.side.files.openGen {
-				return
-			}
 			if cur := a.session(ns.ID); cur != nil {
 				if a.focus == nil {
 					a.focus = map[string]string{}
@@ -395,7 +399,9 @@ func (a *App) openEditorFile(s *proto.Session, file, rel string, pin bool) {
 				}
 				if target != "" {
 					a.focus[ns.ID] = target
-					a.focusPane(target)
+					if a.selected == ns.ID {
+						a.focusPane(target)
+					}
 				}
 			}
 		})
@@ -512,13 +518,14 @@ func (a *App) fileBody(c *ui.Context, pal *palette, fv *fileView, theme *editor.
 // its first, else as an edit, so that it stays scrolled where it was.
 func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
 	fv.busy = true
+	filePath := fv.path
 	go func() {
 		var st proto.FSStat
 		var data []byte
-		err := cl.Call("fs.stat", proto.FSStatParams{Path: fv.path}, &st)
+		err := cl.Call("fs.stat", proto.FSStatParams{Path: filePath}, &st)
 		if err == nil && st.Exists && !st.Dir && st.Size <= maxView {
 			var r proto.FSRead
-			err = cl.Call("fs.read", proto.FSReadParams{Path: fv.path, Max: maxView}, &r)
+			err = cl.Call("fs.read", proto.FSReadParams{Path: filePath, Max: maxView}, &r)
 			data = r.Data
 		}
 		a.update(func() {
@@ -560,18 +567,20 @@ func (a *App) showFile(fv *fileView, data []byte) {
 
 // editorPane is the app's side of an Editor Pane: its file's text, which
 // it reads and saves as the viewer does its file, the host it was opened
-// on, and whether its editor had the keyboard as last built.
+// on, whether its editor had the keyboard as last built, and prevPath
+// while an optimistic rename awaits pane.file confirmation from kerod.
 type editorPane struct {
-	file    *fileView
-	host    string
-	focused bool
+	file     *fileView
+	host     string
+	focused  bool
+	prevPath string
 }
 
 // ensureEditor returns an Editor Pane's state, made anew as its file
 // changes, as a Preview Editor Pane's does as another file replaces it.
 func (a *App) ensureEditor(p *proto.Pane) *editorPane {
 	ep := a.editors[p.ID]
-	if ep != nil && ep.file.path != p.File {
+	if ep != nil && ep.file.path != p.File && (ep.prevPath == "" || ep.prevPath != p.File) {
 		a.dropEditor(p.ID)
 		ep = nil
 	}
@@ -579,7 +588,9 @@ func (a *App) ensureEditor(p *proto.Pane) *editorPane {
 		ep = &editorPane{file: &fileView{pane: p.ID, path: p.File, editor: true}, host: a.hostOf(p.ID).name}
 		a.editors[p.ID] = ep
 	}
-	ep.file.rel = p.Rel
+	if ep.file.path == p.File {
+		ep.file.rel = p.Rel
+	}
 	return ep
 }
 
@@ -739,9 +750,9 @@ func refreshFileLanguage(fv *fileView) {
 	if fv == nil || fv.st == nil || fv.st.Buffer == nil {
 		return
 	}
-	name := pathBase(fv.rel)
+	name := pathBase(fv.path)
 	if name == "" {
-		name = pathBase(fv.path)
+		name = pathBase(fv.rel)
 	}
 	fv.st.Buffer.SetLanguage(editor.LanguageFor(name))
 }

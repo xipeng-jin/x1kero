@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"kero/internal/client"
 	"kero/internal/proto"
 	"kero/locales"
 )
@@ -77,6 +78,86 @@ func pumpUpdates(a *App) (drainUntil func(t *testing.T, done func() bool)) {
 	}
 }
 
+// fakeEditorDaemon starts a projectClient implementing kerod's pane.editor
+// semantics on its own server-owned session copy, reporting each pane.editor
+// request on the returned channel.
+func fakeEditorDaemon(t *testing.T, initial *proto.Session) (*client.Client, func(), chan proto.EditorParams) {
+	t.Helper()
+	srv := *initial
+	srv.Panes = append([]proto.Pane(nil), initial.Panes...)
+	srv.Layout = initial.Layout.Clone()
+	called := make(chan proto.EditorParams, 16)
+	nextID := 1
+	snapshot := func(created string) proto.Session {
+		out := srv
+		out.Panes = append([]proto.Pane(nil), srv.Panes...)
+		out.Layout = srv.Layout.Clone()
+		out.CreatedPane = created
+		return out
+	}
+	handleEditor := func(p proto.EditorParams) proto.Session {
+		defer func() { called <- p }()
+		for i := range srv.Panes {
+			if srv.Panes[i].Editor() && srv.Panes[i].File == p.File {
+				if p.Pin {
+					srv.Panes[i].Preview = false
+				}
+				srv.Focus = srv.Panes[i].ID
+				srv.Zoomed = ""
+				return snapshot(srv.Panes[i].ID)
+			}
+		}
+		if !p.Pin {
+			for i := range srv.Panes {
+				if srv.Panes[i].Editor() && srv.Panes[i].Preview {
+					srv.Panes[i].File = p.File
+					srv.Panes[i].Rel = p.Rel
+					if p.Dir != "" {
+						srv.Panes[i].Dir = p.Dir
+					}
+					srv.Focus = srv.Panes[i].ID
+					srv.Zoomed = ""
+					return snapshot(srv.Panes[i].ID)
+				}
+			}
+		}
+		id := "e" + itoa(nextID)
+		nextID++
+		if srv.Layout == nil {
+			srv.Layout = &proto.Layout{Pane: srv.Panes[0].ID}
+		}
+		srv.Layout = srv.Layout.WrapRight(id, p.Ratio)
+		srv.Panes = append(srv.Panes, proto.Pane{
+			ID:      id,
+			File:    p.File,
+			Rel:     p.Rel,
+			Dir:     p.Dir,
+			Preview: !p.Pin,
+			Status:  proto.Idle,
+		})
+		srv.Focus = id
+		srv.Zoomed = ""
+		return snapshot(id)
+	}
+	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+		switch method {
+		case "pane.editor":
+			var p proto.EditorParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+			return handleEditor(p), nil
+		case "fs.create":
+			return true, nil
+		case "fs.list":
+			return nil, errors.New("keep stubbed dir list")
+		default:
+			return true, nil
+		}
+	})
+	return cl, stop, called
+}
+
 func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	a := testApp(t)
 	drain := pumpUpdates(a)
@@ -100,92 +181,7 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 		filesKey(h, "/tmp/demo/internal"): true,
 	}
 
-	// Simulate kerod's pane.editor semantics using server-owned state so
-	// the server goroutine never races with App state on the test goroutine.
-	srv := *s
-	srv.Panes = append([]proto.Pane(nil), s.Panes...)
-	srv.Layout = s.Layout.Clone()
-	var calls []proto.EditorParams
-	called := make(chan proto.EditorParams, 8)
-	nextID := 1
-	handleEditor := func(p proto.EditorParams) proto.Session {
-		calls = append(calls, p)
-		defer func() { called <- p }()
-		// 1. Already open -> focus (and promote if Pin).
-		for i := range srv.Panes {
-			if srv.Panes[i].Editor() && srv.Panes[i].File == p.File {
-				if p.Pin {
-					srv.Panes[i].Preview = false
-				}
-				srv.Focus = srv.Panes[i].ID
-				srv.Zoomed = ""
-				out := srv
-				out.Panes = append([]proto.Pane(nil), srv.Panes...)
-				out.Layout = srv.Layout.Clone()
-				out.CreatedPane = srv.Panes[i].ID
-				return out
-			}
-		}
-		// 2. Replace existing Preview Editor Pane when not pinning.
-		if !p.Pin {
-			for i := range srv.Panes {
-				if srv.Panes[i].Editor() && srv.Panes[i].Preview {
-					srv.Panes[i].File = p.File
-					srv.Panes[i].Rel = p.Rel
-					if p.Dir != "" {
-						srv.Panes[i].Dir = p.Dir
-					}
-					srv.Focus = srv.Panes[i].ID
-					srv.Zoomed = ""
-					out := srv
-					out.Panes = append([]proto.Pane(nil), srv.Panes...)
-					out.Layout = srv.Layout.Clone()
-					out.CreatedPane = srv.Panes[i].ID
-					return out
-				}
-			}
-		}
-		// 3. Wrap layout root on the right with a new Editor Pane.
-		id := "e" + itoa(nextID)
-		nextID++
-		ep := proto.Pane{
-			ID:      id,
-			File:    p.File,
-			Rel:     p.Rel,
-			Dir:     p.Dir,
-			Preview: !p.Pin,
-			Status:  proto.Idle,
-		}
-		if srv.Layout == nil {
-			srv.Layout = &proto.Layout{Pane: srv.Panes[0].ID}
-		}
-		srv.Layout = srv.Layout.WrapRight(id, p.Ratio)
-		srv.Panes = append(srv.Panes, ep)
-		srv.Focus = id
-		srv.Zoomed = ""
-		out := srv
-		out.Panes = append([]proto.Pane(nil), srv.Panes...)
-		out.Layout = srv.Layout.Clone()
-		out.CreatedPane = id
-		return out
-	}
-
-	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
-		switch method {
-		case "pane.editor":
-			var p proto.EditorParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
-			}
-			return handleEditor(p), nil
-		case "fs.create":
-			return true, nil
-		case "fs.list":
-			return nil, errors.New("keep stubbed dir list")
-		default:
-			return true, nil
-		}
-	})
+	cl, stop, called := fakeEditorDaemon(t, s)
 	defer stop()
 
 	tt := ui.NewTester(a.view, 1280, 720)
@@ -285,14 +281,15 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 
 	// Double-click main.go in Files tree: click 1 fires single-click (Pin:false),
 	// click 2 press fires double-click (Pin:true) and pins e1, and click 2 release
-	// must NOT fire a redundant third call.
+	// must NOT fire a redundant third call. Wait on click 1 before click 2 (within
+	// the double-click window) so RPC ordering is deterministic under -race.
 	tt.Advance(time.Second)
 	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
-	tt.Frame()
 	if c1 := waitCall(); c1.Pin || c1.File != "/tmp/demo/main.go" {
 		t.Fatalf("double-click click 1 sent %+v, want Pin:false for main.go", c1)
 	}
+	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.Frame()
 	last := waitCall()
 	drain(t, func() bool { p := a.session("s1").PaneByID("e1"); return p != nil && !p.Preview })
 	tt.Frame()
@@ -302,20 +299,43 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	select {
 	case extra := <-called:
 		t.Fatalf("double-click release sent redundant pane.editor call: %+v", extra)
-	default:
+	case <-time.After(30 * time.Millisecond):
 	}
 	if s = a.session("s1"); s.PaneByID("e1").Preview {
 		t.Fatal("double-click in Files tree did not pin e1")
 	}
 
-	// Double-click unopened notes.md in Files tree -> opens and pins e2 with no third call.
+	// Single-click auth.go -> opens a separate Preview Editor Pane e2 (leaving Pinned e1 untouched).
+	// Then single-clicking already-open Pinned main.go focuses e1 without replacing Preview e2.
+	tt.Advance(time.Second)
+	if err := tt.Click("auth.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	waitCall()
+	drain(t, func() bool { return a.session("s1").PaneByID("e2") != nil })
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.Frame()
+	waitCall()
+	drain(t, func() bool { return a.focusOf(a.session("s1")) == "e1" })
+	s = a.session("s1")
+	if len(s.Panes) != 4 || s.PaneByID("e2").File != "/tmp/demo/internal/auth.go" || !s.PaneByID("e2").Preview {
+		t.Fatalf("clicking already-open pinned file touched preview pane: %+v", s.Panes)
+	}
+
+	// Double-click unopened notes.md in Files tree -> replaces/opens and pins e2 with no third call.
 	tt.Advance(time.Second)
 	tt.ClickAt(notesRow.X+notesRow.W/2, notesRow.Y+notesRow.H/2)
+	_ = waitCall() // click 1 (Pin: false)
 	tt.ClickAt(notesRow.X+notesRow.W/2, notesRow.Y+notesRow.H/2)
 	tt.Frame()
-	_ = waitCall() // click 1 (Pin: false)
 	last = waitCall()
-	drain(t, func() bool { p := a.session("s1").PaneByID("e2"); return p != nil && !p.Preview })
+	drain(t, func() bool {
+		p := a.session("s1").PaneByID("e2")
+		return p != nil && p.File == "/tmp/demo/notes.md" && !p.Preview
+	})
 	tt.Frame()
 	if !last.Pin || last.File != "/tmp/demo/notes.md" || last.Dir != "/tmp/demo" {
 		t.Fatalf("double-click notes.md sent %+v, want Pin:true File:/tmp/demo/notes.md Dir:/tmp/demo", last)
@@ -323,7 +343,7 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	select {
 	case extra := <-called:
 		t.Fatalf("double-click notes.md release sent redundant pane.editor call: %+v", extra)
-	default:
+	case <-time.After(30 * time.Millisecond):
 	}
 	s = a.session("s1")
 	if e2 := s.PaneByID("e2"); e2 == nil || e2.Preview || e2.File != "/tmp/demo/notes.md" || a.focusOf(s) != "e2" {
@@ -527,29 +547,7 @@ func TestRightSidebarAndDiffViewerDecoupledFromEditorPanes(t *testing.T) {
 		filesKey(h, "/tmp/demo"): {entries: []proto.FSEntry{{Name: "main.go"}, {Name: "internal", Dir: true}}},
 	}
 
-	srv := *s
-	srv.Panes = append([]proto.Pane(nil), s.Panes...)
-	srv.Layout = s.Layout.Clone()
-	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
-		if method == "pane.editor" {
-			var p proto.EditorParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
-			}
-			for i := range srv.Panes {
-				if srv.Panes[i].Editor() && srv.Panes[i].Preview {
-					srv.Panes[i].File, srv.Panes[i].Rel = p.File, p.Rel
-					srv.Focus = srv.Panes[i].ID
-					break
-				}
-			}
-			out := srv
-			out.Panes = append([]proto.Pane(nil), srv.Panes...)
-			out.Layout = srv.Layout.Clone()
-			return out, nil
-		}
-		return true, nil
-	})
+	cl, stop, _ := fakeEditorDaemon(t, s)
 	defer stop()
 	a.local().cl = cl
 
@@ -658,7 +656,7 @@ func TestRenameSyncsEditorPanesAndRefreshesLanguage(t *testing.T) {
 	a := testApp(t)
 	h := a.local()
 	h.cl = cl
-	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+	_, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// unsaved\n"})
 	if got, want := fv.st.Buffer.Language(), editor.LanguageFor("auth.go"); got != want {
 		t.Fatalf("initial language = %v, want %v", got, want)
@@ -699,7 +697,7 @@ func TestRenameSyncsEditorPanesAndRefreshesLanguage(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pane.file RPC was not called on folder rename")
 	}
-	e1 := s.PaneByID("e1")
+	e1 := a.session("s1").PaneByID("e1")
 	if e1.File != "/tmp/demo/pkg/auth.go" || e1.Rel != "pkg/auth.go" || e1.Dir != "/tmp/demo" {
 		t.Errorf("e1 after folder rename = %+v", e1)
 	}
@@ -792,4 +790,105 @@ func TestDeleteInvalidatesCleanEditorPaneAndPreservesDirtyBuffer(t *testing.T) {
 		t.Fatalf("dirty Editor Pane was clobbered on delete: gone=%v modified=%v text=%q",
 			dirtyFV.gone, dirtyFV.st.Buffer.Modified(), bufferText(dirtyFV.st.Buffer))
 	}
+}
+
+func TestStaleOpenEditorResponseDiscarded(t *testing.T) {
+	a := testApp(t)
+	s := a.session("s1")
+	base := *s
+	base.Panes = append([]proto.Pane(nil), s.Panes...)
+	base.Layout = s.Layout.Clone()
+	updates := make(chan func(), 4)
+	a.onUpdate = func(fn func()) { updates <- fn }
+	firstDone := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+		var p proto.EditorParams
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		out := base
+		out.Panes = append([]proto.Pane(nil), base.Panes...)
+		out.Panes = append(out.Panes, proto.Pane{
+			ID: "e1", File: p.File, Rel: p.Rel, Dir: p.Dir, Preview: !p.Pin, Status: proto.Idle,
+		})
+		out.Layout = base.Layout.WrapRight("e1", 0.4)
+		out.Focus, out.CreatedPane = "e1", "e1"
+		if p.File == "/tmp/demo/old.go" {
+			close(firstDone)
+			<-releaseFirst
+		}
+		return out, nil
+	})
+	defer stop()
+	a.local().cl = cl
+
+	// Fire stale request 1 (old.go, Preview) and hold its server response until
+	// request 2 (new.go, Pinned) finishes and applies.
+	a.openEditorFile(s, "/tmp/demo/old.go", "old.go", false)
+	<-firstDone
+	a.openEditorFile(s, "/tmp/demo/new.go", "new.go", true)
+	close(releaseFirst)
+
+	// Drain both updates; whichever order they arrive, only request 2 (new.go, Pinned) may apply.
+	for range 2 {
+		select {
+		case fn := <-updates:
+			fn()
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for openEditorFile updates")
+		}
+	}
+	e1 := a.session("s1").PaneByID("e1")
+	if e1 == nil || e1.File != "/tmp/demo/new.go" || e1.Preview {
+		t.Fatalf("stale response overwrote newer state: %+v", e1)
+	}
+}
+
+func TestRenameSurvivesStaleStateAndCrossRootClearsStaleRel(t *testing.T) {
+	a := testApp(t)
+	drain := pumpUpdates(a)
+	h := a.local()
+	release := make(chan struct{})
+	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+		if method == "pane.file" {
+			<-release
+		}
+		return true, nil
+	})
+	defer stop()
+	h.cl = cl
+
+	// Pane whose File is outside its anchored Dir (cross-root rename).
+	s, fv := withEditorPane(a, "e1", "/tmp/other/script.go", "old/script.go", false)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// edit\n"})
+	staleState := proto.State{
+		Projects: append([]proto.Project(nil), a.st.Projects...),
+		Sessions: []proto.Session{{
+			ID: s.ID, Project: s.Project, Name: s.Name, Focus: s.Focus, Layout: s.Layout.Clone(),
+			Panes: append([]proto.Pane(nil), s.Panes...),
+		}},
+	}
+
+	a.renamed(h, "/tmp/other/script.go", "/tmp/other/script.py", "script.go", "script.py")
+	e1 := a.session("s1").PaneByID("e1")
+	if e1.Rel != "" {
+		t.Errorf("cross-root rename kept stale Rel %q, want empty", e1.Rel)
+	}
+	if got, want := fv.st.Buffer.Language(), editor.LanguageFor("script.py"); got != want {
+		t.Errorf("cross-root rename language = %v, want %v", got, want)
+	}
+
+	// An intervening kerod state broadcast carrying the old path must NOT drop the live editor.
+	a.mergeState(h, staleState)
+	a.prunePanes()
+	if a.editors["e1"] == nil || a.editors["e1"].file != fv || !fv.st.Buffer.Modified() {
+		t.Fatal("stale state broadcast during rename dropped live editor buffer")
+	}
+	if got := a.session("s1").PaneByID("e1").File; got != "/tmp/other/script.py" {
+		t.Errorf("stale state reverted pane File to %q", got)
+	}
+
+	close(release)
+	drain(t, func() bool { return a.editors["e1"].prevPath == "" })
 }
