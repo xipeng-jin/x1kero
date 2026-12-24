@@ -155,15 +155,17 @@ func (a *App) showTab(tab string) {
 }
 
 // toggleSide shows a tab of the sidebar, and for Changes their diffs; or,
-// when the sidebar shows it, hides the sidebar, closing the viewer with
-// what the tab opened in it.
+// when the sidebar shows it, hides the sidebar, closing the Changes Diff
+// Viewer when toggling Changes off (open Editor Panes stay open).
 func (a *App) toggleSide(tab string) {
 	s := a.session(a.selected)
 	if a.prefs.Side == tab && a.rightShown() {
 		a.prefs.Side, a.prefs.SideTab = "", tab
 		a.side.forced = false
-		if v := a.viewOf(s); v != nil && v.kind == tab {
-			a.closeView(s)
+		if tab == sideChanges {
+			if v := a.viewOf(s); v != nil && v.kind == sideChanges {
+				a.closeView(s)
+			}
 		}
 	} else {
 		a.prefs.Side, a.prefs.SideTab = tab, tab

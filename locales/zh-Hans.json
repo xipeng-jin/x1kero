@@ -670,5 +670,6 @@
   "setShortcutInEditors": "在编辑器中也可用 {keys}",
   "commonUnlimited": "无限制",
   "setImageLimit": "图片上限",
-  "setImageLimitDetail": "每个窗格中程序显示的图片最多占用多少。"
+  "setImageLimitDetail": "每个窗格中程序显示的图片最多占用多少。",
+  "hostUpdateForEditor": "请更新 {host} 上的 kerod 以在编辑器窗格中打开文件"
 }

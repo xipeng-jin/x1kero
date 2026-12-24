@@ -145,42 +145,77 @@ func (a *App) commitName() {
 			case editNewFolder:
 				fs.open[filesKey(h, to)] = true
 			default:
-				// A new file opens, as the user is to write it.
+				// A new file opens directly as a Pinned Editor Pane.
 				if s := a.session(e.session); s != nil {
-					a.askToSave(a.fileTargets(a.side.views[s.ID]), func() {
-						if s := a.session(e.session); s != nil {
-							a.openView(s, sideFiles, &fileView{pane: e.pane, path: to, rel: rel})
-							a.focusViewer()
-						}
-					})
+					a.openEditorFile(s, to, rel, true)
 				}
 			}
 		})
 	}()
 }
 
-// fileTargets is the file of a viewer with edits to save, if any.
-func (a *App) fileTargets(v *sideView) []editTarget {
-	if v == nil || v.file == nil {
-		return nil
-	}
-	if t := a.fileTarget(v.file); t.dirty() {
-		return []editTarget{t}
-	}
-	return nil
-}
-
-// renamed follows an entry of a host renamed, from to to: the files the
-// viewers show in it, edits and all, and its folders unfolded.
+// renamed follows an entry of a host renamed, from to to: open Editor
+// Panes (both locally and in kerod via pane.file), legacy viewers, edits
+// and syntax language, and its folders unfolded.
 func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 	moved := func(p string) (string, bool) {
-		switch {
-		case p == from:
+		if h.samePath(p, from) {
 			return to, true
-		case strings.HasPrefix(p, from) && strings.ContainsAny(p[len(from):len(from)+1], `/\`):
+		}
+		if len(p) > len(from) && h.samePath(p[:len(from)], from) && strings.ContainsAny(p[len(from):len(from)+1], `/\`) {
 			return to + p[len(from):], true
 		}
 		return p, false
+	}
+	rewriteRel := func(rel string) string {
+		switch {
+		case rel == fromRel:
+			return toRel
+		case fromRel != "" && strings.HasPrefix(rel, fromRel+"/"):
+			return toRel + rel[len(fromRel):]
+		}
+		return rel
+	}
+	for i := range a.st.Sessions {
+		if a.hostOf(a.st.Sessions[i].ID) != h {
+			continue
+		}
+		for j := range a.st.Sessions[i].Panes {
+			p := &a.st.Sessions[i].Panes[j]
+			if !p.Editor() {
+				continue
+			}
+			newFile, ok := moved(p.File)
+			if !ok {
+				continue
+			}
+			if newDir, ok := moved(p.Dir); ok {
+				p.Dir = newDir
+			}
+			p.File = newFile
+			if rel := h.relPath(p.Dir, p.File); rel != "" {
+				p.Rel = rel
+			} else {
+				p.Rel = rewriteRel(p.Rel)
+			}
+			if ep := a.editors[p.ID]; ep != nil {
+				ep.file.path = p.File
+				ep.file.rel = p.Rel
+				refreshFileLanguage(ep.file)
+			}
+		}
+	}
+	if h != nil && h.cl != nil {
+		a.callOn(h, "pane.file", proto.FileRenameParams{
+			From:    from,
+			To:      to,
+			FromRel: fromRel,
+			ToRel:   toRel,
+		}, func(err error) {
+			if err != nil && !isUnknownMethod(err) {
+				a.toast(err.Error())
+			}
+		})
 	}
 	for _, v := range a.side.views {
 		fv := v.file
@@ -189,7 +224,8 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 		}
 		if p, ok := moved(fv.path); ok {
 			fv.path = p
-			fv.rel = toRel + strings.TrimPrefix(fv.rel, fromRel)
+			fv.rel = rewriteRel(fv.rel)
+			refreshFileLanguage(fv)
 		}
 	}
 	fs := &a.side.files
@@ -198,6 +234,22 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 		if p, ok := moved(strings.TrimPrefix(k, prefix)); ok && strings.HasPrefix(k, prefix) {
 			delete(fs.open, k)
 			fs.open[filesKey(h, p)] = true
+		}
+	}
+}
+
+// deleted invalidates cached file reads for open Editor Panes and legacy
+// viewers showing deletedPath (or a file inside it) on h: unmodified ones
+// reload and show "The file is gone", while dirty buffers keep their edits.
+func (a *App) deleted(h *host, deletedPath string) {
+	for _, v := range a.side.views {
+		if fv := v.file; fv != nil && a.hostOf(fv.pane) == h && h.withinPath(fv.path, deletedPath) {
+			fv.fetched = time.Time{}
+		}
+	}
+	for _, ep := range a.editors {
+		if ep != nil && ep.file != nil && ep.host == h.name && h.withinPath(ep.file.path, deletedPath) {
+			ep.file.fetched = time.Time{}
 		}
 	}
 }
@@ -246,12 +298,7 @@ func (a *App) deleteEntry(h *host, it fileItem) {
 				return
 			}
 			a.side.files.gen++
-			// A file a viewer shows is gone: read anew, it says so.
-			for _, v := range a.side.views {
-				if fv := v.file; fv != nil && a.hostOf(fv.pane) == h && (fv.path == it.path || withinDir(fv.path, it.path)) {
-					fv.fetched = time.Time{}
-				}
-			}
+			a.deleted(h, it.path)
 		})
 	}()
 }

@@ -1238,5 +1238,13 @@
   "setShortcutInEditors": "Also {keys} in editors",
   "commonUnlimited": "Unlimited",
   "setImageLimit": "Image Limit",
-  "setImageLimitDetail": "The most the images programs show take in a pane."
+  "setImageLimitDetail": "The most the images programs show take in a pane.",
+  "hostUpdateForEditor": "Update kerod on {host} to open files in Editor Panes",
+  "@hostUpdateForEditor": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  }
 }

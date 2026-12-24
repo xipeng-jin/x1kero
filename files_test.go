@@ -80,10 +80,11 @@ func TestRightSidebar(t *testing.T) {
 }
 
 // The Files tab is the worktree's tree, a folder listed as it unfolds,
-// without .git, what git ignores faded; a click on a file opens it in the
-// viewer, as its text, which edits and follows the file.
+// without .git, what git ignores faded; a click on a file opens it as a
+// Preview Editor Pane, whose text edits and follows the file.
 func TestFilesTab(t *testing.T) {
 	a := testApp(t)
+	drain := pumpUpdates(a)
 	s := &a.st.Sessions[0]
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main"}
 	s.Panes[0].Git, s.Panes[1].Git = g, g
@@ -96,10 +97,42 @@ func TestFilesTab(t *testing.T) {
 		}},
 		filesKey(h, "/tmp/demo/internal"): {entries: []proto.FSEntry{{Name: "auth.go"}}},
 	}
+	srv := *s
+	srv.Panes = append([]proto.Pane(nil), s.Panes...)
+	srv.Layout = s.Layout.Clone()
+	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+		switch method {
+		case "pane.editor":
+			var p proto.EditorParams
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+			ep := proto.Pane{ID: "e1", File: p.File, Rel: p.Rel, Dir: p.Dir, Preview: !p.Pin, Status: proto.Idle}
+			srv.Layout = srv.Layout.WrapRight("e1", p.Ratio)
+			srv.Panes = append(srv.Panes, ep)
+			srv.Focus = "e1"
+			out := srv
+			out.Panes = append([]proto.Pane(nil), srv.Panes...)
+			out.Layout = srv.Layout.Clone()
+			out.CreatedPane = "e1"
+			return out, nil
+		case "fs.list":
+			return nil, errors.New("keep stubbed dir list")
+		default:
+			return true, nil
+		}
+	})
+	defer stop()
+
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
+	for _, l := range fs.dirs {
+		l.gen = fs.gen
+		l.stamp = gitStamp(g)
+	}
+	a.local().cl = cl
 	for _, want := range []string{"internal", "node_modules", "main.go"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Errorf("no %q; texts %q", want, tt.Texts())
@@ -122,17 +155,20 @@ func TestFilesTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	v := a.viewOf(s)
-	if v == nil || v.kind != sideFiles || v.file == nil || v.file.path != "/tmp/demo/internal/auth.go" || v.file.rel != "internal/auth.go" {
-		t.Fatalf("a click on auth.go opened %+v", v)
+	drain(t, func() bool { return a.session("s1").PaneByID("e1") != nil })
+	tt.Frame()
+	s = a.session("s1")
+	ep := s.PaneByID("e1")
+	if ep == nil || !ep.Preview || ep.File != "/tmp/demo/internal/auth.go" || ep.Rel != "internal/auth.go" {
+		t.Fatalf("a click on auth.go opened %+v", ep)
 	}
-	fv := v.file
+	fv := a.ensureEditor(ep).file
 	fv.fetched = time.Now()
 	showFileText(fv, "package internal\r\n\r\nfunc Auth() {}\r\n")
 	tt.Frame()
 	tt.Frame()
 	if got := fv.st.Buffer.String(); got != "package internal\n\nfunc Auth() {}\n" {
-		t.Errorf("the viewer shows %q", got)
+		t.Errorf("the editor shows %q", got)
 	}
 	if fv.st.ReadOnly {
 		t.Error("the file's text doesn't edit with no agent working")
@@ -153,13 +189,13 @@ func TestFilesTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("auth.go"); ok && len(fs.open) != 0 {
+	if len(fs.open) != 0 {
 		t.Error("Collapse Folders left internal unfolded")
 	}
 }
 
-// Close takes the viewer while it has the keyboard, as a click in the tree
-// gives it, not the pane beside it; else the pane, viewer or not.
+// Close takes the viewer while it has the keyboard, not the pane beside it;
+// else the pane, viewer or not.
 func TestCloseInViewer(t *testing.T) {
 	a := testApp(t)
 	s := &a.st.Sessions[0]
@@ -167,9 +203,6 @@ func TestCloseInViewer(t *testing.T) {
 	s.Panes[0].Git, s.Panes[1].Git = g, g
 	s.Panes[0].Process, s.Panes[1].Process = "", ""
 	a.prefs.Side = sideFiles
-	a.side.files.dirs = map[string]*dirList{
-		filesKey(a.hostOf(s.ID), "/tmp/demo"): {entries: []proto.FSEntry{{Name: "main.go"}}},
-	}
 	panes := len(s.Panes)
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
@@ -177,14 +210,13 @@ func TestCloseInViewer(t *testing.T) {
 	tt.Frame()
 	open := func() *sideView {
 		t.Helper()
-		if err := tt.Click("main.go"); err != nil {
-			t.Fatal(err)
-		}
+		a.openView(s, sideFiles, &fileView{pane: "a", path: "/tmp/demo/main.go", rel: "main.go"})
+		a.focusViewer()
 		tt.Frame()
 		tt.Frame()
 		v := a.viewOf(s)
 		if v == nil || !a.side.focused {
-			t.Fatalf("a click on main.go left viewer %+v, focused %v", v, a.side.focused)
+			t.Fatalf("opening the viewer left %+v, focused %v", v, a.side.focused)
 		}
 		return v
 	}

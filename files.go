@@ -37,6 +37,11 @@ type filesState struct {
 	shown, showed bool
 	// edit is the name the user types in the tree (files_ops.go).
 	edit *nameEdit
+	// openGen guards async pane.editor responses so stale clicks do not
+	// overwrite newer focus/state; skipClick swallows the release click
+	// immediately following a double-click press on the same file row.
+	openGen   uint64
+	skipClick string
 }
 
 // dirList is a folder as kerod listed it.
@@ -221,10 +226,7 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 		fs.places[filesKey(h, root)] = ls
 	}
 	ls.Key = func(i int) any { return treeKey{items[i].rel, items[i].Dir} }
-	var shown string
-	if v := a.viewOf(s); v != nil && v.kind == sideFiles && v.file != nil {
-		shown = v.file.path
-	}
+	shown := a.focusedEditorFile(s)
 	sid, pid := s.ID, p.ID
 	tree := ui.List(c.Key("files"), ls, len(items), func(i int) {
 		it := items[i]
@@ -246,30 +248,10 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 			row.Drag(fileDrag{host: h.name, path: it.path})
 			a.dropTarget(row, pal, pid, it.path)
 		default:
-			row := a.treeEntry(c, pal, it, it.path == shown, func() {
-				s := a.session(sid)
-				if s == nil {
-					return
+			row := a.treeEntry(c, pal, it, shown != "" && h.samePath(it.path, shown), func(pin bool) {
+				if s := a.session(sid); s != nil {
+					a.openEditorFile(s, it.path, it.rel, pin)
 				}
-				v := a.side.views[sid]
-				if v != nil && v.file != nil && v.file.path == it.path {
-					a.openView(s, sideFiles, nil) // the one it shows
-					a.focusViewer()
-					return
-				}
-				// In the place of the one it shows, saved first.
-				var ts []editTarget
-				if v != nil && v.file != nil {
-					if t := a.fileTarget(v.file); t.dirty() {
-						ts = append(ts, t)
-					}
-				}
-				a.askToSave(ts, func() {
-					if s := a.session(sid); s != nil {
-						a.openView(s, sideFiles, &fileView{pane: pid, path: it.path, rel: it.rel})
-						a.focusViewer()
-					}
-				})
 			})
 			row.ContextMenu(func(m *ui.Menu) { a.entryMenu(m, s, pid, it) })
 			row.Drag(fileDrag{host: h.name, path: it.path})
@@ -296,15 +278,28 @@ func (a *App) dropTarget(e ui.Element, pal *palette, pane, dir string) {
 	}
 }
 
-// treeEntry is a file of the Files tab's tree, which a click opens in the
-// viewer; faded, it is one git ignores.
-func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, open func()) ui.Element {
+// treeEntry is a file of the Files tab's tree, which a single click opens
+// as a Preview Editor Pane and a double click opens or pins as a Pinned
+// Editor Pane; faded, it is one git ignores.
+func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, open func(pin bool)) ui.Element {
 	row := treeRow(c, pal, it.depth, current).Tooltip(it.rel)
 	if it.Ignored {
 		row.Opacity(0.55)
 	}
-	if row.Clicked() {
-		open()
+	fs := &a.side.files
+	if row.DoubleClicked() {
+		if row.Pressed() {
+			fs.skipClick = it.path
+		}
+		open(true)
+	} else if row.Clicked() {
+		if fs.skipClick == it.path {
+			fs.skipClick = ""
+		} else {
+			open(false)
+		}
+	} else if !row.Pressed() && fs.skipClick == it.path {
+		fs.skipClick = ""
 	}
 	row.Children(func() {
 		ui.Box(c).Size(9, 9).Shrink(0)
@@ -312,6 +307,99 @@ func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, 
 		ui.Text(c, it.Name).FontSize(12.5).TextColor(pal.text).SingleLine().Ellipsis("…").MinWidth(0)
 	})
 	return row
+}
+
+// editorRatio is the initial root-right share for a new Editor Pane in a
+// row of width w: half when too narrow for panes and editor side by side,
+// else defaultSide of w clamped to [proto.MinRatio, proto.MaxRatio].
+func editorRatio(w float32) float64 {
+	if w < minPanes+minSide+paneGap {
+		return 0.5
+	}
+	r := float64(defaultSide) / float64(w)
+	return min(max(r, proto.MinRatio), proto.MaxRatio)
+}
+
+// panesRowWidth is the width available to s's split layout, excluding an
+// open side viewer card (e.g., Changes Diff Viewer) when present.
+func (a *App) panesRowWidth(s *proto.Session) float32 {
+	w := a.side.rowW
+	if a.viewOf(s) != nil && w > 0 {
+		w -= a.sideWidth(w) + paneGap
+	}
+	return w
+}
+
+// isUnknownMethod reports whether err is kerod refusing an RPC method it
+// does not implement yet (e.g., an outdated remote kerod).
+func isUnknownMethod(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "unknown method")
+}
+
+// toastEditorErr surfaces an Editor Pane RPC error, prompting to update
+// kerod when an outdated host does not support the method.
+func (a *App) toastEditorErr(h *host, err error) {
+	if err == nil {
+		return
+	}
+	if isUnknownMethod(err) {
+		a.toast(locales.HostUpdateForEditor(h.label()))
+		return
+	}
+	a.toast(err.Error())
+}
+
+// openEditorFile asks s's kerod to open file in an Editor Pane (Preview
+// when !pin, Pinned when pin), anchored to the session's Files root.
+func (a *App) openEditorFile(s *proto.Session, file, rel string, pin bool) {
+	if s == nil || file == "" {
+		return
+	}
+	h := a.hostOf(s.ID)
+	cl := h.cl
+	if cl == nil {
+		a.toast(locales.HostNotConnected(h.label()))
+		return
+	}
+	_, root := a.filesRoot(s)
+	a.side.files.openGen++
+	gen := a.side.files.openGen
+	params := proto.EditorParams{
+		Session: s.ID,
+		File:    file,
+		Rel:     rel,
+		Dir:     root,
+		Ratio:   editorRatio(a.panesRowWidth(s)),
+		Pin:     pin,
+	}
+	go func() {
+		var ns proto.Session
+		err := cl.Call("pane.editor", params, &ns)
+		a.update(func() {
+			if err != nil {
+				a.toastEditorErr(h, err)
+				return
+			}
+			a.replaceSession(h, ns)
+			a.prunePanes()
+			if gen != a.side.files.openGen {
+				return
+			}
+			if cur := a.session(ns.ID); cur != nil {
+				if a.focus == nil {
+					a.focus = map[string]string{}
+				}
+				target := ns.Focus
+				if target == "" {
+					target = ns.CreatedPane
+				}
+				if target != "" {
+					a.focus[ns.ID] = target
+					a.focusPane(target)
+				}
+			}
+		})
+	}()
 }
 
 // fetchDir asks kerod for a folder's entries, dotfiles too, marking what
@@ -509,6 +597,18 @@ func (a *App) dropEditor(id string) {
 	}
 }
 
+// focusedEditorFile returns the file path shown by the session's focused
+// Editor Pane, or "" when no Editor Pane has focus.
+func (a *App) focusedEditorFile(s *proto.Session) string {
+	if s == nil {
+		return ""
+	}
+	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+		return p.File
+	}
+	return ""
+}
+
 // focusedEditor returns the state of the Editor Pane the user is in, nil
 // while they are in another kind of pane.
 func (a *App) focusedEditor(s *proto.Session) *editorPane {
@@ -547,7 +647,20 @@ func (a *App) pinPane(p *proto.Pane) {
 		return
 	}
 	p.Preview = false
-	a.call(p.ID, "pane.pin", proto.PinParams{ID: p.ID}, nil)
+	h := a.hostOf(p.ID)
+	a.call(p.ID, "pane.pin", proto.PinParams{ID: p.ID}, func(err error) {
+		a.toastEditorErr(h, err)
+	})
+}
+
+// maybePinModified promotes a Preview Editor Pane to Pinned as soon as its
+// buffer has unsaved edits.
+func (a *App) maybePinModified(p *proto.Pane, ep *editorPane) bool {
+	if p == nil || !p.Editor() || !p.Preview || ep == nil || ep.file.st == nil || !ep.file.st.Buffer.Modified() {
+		return false
+	}
+	a.pinPane(p)
+	return true
 }
 
 // paneEditor is an Editor Pane: its header over its file's text, which it
@@ -556,11 +669,17 @@ func (a *App) pinPane(p *proto.Pane) {
 func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
 	ep := a.ensureEditor(p)
 	a.refreshFile(c, s, ep.file)
+	if a.maybePinModified(p, ep) {
+		c.Invalidate()
+	}
 	dragging = a.editorHeader(c, pal, s, p, ep.file, f)
 	ref := a.paneRef(p.ID)
 	ui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		a.fileBody(c, pal, ep.file, a.codeThemes(c, pal).clear, ref)
 	})
+	if a.maybePinModified(p, ep) {
+		c.Invalidate()
+	}
 	a.onEditorKeys(c, ref, "editor.save")
 	// The keyboard came to the pane, from a click or the app: it is the
 	// one the user is in.
@@ -615,16 +734,23 @@ func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *pro
 	})
 }
 
+// refreshFileLanguage updates fv's syntax language from its current filename.
+func refreshFileLanguage(fv *fileView) {
+	if fv == nil || fv.st == nil || fv.st.Buffer == nil {
+		return
+	}
+	name := pathBase(fv.rel)
+	if name == "" {
+		name = pathBase(fv.path)
+	}
+	fv.st.Buffer.SetLanguage(editor.LanguageFor(name))
+}
+
 // showFileText puts a file's text in its viewer's editor, as saved.
 func showFileText(fv *fileView, text string) {
 	if fv.st == nil {
-		buf := editor.NewBuffer(text)
-		name := path.Base(fv.rel)
-		if fv.rel == "" {
-			name = pathBase(fv.path)
-		}
-		buf.SetLanguage(editor.LanguageFor(name))
-		fv.st = &editor.State{Buffer: buf}
+		fv.st = &editor.State{Buffer: editor.NewBuffer(text)}
+		refreshFileLanguage(fv)
 		return
 	}
 	replaceText(fv.st.Buffer, text)

@@ -332,6 +332,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	fv.gone = false
 
 	// Sole Editor Pane (!multi): hides Zoom & Close, double-click still pins and never renames session.
+	fv.st.Buffer.MarkSaved()
 	s.Panes = []proto.Pane{{
 		ID:      "e1",
 		File:    "/tmp/demo/internal/auth.go",

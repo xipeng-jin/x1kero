@@ -513,6 +513,10 @@ func (a *App) movePane(sid, pane, target string, zone dropZone) {
 	a.setFocus(s, pane)
 	a.focusPane(pane)
 	a.call(sid, "layout", proto.LayoutParams{Session: sid, Layout: s.Layout.Clone()}, nil)
+	a.pinPane(s.PaneByID(pane))
+	if zone == zoneSwap {
+		a.pinPane(s.PaneByID(target))
+	}
 }
 
 // paneFrame is where a pane's card is and how it shows, which its header

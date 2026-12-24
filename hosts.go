@@ -135,6 +135,45 @@ func (h *host) joinPath(dir, name string) string {
 	return path.Join(dir, name)
 }
 
+// samePath reports whether two paths on the host name the same location,
+// folding case on Windows hosts.
+func (h *host) samePath(a, b string) bool {
+	if h.windows() {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// withinPath reports whether p is root or inside root on the host.
+func (h *host) withinPath(p, root string) bool {
+	root = strings.TrimRight(root, `/\`)
+	if root == "" {
+		return false
+	}
+	if h.samePath(p, root) {
+		return true
+	}
+	return len(p) > len(root) && h.samePath(p[:len(root)], root) && strings.ContainsAny(p[len(root):len(root)+1], `/\`)
+}
+
+// relPath returns file relative to dir with forward slashes, or "" if
+// file is not strictly inside dir.
+func (h *host) relPath(dir, file string) string {
+	dir = strings.TrimRight(dir, `/\`)
+	if dir == "" || len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) {
+		return ""
+	}
+	rest := file[len(dir):]
+	if rest[0] != '/' && rest[0] != '\\' {
+		return ""
+	}
+	rel := strings.TrimLeft(rest, `/\`)
+	if h.windows() {
+		rel = strings.ReplaceAll(rel, `\`, "/")
+	}
+	return rel
+}
+
 // stale reports whether kerod runs another version of Kero than the one
 // installed on the host, as after an update, or, for a remote host, than
 // this app.

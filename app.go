@@ -88,10 +88,11 @@ type termEntry struct {
 type App struct {
 	// win is the main window, and winOpen whether it is open: closed, it
 	// still takes the updates of Window.Update, which run without it.
-	win     *mygo.Window
-	winOpen bool
-	tray    *mygo.Tray // the icon in the menu bar or notification area, while it shows
-	awake   awakeHold  // keeps the computer from sleeping, as Keep computer awake asks
+	win      *mygo.Window
+	winOpen  bool
+	onUpdate func(func()) // test hook for deterministic main-thread updates; nil in production
+	tray     *mygo.Tray   // the icon in the menu bar or notification area, while it shows
+	awake    awakeHold    // keeps the computer from sleeping, as Keep computer awake asks
 	// ending is set once quit-ends-sessions has begun ending this
 	// machine's sessions: the quit that teardown runs is coming, and a
 	// quit asked while it runs asks nothing.
@@ -268,6 +269,10 @@ func writePrefs(p prefs) error {
 
 // update runs fn on the main thread, and draws.
 func (a *App) update(fn func()) {
+	if a.onUpdate != nil {
+		a.onUpdate(fn)
+		return
+	}
 	if a.win != nil {
 		a.win.Update(fn)
 	}
