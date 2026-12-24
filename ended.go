@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -59,7 +58,7 @@ func (a *App) conversationsAnswered(h *host, list []proto.Conversation, gen uint
 	}
 	h.convAsked = false
 	if err != nil {
-		if strings.Contains(err.Error(), "unknown method") {
+		if proto.IsUnknownMethod(err) {
 			// An older kerod knows of none: ask it no more.
 			h.convKnown = true
 		}

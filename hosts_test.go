@@ -566,6 +566,26 @@ func TestHostPathHelpers(t *testing.T) {
 		t.Error("windows samePath should fold case")
 	}
 
+	// cutPath: what follows root and its separator, "" for root itself.
+	for _, c := range []struct {
+		h          *host
+		p, root    string
+		wantRest   string
+		wantWithin bool
+	}{
+		{posix, "/tmp/demo/a/b.go", "/tmp/demo/", "a/b.go", true},
+		{posix, "/tmp/demo", "/tmp/demo", "", true},
+		{posix, "/tmp/demox", "/tmp/demo", "", false},
+		{posix, "/a.go", "/", "a.go", true},
+		{posix, "/a.go", "", "", false},
+		{win, `C:\a.go`, `C:\`, "a.go", true},
+		{win, `c:\Repo\x\A.go`, `C:\repo`, `x\A.go`, true},
+	} {
+		if rest, ok := c.h.cutPath(c.p, c.root); rest != c.wantRest || ok != c.wantWithin {
+			t.Errorf("%s cutPath(%q, %q) = (%q, %v), want (%q, %v)", c.h.name, c.p, c.root, rest, ok, c.wantRest, c.wantWithin)
+		}
+	}
+
 	// withinPath: POSIX root "/", POSIX backslash in filename, and Windows case folding.
 	if !posix.withinPath("/foo/bar.go", "/") || !posix.withinPath("/", "/") {
 		t.Error("posix withinPath failed for / root")
@@ -609,5 +629,11 @@ func TestHostPathHelpers(t *testing.T) {
 	}
 	if got, ok := win.rewritePath(`C:\Repo\Old\A.go`, `c:\repo\old`, `C:\Repo\New`); !ok || got != `C:\Repo\New\A.go` {
 		t.Errorf("windows rewritePath child = (%q, %v)", got, ok)
+	}
+	if got, ok := posix.rewritePath("/tmp/demo/old", "/tmp/demo/old/", "/tmp/demo/new/"); !ok || got != "/tmp/demo/new" {
+		t.Errorf("posix rewritePath of the entry itself = (%q, %v)", got, ok)
+	}
+	if got, ok := posix.rewritePath("/tmp/demo/old/a/b.go", "/tmp/demo/old", "/tmp/demo/new/"); !ok || got != "/tmp/demo/new/a/b.go" {
+		t.Errorf("posix rewritePath to a path with a trailing slash = (%q, %v)", got, ok)
 	}
 }

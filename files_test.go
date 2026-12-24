@@ -814,7 +814,7 @@ func TestFilesTabChanges(t *testing.T) {
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// x\n"})
 	a.openView(s, sideFiles, fv)
 	fs.open[filesKey(h, "/tmp/demo/internal")] = true
-	a.renamed(h, "/tmp/demo/internal", "/tmp/demo/pkg", "internal", "pkg")
+	a.renamed(h, proto.FileRenameParams{From: "/tmp/demo/internal", To: "/tmp/demo/pkg", FromRel: "internal", ToRel: "pkg"})
 	if fv.path != "/tmp/demo/pkg/auth.go" || fv.rel != "pkg/auth.go" || !fv.st.Buffer.Modified() {
 		t.Errorf("the viewer's file went to %q (%q), modified %v", fv.path, fv.rel, fv.st.Buffer.Modified())
 	}

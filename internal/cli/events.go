@@ -310,7 +310,7 @@ func eventsCmd(c *client.Client, st proto.State, args []string) error {
 		}
 	})
 	if err := c.Call("watch", nil, nil); err != nil {
-		if strings.Contains(err.Error(), "unknown method") {
+		if proto.IsUnknownMethod(err) {
 			if onHost != "" {
 				return fmt.Errorf("kerod on %s is too old for kero events: update it (kero -H %s daemon update)", onHost, onHost)
 			}

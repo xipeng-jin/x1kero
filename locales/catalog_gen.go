@@ -6734,11 +6734,11 @@ func (msgs Messages) SetImageLimitDetail() string {
 	return Catalog.Format(msgs.locale, "setImageLimitDetail", nil)
 }
 
-// HostUpdateForEditor says "Update kerod on {host} to open files in Editor Panes"
+// HostUpdateForEditor says "Update kerod on {host} to use Editor Panes"
 // in the language the app shows.
 func HostUpdateForEditor(host string) string { return In(i18n.Locale()).HostUpdateForEditor(host) }
 
-// HostUpdateForEditor says "Update kerod on {host} to open files in Editor Panes"
+// HostUpdateForEditor says "Update kerod on {host} to use Editor Panes"
 // in the language of msgs.
 func (msgs Messages) HostUpdateForEditor(host string) string {
 	return Catalog.Format(msgs.locale, "hostUpdateForEditor", map[string]any{"host": host})

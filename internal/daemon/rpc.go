@@ -692,7 +692,7 @@ func (d *Daemon) call(c *controlConn, method string, raw json.RawMessage) (any, 
 		}()
 		return true, nil
 	}
-	return nil, fmt.Errorf("unknown method %q", method)
+	return nil, proto.UnknownMethod(method)
 }
 
 // browseGrace is how long kerod waits for the app's answer to a browser

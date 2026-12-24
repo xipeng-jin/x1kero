@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path"
 	"runtime"
 	"strings"
@@ -141,7 +142,7 @@ func (a *App) commitName() {
 			fs.gen++ // the folders list anew
 			switch e.op {
 			case editRename:
-				a.renamed(h, e.path, to, e.oldRel, rel)
+				a.renamed(h, proto.FileRenameParams{From: e.path, To: to, FromRel: e.oldRel, ToRel: rel})
 			case editNewFolder:
 				fs.open[filesKey(h, to)] = true
 			default:
@@ -154,26 +155,29 @@ func (a *App) commitName() {
 	}()
 }
 
-// renamed follows an entry of a host renamed, from to to: open Editor
-// Panes (both locally and in kerod via pane.file), legacy viewers, edits
-// and syntax language, and its folders unfolded.
-func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
+// renamed follows an entry of a host renamed, as r says: the Editor Panes
+// showing it or a file in it, edits and all, at once and in kerod
+// (pane.file), the viewers, and its folders unfolded. A file's language
+// follows its name.
+func (a *App) renamed(h *host, r proto.FileRenameParams) {
+	from, to := r.From, r.To
 	rewriteRel := func(rel string) (string, bool) {
 		switch {
-		case fromRel == "":
+		case r.FromRel == "":
 			return rel, false
-		case rel == fromRel:
-			return toRel, true
-		case strings.HasPrefix(rel, fromRel+"/"):
-			return toRel + rel[len(fromRel):], true
+		case rel == r.FromRel:
+			return r.ToRel, true
+		case strings.HasPrefix(rel, r.FromRel+"/"):
+			return r.ToRel + rel[len(r.FromRel):], true
 		}
 		return rel, false
 	}
-	type pendingRename struct {
+	type heard struct {
 		ep   *editorPane
-		prev string
+		from string
 	}
-	var pending []pendingRename
+	var renamed []heard
+	moved := false
 	for i := range a.st.Sessions {
 		if a.hostOf(a.st.Sessions[i].ID) != h {
 			continue
@@ -187,6 +191,7 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 			if !ok {
 				continue
 			}
+			moved = true
 			oldFile := p.File
 			if newDir, ok := h.rewritePath(p.Dir, from, to); ok {
 				p.Dir = newDir
@@ -194,44 +199,26 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 			p.File = newFile
 			if rel := h.relPath(p.Dir, p.File); rel != "" {
 				p.Rel = rel
-			} else if rel, ok := rewriteRel(p.Rel); ok && toRel != "" && h.samePath(pathBase(rel), pathBase(p.File)) {
+			} else if rel, ok := rewriteRel(p.Rel); ok && r.ToRel != "" && h.samePath(pathBase(rel), pathBase(p.File)) {
 				p.Rel = rel
 			} else {
 				p.Rel = ""
 			}
 			if ep := a.editors[p.ID]; ep != nil {
-				if ep.prevPath == "" {
-					ep.prevPath = oldFile
-				}
-				pending = append(pending, pendingRename{ep: ep, prev: ep.prevPath})
-				ep.file.path = p.File
-				ep.file.rel = p.Rel
-				refreshFileLanguage(ep.file)
+				ep.rename(oldFile, p)
+				renamed = append(renamed, heard{ep, oldFile})
 			}
 		}
 	}
-	if h.cl != nil {
-		a.callOn(h, "pane.file", proto.FileRenameParams{
-			From:    from,
-			To:      to,
-			FromRel: fromRel,
-			ToRel:   toRel,
-		}, func(err error) {
-			for _, pr := range pending {
-				if pr.ep.prevPath == pr.prev {
-					pr.ep.prevPath = ""
-				}
+	// kerod hears of it, in turn with the Editor Pane calls before it, when
+	// an Editor Pane shows it: a kerod too old for pane.file has none.
+	if moved {
+		a.callInOrder(context.Background(), h, "pane.file", r, nil, func(err error) {
+			for _, rn := range renamed {
+				rn.ep.renameHeard(rn.from)
 			}
-			if err != nil && !isUnknownMethod(err) {
-				a.toast(err.Error())
-			}
+			a.toastEditorErr(h, err)
 		})
-	} else {
-		for _, pr := range pending {
-			if pr.ep.prevPath == pr.prev {
-				pr.ep.prevPath = ""
-			}
-		}
 	}
 	for _, v := range a.side.views {
 		fv := v.file
@@ -239,11 +226,14 @@ func (a *App) renamed(h *host, from, to, fromRel, toRel string) {
 			continue
 		}
 		if p, ok := h.rewritePath(fv.path, from, to); ok {
+			old := fv.path
 			fv.path = p
 			if rel, ok := rewriteRel(fv.rel); ok {
 				fv.rel = rel
 			}
-			refreshFileLanguage(fv)
+			if pathBase(old) != pathBase(p) {
+				refreshFileLanguage(fv)
+			}
 		}
 	}
 	fs := &a.side.files

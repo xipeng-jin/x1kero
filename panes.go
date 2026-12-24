@@ -937,6 +937,7 @@ func (a *App) replaceSession(h *host, ns proto.Session) {
 	for i := range a.st.Sessions {
 		if a.st.Sessions[i].ID == ns.ID {
 			a.st.Sessions[i] = ns
+			a.keepRenames(&a.st.Sessions[i])
 			return
 		}
 	}

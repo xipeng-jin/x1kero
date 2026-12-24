@@ -1239,7 +1239,7 @@
   "commonUnlimited": "Unlimited",
   "setImageLimit": "Image Limit",
   "setImageLimitDetail": "The most the images programs show take in a pane.",
-  "hostUpdateForEditor": "Update kerod on {host} to open files in Editor Panes",
+  "hostUpdateForEditor": "Update kerod on {host} to use Editor Panes",
   "@hostUpdateForEditor": {
     "placeholders": {
       "host": {

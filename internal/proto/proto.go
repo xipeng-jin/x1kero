@@ -67,6 +67,19 @@ type Request struct {
 	Params any    `json:"params,omitempty"`
 }
 
+// UnknownMethod is kerod's answer to a call of a method it does not serve,
+// as an older kerod's is to a method added since.
+func UnknownMethod(method string) error {
+	return fmt.Errorf("unknown method %q", method)
+}
+
+// IsUnknownMethod reports whether err is kerod's UnknownMethod answer. An
+// error that came over a control connection is only its text, so the text
+// is what tells, as it does for any kerod that answers so.
+func IsUnknownMethod(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "unknown method")
+}
+
 // Message is what the daemon writes on a control connection: a response
 // (ID set) or an event (Event set).
 type Message struct {

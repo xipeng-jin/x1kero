@@ -54,6 +54,9 @@ type host struct {
 	convAsked bool
 	convAt    time.Time
 	viewSent  *string
+	// inOrder is closed once the last call made through callInOrder is
+	// answered, nil before the first.
+	inOrder chan struct{}
 	// busy is what the app does on the host for the user: install, update
 	// or restart.
 	busy string
@@ -162,66 +165,54 @@ func (h *host) samePath(a, b string) bool {
 	return a == b
 }
 
-// withinPath reports whether p is root or inside root on the host.
-func (h *host) withinPath(p, root string) bool {
+// cutPath reports whether p is root or inside root on the host, and what
+// of p follows root and the separator after it ("" for root itself).
+func (h *host) cutPath(p, root string) (rest string, ok bool) {
 	if root == "" {
-		return false
+		return "", false
 	}
 	root = h.trimEndSep(root)
-	if h.samePath(p, root) {
-		return true
+	n := len(root)
+	switch {
+	case len(p) < n || !h.samePath(p[:n], root):
+		return "", false
+	case len(p) == n:
+		return "", true
+	case h.isSep(root[n-1]):
+		// A volume root ("/", `C:\`) ends in its separator.
+		return p[n:], true
+	case h.isSep(p[n]):
+		return p[n+1:], true
 	}
-	if h.isSep(root[len(root)-1]) {
-		return len(p) >= len(root) && h.samePath(p[:len(root)], root)
-	}
-	return len(p) > len(root) && h.samePath(p[:len(root)], root) && h.isSep(p[len(root)])
+	return "", false
+}
+
+// withinPath reports whether p is root or inside root on the host.
+func (h *host) withinPath(p, root string) bool {
+	_, ok := h.cutPath(p, root)
+	return ok
 }
 
 // rewritePath rewrites p when it equals from or sits inside from, moving it
-// under to on the host.
+// under to on the host, with the separator p had.
 func (h *host) rewritePath(p, from, to string) (string, bool) {
-	if from == "" {
-		return p, false
-	}
-	from = h.trimEndSep(from)
+	rest, ok := h.cutPath(p, from)
 	to = h.trimEndSep(to)
-	if h.samePath(p, from) {
-		return to, true
-	}
-	if h.isSep(from[len(from)-1]) {
-		if len(p) > len(from) && h.samePath(p[:len(from)], from) {
-			if h.isSep(to[len(to)-1]) {
-				return to + p[len(from):], true
-			}
-			return to + p[len(from)-1:], true
-		}
+	switch {
+	case !ok:
 		return p, false
+	case rest == "":
+		return to, true
+	case to != "" && h.isSep(to[len(to)-1]):
+		return to + rest, true
 	}
-	if len(p) > len(from) && h.samePath(p[:len(from)], from) && h.isSep(p[len(from)]) {
-		return to + p[len(from):], true
-	}
-	return p, false
+	return to + p[len(p)-len(rest)-1:], true
 }
 
 // relPath returns file relative to dir with forward slashes, or "" if
 // file is not strictly inside dir.
 func (h *host) relPath(dir, file string) string {
-	if dir == "" {
-		return ""
-	}
-	dir = h.trimEndSep(dir)
-	var rest string
-	if h.isSep(dir[len(dir)-1]) {
-		if len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) {
-			return ""
-		}
-		rest = file[len(dir):]
-	} else {
-		if len(file) <= len(dir) || !h.samePath(file[:len(dir)], dir) || !h.isSep(file[len(dir)]) {
-			return ""
-		}
-		rest = file[len(dir)+1:]
-	}
+	rest, _ := h.cutPath(file, dir)
 	for len(rest) > 0 && h.isSep(rest[0]) {
 		rest = rest[1:]
 	}
@@ -610,7 +601,8 @@ func (a *App) projectsOf(h *host) []proto.Project {
 
 // mergeState makes st a host's part of the state the app shows, the
 // hosts' parts in their order: what the app changed in the others before
-// their kerods' states come stays.
+// their kerods' states come stays, as do the files it renamed before
+// kerod heard of it (keepRenames).
 func (a *App) mergeState(h *host, st proto.State) {
 	var projects []proto.Project
 	var sessions []proto.Session
@@ -633,6 +625,9 @@ func (a *App) mergeState(h *host, st proto.State) {
 		sessions = append(sessions, ss...)
 	}
 	a.st.Projects, a.st.Sessions, a.owner = projects, sessions, owner
+	for i := range a.st.Sessions {
+		a.keepRenames(&a.st.Sessions[i])
+	}
 }
 
 // own records a session the app just made as a host's, before its

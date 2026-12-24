@@ -380,12 +380,6 @@ func (a *App) prunePanes() {
 	for i := range a.st.Sessions {
 		for j := range a.st.Sessions[i].Panes {
 			p := &a.st.Sessions[i].Panes[j]
-			// An optimistic rename awaits pane.file confirmation: keep the
-			// renamed path across any intervening state broadcast carrying
-			// the old path so the live buffer and undo history stay intact.
-			if ep := a.editors[p.ID]; ep != nil && ep.prevPath != "" && p.Editor() && p.File == ep.prevPath {
-				p.File, p.Rel = ep.file.path, ep.file.rel
-			}
 			live[p.ID] = p
 		}
 	}
@@ -400,7 +394,7 @@ func (a *App) prunePanes() {
 		}
 	}
 	for id, ep := range a.editors {
-		if p := live[id]; p == nil || p.PaneKind() != proto.EditorPane || ep.file.path != p.File {
+		if p := live[id]; p == nil || p.PaneKind() != proto.EditorPane || !ep.shows(p.File) {
 			a.dropEditor(id)
 		}
 	}
@@ -1239,6 +1233,36 @@ func (a *App) workDir(id string) string {
 // a project's, toasting a failure unless done takes it.
 func (a *App) call(id, method string, params any, done func(err error)) {
 	a.callOn(a.hostOf(id), method, params, done)
+}
+
+// callInOrder calls a method of a host's kerod once every call made
+// through it on the host before has been answered, decoding the answer
+// into out, and runs done with the error on the main thread, in the calls'
+// order. kerod serves a connection's calls each on its own goroutine, and
+// the Editor Pane calls (pane.editor, pane.pin, pane.file) build on each
+// other's Preview pane and layout: one at a time, kerod serves them in the
+// order the user made them. A call whose ctx is done before its turn is
+// not made, and done gets ctx's error.
+func (a *App) callInOrder(ctx context.Context, h *host, method string, params, out any, done func(err error)) {
+	cl := h.cl
+	if cl == nil {
+		done(errors.New(locales.HostNotConnected(h.label())))
+		return
+	}
+	prev, turn := h.inOrder, make(chan struct{})
+	h.inOrder = turn
+	go func() {
+		// The call before ends, answered or with its connection gone.
+		if prev != nil {
+			<-prev
+		}
+		err := ctx.Err()
+		if err == nil {
+			err = cl.Call(method, params, out)
+		}
+		a.update(func() { done(err) })
+		close(turn)
+	}()
 }
 
 // callOn calls a method of a host's kerod.

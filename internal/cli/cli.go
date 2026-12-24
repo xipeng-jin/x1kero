@@ -1349,7 +1349,7 @@ func StopDaemon() error {
 func conversations(c *client.Client, st proto.State, project, query string) ([]proto.Conversation, error) {
 	var list []proto.Conversation
 	if err := c.Call("conversations", nil, &list); err != nil {
-		if strings.Contains(err.Error(), "unknown method") {
+		if proto.IsUnknownMethod(err) {
 			return nil, errors.New("this kerod remembers no conversations: update it, or run `kero daemon restart`")
 		}
 		return nil, err

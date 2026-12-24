@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -37,11 +39,22 @@ type filesState struct {
 	shown, showed bool
 	// edit is the name the user types in the tree (files_ops.go).
 	edit *nameEdit
-	// openGen guards async pane.editor responses so stale clicks do not
-	// overwrite newer focus/state; skipClick swallows the release click
-	// immediately following a double-click press on the same file row.
-	openGen   uint64
-	skipClick string
+	// opens are the sessions' latest pane.editor calls (openEditorFile),
+	// numbered by openGen.
+	opens   map[string]editorOpen
+	openGen uint64
+	// swallowRelease is the file row whose double click's release is not
+	// a click of its own.
+	swallowRelease string
+}
+
+// editorOpen is a session's latest pane.editor call: gen tells its answer
+// from an earlier call's, and cancel, set for a Preview's, takes it back
+// while it waits its turn, as a later click replaces it. A Pinned one, as a
+// double click or a new file asks, is never taken back.
+type editorOpen struct {
+	gen    uint64
+	cancel context.CancelFunc
 }
 
 // dirList is a folder as kerod listed it.
@@ -127,7 +140,7 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 	fs := &a.side.files
 	if !fs.showed {
 		fs.gen++
-		fs.skipClick = ""
+		fs.swallowRelease = ""
 	}
 	fs.shown, fs.showed = true, true
 	p, root := a.filesRoot(s)
@@ -226,11 +239,14 @@ func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
 		ls = &ui.ListState{}
 		fs.places[filesKey(h, root)] = ls
 	}
-	if fs.skipClick != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.skipClick }) {
-		fs.skipClick = ""
+	if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
+		fs.swallowRelease = ""
 	}
 	ls.Key = func(i int) any { return treeKey{items[i].rel, items[i].Dir} }
-	shown := a.focusedEditorFile(s)
+	var shown string
+	if p := a.focusedEditorPane(s); p != nil {
+		shown = p.File
+	}
 	sid, pid := s.ID, p.ID
 	tree := ui.List(c.Key("files"), ls, len(items), func(i int) {
 		it := items[i]
@@ -293,17 +309,17 @@ func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, 
 	fs := &a.side.files
 	if row.DoubleClicked() {
 		if row.Pressed() {
-			fs.skipClick = it.path
+			fs.swallowRelease = it.path
 		}
 		open(true)
 	} else if row.Clicked() {
-		if fs.skipClick == it.path {
-			fs.skipClick = ""
+		if fs.swallowRelease == it.path {
+			fs.swallowRelease = ""
 		} else {
 			open(false)
 		}
-	} else if !row.Pressed() && fs.skipClick == it.path {
-		fs.skipClick = ""
+	} else if !row.Pressed() && fs.swallowRelease == it.path {
+		fs.swallowRelease = ""
 	}
 	row.Children(func() {
 		ui.Box(c).Size(9, 9).Shrink(0)
@@ -313,14 +329,16 @@ func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, 
 	return row
 }
 
-// editorRatio is the initial root-right share for a new Editor Pane in a
-// row of width w: half when too narrow for panes and editor side by side,
-// else defaultSide of w clamped to [proto.MinRatio, proto.MaxRatio].
-func editorRatio(w float32) float64 {
+// editorRatio is the share of a row w wide that a new Editor Pane takes at
+// the root's right: half of a row too narrow for panes and editor side by
+// side, else as wide as the viewer is (sideWidth: the width the user gave
+// it, defaultSide by default, leaving the panes minPanes), clamped to
+// [proto.MinRatio, proto.MaxRatio].
+func (a *App) editorRatio(w float32) float64 {
 	if w < minPanes+minSide+paneGap {
 		return 0.5
 	}
-	r := float64(defaultSide) / float64(w)
+	r := float64(a.sideWidth(w)) / float64(w)
 	return min(max(r, proto.MinRatio), proto.MaxRatio)
 }
 
@@ -334,19 +352,13 @@ func (a *App) panesRowWidth(s *proto.Session) float32 {
 	return w
 }
 
-// isUnknownMethod reports whether err is kerod refusing an RPC method it
-// does not implement yet (e.g., an outdated remote kerod).
-func isUnknownMethod(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "unknown method")
-}
-
 // toastEditorErr surfaces an Editor Pane RPC error, prompting to update
 // kerod when an outdated host does not support the method.
 func (a *App) toastEditorErr(h *host, err error) {
 	if err == nil {
 		return
 	}
-	if isUnknownMethod(err) {
+	if proto.IsUnknownMethod(err) {
 		a.toast(locales.HostUpdateForEditor(h.label()))
 		return
 	}
@@ -354,58 +366,75 @@ func (a *App) toastEditorErr(h *host, err error) {
 }
 
 // openEditorFile asks s's kerod to open file in an Editor Pane (Preview
-// when !pin, Pinned when pin), anchored to the session's Files root.
+// when !pin, Pinned when pin), anchored to the session's Files root. The
+// call waits its turn behind the host's other Editor Pane calls
+// (callInOrder); a Preview's still waiting when the session opens another
+// file is not made, and only the session's latest answer is shown, while
+// any answer's error is said.
 func (a *App) openEditorFile(s *proto.Session, file, rel string, pin bool) {
 	if s == nil || file == "" {
 		return
 	}
-	h := a.hostOf(s.ID)
-	cl := h.cl
-	if cl == nil {
-		a.toast(locales.HostNotConnected(h.label()))
-		return
-	}
+	h, sid := a.hostOf(s.ID), s.ID
 	_, root := a.filesRoot(s)
-	a.side.files.openGen++
-	gen := a.side.files.openGen
 	params := proto.EditorParams{
-		Session: s.ID,
+		Session: sid,
 		File:    file,
 		Rel:     rel,
 		Dir:     root,
-		Ratio:   editorRatio(a.panesRowWidth(s)),
+		Ratio:   a.editorRatio(a.panesRowWidth(s)),
 		Pin:     pin,
 	}
-	go func() {
-		var ns proto.Session
-		err := cl.Call("pane.editor", params, &ns)
-		a.update(func() {
-			if gen != a.side.files.openGen {
-				return
-			}
-			if err != nil {
-				a.toastEditorErr(h, err)
-				return
-			}
-			a.replaceSession(h, ns)
-			a.prunePanes()
-			if cur := a.session(ns.ID); cur != nil {
-				if a.focus == nil {
-					a.focus = map[string]string{}
-				}
-				target := ns.Focus
-				if target == "" {
-					target = ns.CreatedPane
-				}
-				if target != "" {
-					a.focus[ns.ID] = target
-					if a.selected == ns.ID {
-						a.focusPane(target)
-					}
-				}
-			}
-		})
-	}()
+	fs := &a.side.files
+	if fs.opens == nil {
+		fs.opens = map[string]editorOpen{}
+	}
+	if prev := fs.opens[sid]; prev.cancel != nil {
+		prev.cancel()
+	}
+	fs.openGen++
+	ctx, cancel := context.WithCancel(context.Background())
+	open := editorOpen{gen: fs.openGen}
+	if !pin {
+		open.cancel = cancel
+	}
+	fs.opens[sid] = open
+	var ns proto.Session
+	a.callInOrder(ctx, h, "pane.editor", params, &ns, func(err error) {
+		cancel()
+		latest := fs.opens[sid].gen == open.gen
+		if latest {
+			delete(fs.opens, sid)
+		}
+		switch {
+		case errors.Is(err, context.Canceled):
+			return
+		case err != nil:
+			a.toastEditorErr(h, err)
+			return
+		case !latest:
+			return
+		}
+		a.replaceSession(h, ns)
+		a.prunePanes()
+		if a.session(ns.ID) == nil {
+			return
+		}
+		target := ns.Focus
+		if target == "" {
+			target = ns.CreatedPane
+		}
+		if target == "" {
+			return
+		}
+		if a.focus == nil {
+			a.focus = map[string]string{}
+		}
+		a.focus[ns.ID] = target
+		if a.selected == ns.ID {
+			a.focusPane(target)
+		}
+	})
 }
 
 // fetchDir asks kerod for a folder's entries, dotfiles too, marking what
@@ -563,24 +592,77 @@ func (a *App) showFile(fv *fileView, data []byte) {
 	if first {
 		a.restoreEdit(fv.editKind(), a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
 	}
+	// The text as loaded, edits restored and all, is no edit of the user's
+	// (pinOnEdit).
+	if ep := a.editors[fv.pane]; ep != nil && ep.file == fv {
+		ep.version = fv.st.Buffer.Version()
+	}
 }
 
 // editorPane is the app's side of an Editor Pane: its file's text, which
 // it reads and saves as the viewer does its file, the host it was opened
-// on, whether its editor had the keyboard as last built, and prevPath
-// while an optimistic rename awaits pane.file confirmation from kerod.
+// on, and whether its editor had the keyboard as last built.
 type editorPane struct {
-	file     *fileView
-	host     string
-	focused  bool
-	prevPath string
+	file    *fileView
+	host    string
+	focused bool
+	// version is its text's Buffer.Version as last built, or as it loaded
+	// (pinOnEdit).
+	version uint64
+	// renames are the paths its file had before renames kerod has yet to
+	// hear of (pane.file), oldest first, and dir the pane's directory after
+	// them: a state kerod sent before it heard of them still names them.
+	renames []string
+	dir     string
+}
+
+// shows reports whether the pane shows file: its file's path, or one the
+// file had before a rename kerod has yet to hear of.
+func (ep *editorPane) shows(file string) bool {
+	return ep.file.path == file || slices.Contains(ep.renames, file)
+}
+
+// rename follows the pane's file, from, renamed as p now has it, edits
+// and all; the file's language follows its name.
+func (ep *editorPane) rename(from string, p *proto.Pane) {
+	ep.renames = append(ep.renames, from)
+	ep.file.path, ep.file.rel, ep.dir = p.File, p.Rel, p.Dir
+	if pathBase(from) != pathBase(p.File) {
+		refreshFileLanguage(ep.file)
+	}
+}
+
+// renameHeard forgets from, kerod having heard of its rename.
+func (ep *editorPane) renameHeard(from string) {
+	if i := slices.Index(ep.renames, from); i >= 0 {
+		ep.renames = slices.Delete(ep.renames, i, i+1)
+	}
+}
+
+// keepRename makes p, as kerod sent it before it heard of the pane's
+// renames, show the file as renamed.
+func (ep *editorPane) keepRename(p *proto.Pane) {
+	if p.File != ep.file.path && slices.Contains(ep.renames, p.File) {
+		p.File, p.Rel, p.Dir = ep.file.path, ep.file.rel, ep.dir
+	}
+}
+
+// keepRenames makes a session kerod sent show its Editor Panes' files as
+// the app renamed them before kerod heard of it, as a dragged divider
+// keeps its ratios (setState): kerod's state catches up as it hears.
+func (a *App) keepRenames(s *proto.Session) {
+	for j := range s.Panes {
+		if ep := a.editors[s.Panes[j].ID]; ep != nil {
+			ep.keepRename(&s.Panes[j])
+		}
+	}
 }
 
 // ensureEditor returns an Editor Pane's state, made anew as its file
 // changes, as a Preview Editor Pane's does as another file replaces it.
 func (a *App) ensureEditor(p *proto.Pane) *editorPane {
 	ep := a.editors[p.ID]
-	if ep != nil && ep.file.path != p.File && (ep.prevPath == "" || ep.prevPath != p.File) {
+	if ep != nil && !ep.shows(p.File) {
 		a.dropEditor(p.ID)
 		ep = nil
 	}
@@ -608,25 +690,22 @@ func (a *App) dropEditor(id string) {
 	}
 }
 
-// focusedEditorFile returns the file path shown by the session's focused
-// Editor Pane, or "" when no Editor Pane has focus.
-func (a *App) focusedEditorFile(s *proto.Session) string {
+// focusedEditorPane returns the Editor Pane of s the user is in, nil while
+// they are in another kind of pane.
+func (a *App) focusedEditorPane(s *proto.Session) *proto.Pane {
 	if s == nil {
-		return ""
+		return nil
 	}
 	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
-		return p.File
+		return p
 	}
-	return ""
+	return nil
 }
 
 // focusedEditor returns the state of the Editor Pane the user is in, nil
 // while they are in another kind of pane.
 func (a *App) focusedEditor(s *proto.Session) *editorPane {
-	if s == nil {
-		return nil
-	}
-	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+	if p := a.focusedEditorPane(s); p != nil {
 		return a.editors[p.ID]
 	}
 	return nil
@@ -658,20 +737,31 @@ func (a *App) pinPane(p *proto.Pane) {
 		return
 	}
 	p.Preview = false
+	// In turn with the host's other Editor Pane calls: a click on another
+	// file right after must not find the pane still a Preview one.
 	h := a.hostOf(p.ID)
-	a.call(p.ID, "pane.pin", proto.PinParams{ID: p.ID}, func(err error) {
+	a.callInOrder(context.Background(), h, "pane.pin", proto.PinParams{ID: p.ID}, nil, func(err error) {
 		a.toastEditorErr(h, err)
 	})
 }
 
-// maybePinModified promotes a Preview Editor Pane to Pinned as soon as its
-// buffer has unsaved edits.
-func (a *App) maybePinModified(p *proto.Pane, ep *editorPane) bool {
-	if p == nil || !p.Editor() || !p.Preview || ep == nil || ep.file.st == nil || !ep.file.st.Buffer.Modified() {
-		return false
+// pinOnEdit makes a Preview Editor Pane a Pinned one as the user edits it:
+// as its text changes to one with edits to save. Not as it loads, edits
+// restored and all, nor as a state kerod sent before it heard of the pin
+// says Preview again.
+func (a *App) pinOnEdit(c *ui.Context, p *proto.Pane, ep *editorPane) {
+	st := ep.file.st
+	if st == nil {
+		return
 	}
-	a.pinPane(p)
-	return true
+	v := st.Buffer.Version()
+	edited := v != ep.version && st.Buffer.Modified()
+	ep.version = v
+	if edited && p.Preview {
+		a.pinPane(p)
+		// Its title, built italic, is upright now.
+		c.Invalidate()
+	}
 }
 
 // paneEditor is an Editor Pane: its header over its file's text, which it
@@ -680,17 +770,13 @@ func (a *App) maybePinModified(p *proto.Pane, ep *editorPane) bool {
 func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
 	ep := a.ensureEditor(p)
 	a.refreshFile(c, s, ep.file)
-	if a.maybePinModified(p, ep) {
-		c.Invalidate()
-	}
 	dragging = a.editorHeader(c, pal, s, p, ep.file, f)
 	ref := a.paneRef(p.ID)
 	ui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		a.fileBody(c, pal, ep.file, a.codeThemes(c, pal).clear, ref)
 	})
-	if a.maybePinModified(p, ep) {
-		c.Invalidate()
-	}
+	// After the body, which takes this pass's typing.
+	a.pinOnEdit(c, p, ep)
 	a.onEditorKeys(c, ref, "editor.save")
 	// The keyboard came to the pane, from a click or the app: it is the
 	// one the user is in.
