@@ -46,8 +46,8 @@ type viewBackup struct {
 	Kind string `json:"kind"`
 }
 
-// unsavedText is a text the user edited and didn't save: a file of
-// Files, or the new side of a diff of Changes (Kind), as its file has it,
+// unsavedText is a text the user edited and didn't save: an Editor Pane's
+// file, or the new side of a diff of Changes (Kind), as its file has it,
 // line endings too, and the hash of the file it was made on.
 type unsavedText struct {
 	Kind string `json:"kind"`
@@ -125,6 +125,31 @@ func (a *App) loadBackup() {
 	}
 }
 
+// backupEditFor returns any un-restored unsaved edit backed up for an
+// Editor Pane p (preferring editorFiles over a legacy sideFiles entry).
+func (a *App) backupEditFor(p *proto.Pane) (key string, u unsavedText, ok bool) {
+	if p == nil || !p.Editor() || len(a.side.backup.unsaved) == 0 {
+		return "", unsavedText{}, false
+	}
+	host := a.hostOf(p.ID).name
+	key = unsavedKey(editorFiles, host, "", p.File)
+	if u, ok = a.side.backup.unsaved[key]; ok {
+		return key, u, true
+	}
+	key = unsavedKey(sideFiles, host, "", p.File)
+	if u, ok = a.side.backup.unsaved[key]; ok {
+		return key, u, true
+	}
+	return "", unsavedText{}, false
+}
+
+// clearBackupFor removes any backed-up editorFiles or legacy sideFiles
+// edit for (host, path).
+func (a *App) clearBackupFor(host, path string) {
+	delete(a.side.backup.unsaved, unsavedKey(editorFiles, host, "", path))
+	delete(a.side.backup.unsaved, unsavedKey(sideFiles, host, "", path))
+}
+
 // restoreEdit puts back in b, a text just loaded, the edit backed up of
 // its file, if any, with the hash of the file it was made on.
 func (a *App) restoreEdit(kind string, h *host, scope, path string, b *editor.Buffer, hash *string) {
@@ -140,6 +165,11 @@ func (a *App) restoreEdit(kind string, h *host, scope, path string, b *editor.Bu
 		return
 	}
 	delete(a.side.backup.unsaved, key)
+	if kind == editorFiles {
+		// Drop any shadowed legacy sideFiles entry so it can't resurrect
+		// stale edits after this file is saved and reopened.
+		delete(a.side.backup.unsaved, unsavedKey(sideFiles, h.name, scope, path))
+	}
 	replaceText(b, u.Text)
 	*hash = u.Hash
 }
@@ -210,13 +240,10 @@ func (a *App) backupSig() string {
 	}
 	ts := a.allTargets()
 	slices.SortFunc(ts, func(x, y editTarget) int {
-		return strings.Compare(
-			x.kind+"\x00"+x.host+"\x00"+x.scope+"\x00"+x.pane+"\x00"+x.path,
-			y.kind+"\x00"+y.host+"\x00"+y.scope+"\x00"+y.pane+"\x00"+y.path,
-		)
+		return strings.Compare(x.sigKey(), y.sigKey())
 	})
 	for _, t := range ts {
-		fmt.Fprint(&b, t.kind, "\x00", t.host, "\x00", t.scope, "\x00", t.pane, "\x00", t.path, "\x00", t.buf.Version(), "\x00", *t.hash, "\x00")
+		fmt.Fprint(&b, t.sigKey(), "\x00", t.buf.Version(), "\x00", *t.hash, "\x00")
 	}
 	ukeys := make([]string, 0, len(a.side.backup.unsaved))
 	for k := range a.side.backup.unsaved {

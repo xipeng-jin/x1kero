@@ -13,18 +13,18 @@ import (
 	"kero/locales"
 )
 
-// The viewer's texts edit as a code editor's do, VS Code's and Zed's: a
-// file of Files, and the new side of a diff of Changes. Edits stay in the
-// app until the user saves them, ⌘S, as a dot on the viewer's close
-// button and by a diff's file name says; closing the viewer, opening
-// another file over one edited asks to save them first; quitting keeps
-// them for the next launch (backup.go). An Editor Pane's file edits so
-// too, and closing the pane, or its session, asks to save it first.
-// kerod writes a file only as it was read: one changed meanwhile asks to
-// overwrite it, or to discard the edits for the file as it is now. A text
-// the user hasn't edited follows its file as it changes.
+// Editor Panes and the new side of a diff in Changes edit as a code
+// editor's do, VS Code's and Zed's. Edits stay in the app until the user
+// saves them, ⌘S, as a dot on the pane's close button (or beside its
+// title when sole), in the left sidebar's pane list, and beside a diff's
+// file name says; closing an edited Editor Pane, the Diff Viewer, or a
+// session containing dirty editors asks to save them first; quitting
+// keeps them for the next launch (backup.go). kerod writes a file only as
+// it was read: one changed meanwhile asks to overwrite it, or to discard
+// the edits for the file as it is now. A text the user hasn't edited
+// follows its file as it changes.
 
-// edited is what the viewer keeps of a text the user edits.
+// edited is what an Editor Pane or diff keeps of a text the user edits.
 type edited struct {
 	saving bool
 }
@@ -32,16 +32,17 @@ type edited struct {
 // editTarget is a text the user edits in an Editor Pane or the Diff Viewer,
 // and its file.
 type editTarget struct {
-	kind   string // sideChanges for a diff's, or editorFiles for an Editor Pane's
-	name   string // as prompts say it
-	pane   string // a pane of the host the file is on
-	host   string // that host's name, "" for this machine
-	scope  string // the list of changes a diff's is: its worktree's, or a turn's
-	path   string // the file, on the host
-	hash   *string
-	buf    *editor.Buffer
-	edits  *edited
-	reload func() // reads the file anew, for the text shows it as it is
+	kind    string // sideChanges for a diff's, or editorFiles for an Editor Pane's
+	name    string // as prompts say it
+	pane    string // a pane of the host the file is on
+	host    string // that host's name, "" for this machine
+	scope   string // the list of changes a diff's is: its worktree's, or a turn's
+	path    string // the file, on the host
+	hash    *string
+	buf     *editor.Buffer
+	edits   *edited
+	reload  func() // reads the file anew, for the text shows it as it is
+	onSaved func() // optional cleanup after a successful write
 	// gone: the pane the text is of went away, with its session. It is
 	// not a text to save — no host has the pane, and the local one is
 	// where its file is not — but its edit stays backed up, as the file
@@ -49,20 +50,29 @@ type editTarget struct {
 	gone bool
 }
 
-// editorFiles is the kind of an Editor Pane's text, which is not the
-// viewer's of the same file (sideFiles): each keeps its own edits.
+// editorFiles is the kind of an Editor Pane's unsaved text in unsaved.json.
 const editorFiles = "editor"
+
+// sigKey uniquely identifies an editTarget for deterministic backup
+// signatures and ordering.
+func (t editTarget) sigKey() string {
+	return t.kind + "\x00" + t.host + "\x00" + t.scope + "\x00" + t.pane + "\x00" + t.path
+}
 
 // dirty tells that the text has edits to save.
 func (t editTarget) dirty() bool { return t.buf != nil && t.buf.Modified() && !t.gone }
 
 // fileTarget is an Editor Pane's file.
 func (a *App) fileTarget(fv *fileView) editTarget {
+	return a.fileTargetOn(fv, a.hostOf(fv.pane).name)
+}
+
+func (a *App) fileTargetOn(fv *fileView, host string) editTarget {
 	name := pathBase(fv.rel)
 	if name == "" {
 		name = pathBase(fv.path)
 	}
-	t := editTarget{kind: editorFiles, name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
+	t := editTarget{kind: editorFiles, name: name, pane: fv.pane, host: host, path: fv.path, hash: &fv.hash, edits: &fv.edits,
 		reload: func() { fv.fetched = time.Time{} }}
 	if fv.st != nil {
 		t.buf = fv.st.Buffer
@@ -73,19 +83,56 @@ func (a *App) fileTarget(fv *fileView) editTarget {
 // editorTarget is an Editor Pane's file, on the host it was opened on,
 // which its pane may have left.
 func (a *App) editorTarget(ep *editorPane) editTarget {
-	t := a.fileTarget(ep.file)
-	t.host = ep.host
-	return t
+	return a.fileTargetOn(ep.file, ep.host)
+}
+
+// backupEditorTarget constructs a dirty editTarget for an Editor Pane
+// whose unsaved edits have not yet been loaded into a live buffer (e.g.,
+// an unselected session right after hot-exit relaunch).
+func (a *App) backupEditorTarget(p *proto.Pane, u unsavedText) editTarget {
+	name := pathBase(p.Rel)
+	if name == "" {
+		name = pathBase(p.File)
+	}
+	host := a.hostOf(p.ID).name
+	hash := u.Hash
+	buf := editor.NewBuffer("")
+	replaceText(buf, u.Text)
+	if !buf.Modified() {
+		// Preserve modified state even if backed-up text is empty.
+		buf.Edit(editor.Edit{Start: 0, End: 0, Text: " "})
+		buf.Edit(editor.Edit{Start: 0, End: 1, Text: ""})
+	}
+	clear := func() { a.clearBackupFor(host, p.File) }
+	return editTarget{
+		kind:    editorFiles,
+		name:    name,
+		pane:    p.ID,
+		host:    host,
+		path:    p.File,
+		hash:    &hash,
+		buf:     buf,
+		edits:   &edited{},
+		reload:  clear,
+		onSaved: clear,
+	}
 }
 
 // editorTargets are the texts of Editor Panes with edits to save, of
-// the panes named.
+// the panes named (including un-restored hot-exit backups for panes in
+// sessions not yet viewed since launch).
 func (a *App) editorTargets(panes ...string) []editTarget {
 	var ts []editTarget
 	for _, id := range panes {
 		if ep := a.editors[id]; ep != nil {
 			if t := a.editorTarget(ep); t.dirty() {
 				ts = append(ts, t)
+			}
+			continue
+		}
+		if p := a.paneOf(id); p != nil && p.Editor() {
+			if _, u, ok := a.backupEditFor(p); ok {
+				ts = append(ts, a.backupEditorTarget(p, u))
 			}
 		}
 	}
@@ -174,18 +221,13 @@ func (a *App) saveFocusedEdit(s *proto.Session) {
 		return
 	}
 	if a.side.focused && a.viewOf(s) != nil {
-		a.saveFocused()
+		if sf := a.side.changes.focus; sf != nil {
+			a.saveTarget(a.diffTarget(sf))
+		}
 		return
 	}
 	if ep := a.focusedEditor(s); ep != nil {
 		a.saveTarget(a.editorTarget(ep))
-	}
-}
-
-// saveFocused saves the diff last focused in the Changes Diff Viewer.
-func (a *App) saveFocused() {
-	if sf := a.side.changes.focus; sf != nil {
-		a.saveTarget(a.diffTarget(sf))
 	}
 }
 
@@ -231,6 +273,9 @@ func (a *App) saveText(t editTarget, force bool, done func(ok bool)) {
 				*t.hash = written
 				if t.buf.Version() == v {
 					t.buf.MarkSaved()
+				}
+				if t.onSaved != nil {
+					t.onSaved()
 				}
 				done(true)
 			}

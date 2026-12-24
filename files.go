@@ -680,10 +680,17 @@ func (a *App) focusedEditor(s *proto.Session) *editorPane {
 	return nil
 }
 
-// paneUnsaved tells that a pane has edits to save: an Editor Pane's text.
+// paneUnsaved tells that a pane has edits to save: an Editor Pane's text
+// (including an un-restored hot-exit backup in an unselected session).
 func (a *App) paneUnsaved(id string) bool {
-	ep := a.editors[id]
-	return ep != nil && a.editorTarget(ep).dirty()
+	if ep := a.editors[id]; ep != nil {
+		return a.editorTarget(ep).dirty()
+	}
+	if p := a.paneOf(id); p != nil && p.Editor() {
+		_, _, ok := a.backupEditFor(p)
+		return ok
+	}
+	return false
 }
 
 // fileViewLive reports whether fv is still an open Editor Pane's, so that

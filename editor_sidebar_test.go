@@ -219,3 +219,110 @@ func TestSidebarPaneListEditorPanes(t *testing.T) {
 		t.Fatalf("clicking Editor Pane row left selected=%q focus=%q, want s1/e1", a.selected, a.focusOf(a.session("s1")))
 	}
 }
+
+func TestHotExitUnselectedSessionShowsUnsavedDotAndGuardsClose(t *testing.T) {
+	a := testApp(t)
+	drain := pumpUpdates(a)
+	a.set.ConfirmClose = false
+	a.local().conn = connReady
+
+	writes := make(chan proto.FSWriteParams, 4)
+	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+		if method == "fs.write" {
+			var p proto.FSWriteParams
+			_ = json.Unmarshal(raw, &p)
+			writes <- p
+			return "h-saved", nil
+		}
+		return true, nil
+	})
+	defer stop()
+	a.local().cl = cl
+
+	// Unselected session s2 with a backed-up (not yet loaded into a.editors) Editor Pane e2.
+	var l *proto.Layout
+	s2 := proto.Session{
+		ID: "s2", Project: "p1", Name: "background",
+		Panes: []proto.Pane{
+			{ID: "t2", Shell: "zsh", Dir: "/tmp/demo", Status: proto.Idle, Progress: -1},
+			{ID: "e2", File: "/tmp/demo/bg.go", Rel: "bg.go", Dir: "/tmp/demo", Status: proto.Idle},
+		},
+		Layout: l.Split("t2", "e2", "right", 0.5),
+		Focus:  "t2",
+	}
+	// Unselected session s3 with a sole backed-up Editor Pane e3.
+	s3 := proto.Session{
+		ID: "s3", Project: "p1", Name: "bg-sole",
+		Panes: []proto.Pane{
+			{ID: "e3", File: "/tmp/demo/sole.go", Rel: "sole.go", Dir: "/tmp/demo", Status: proto.Idle},
+		},
+		Focus: "e3",
+	}
+	a.st.Sessions = append(a.st.Sessions, s2, s3)
+	a.prefs.Expanded = map[string]bool{"s2": true}
+	a.side.backup.unsaved = map[string]unsavedText{
+		unsavedKey(editorFiles, "", "", "/tmp/demo/bg.go"):   {Kind: editorFiles, Pane: "e2", Path: "/tmp/demo/bg.go", Hash: "h-bg", Text: "// bg unsaved\n"},
+		unsavedKey(editorFiles, "", "", "/tmp/demo/sole.go"): {Kind: editorFiles, Pane: "e3", Path: "/tmp/demo/sole.go", Hash: "h-sole", Text: "// sole unsaved\n"},
+	}
+
+	if a.editors["e2"] != nil || a.editors["e3"] != nil {
+		t.Fatal("precondition: unselected sessions should not have live editors yet")
+	}
+	if !a.paneUnsaved("e2") || !a.paneUnsaved("e3") {
+		t.Fatal("paneUnsaved missed un-restored hot-exit backups")
+	}
+
+	tt := ui.NewTester(a.view, 1100, 640)
+	tt.Frame()
+	if !tt.HasText(locales.ViewerUnsaved()) {
+		t.Fatalf("expanded unselected session missing unsaved dot; texts %q", tt.Texts())
+	}
+
+	// Sidebar Close Pane on un-restored e2 prompts to save; Save writes and clears backup.
+	if err := tt.RightClick("bg.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(locales.PaneClose()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("bg.go") {
+		t.Fatalf("closing un-restored dirty pane asked %+v", a.confirm)
+	}
+	if err := tt.Click(locales.ViewerSave()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	w := recv(t, writes, "fs.write for bg.go")
+	if w.Path != "/tmp/demo/bg.go" || w.Hash != "h-bg" || w.Text != "// bg unsaved\n" {
+		t.Fatalf("fs.write = %+v", w)
+	}
+	drain(t, func() bool {
+		_, ok := a.side.backup.unsaved[unsavedKey(editorFiles, "", "", "/tmp/demo/bg.go")]
+		return !ok
+	})
+	tt.Frame()
+	if a.session("s2").PaneByID("e2") != nil {
+		t.Fatal("Save did not close un-restored Editor Pane e2")
+	}
+
+	// Closing unselected session s3 prompts to save; Don't Save clears backup and closes s3.
+	a.closeSession("s3", true)
+	tt.Frame()
+	if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("sole.go") {
+		t.Fatalf("closing unselected session with un-restored dirty pane asked %+v", a.confirm)
+	}
+	if err := tt.Click(locales.ViewerDontSave()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if a.session("s3") != nil {
+		t.Fatal("Don't Save did not close s3")
+	}
+	if _, ok := a.side.backup.unsaved[unsavedKey(editorFiles, "", "", "/tmp/demo/sole.go")]; ok {
+		t.Fatal("Don't Save left orphaned backup entry for sole.go")
+	}
+}

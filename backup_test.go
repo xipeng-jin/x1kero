@@ -422,11 +422,21 @@ func TestLoadBackupIgnoresLegacySideFilesViewsAndPreservesUnsaved(t *testing.T) 
 		t.Fatalf("editor edit restored as %q (modified=%v hash=%q)", got, ep2.file.st.Buffer.Modified(), ep2.file.hash)
 	}
 
-	// When both editor and legacy files entries exist for the same path, editor wins.
+	// When both editor and legacy files entries exist for the same path, editor wins
+	// and the shadowed legacy entry is dropped so it cannot resurrect stale edits later.
 	ep3 := a.ensureEditor(&a.st.Sessions[0].Panes[2])
 	a.showFile(ep3.file, []byte("package both\n"))
 	if got := bufferText(ep3.file.st.Buffer); got != "// new\n" || ep3.file.hash != "h-new" {
 		t.Fatalf("both.go restored %q (hash=%q), want // new\\n (h-new)", got, ep3.file.hash)
+	}
+	if _, ok := a.side.backup.unsaved[unsavedKey(sideFiles, "", "", "/tmp/demo/both.go")]; ok {
+		t.Fatal("shadowed legacy sideFiles entry was not removed when editor entry restored")
+	}
+	// Reopening both.go cleanly must not resurrect the old legacy text.
+	fvFresh := &fileView{pane: "e3", path: "/tmp/demo/both.go", rel: "both.go"}
+	a.showFile(fvFresh, []byte("package both // saved\n"))
+	if got := bufferText(fvFresh.st.Buffer); got != "package both // saved\n" || fvFresh.st.Buffer.Modified() {
+		t.Fatalf("reopened both.go resurrected stale text %q (modified=%v)", got, fvFresh.st.Buffer.Modified())
 	}
 }
 

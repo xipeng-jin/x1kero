@@ -594,11 +594,7 @@ func (a *App) sessionRow(c *ui.Context, pal *palette, s *proto.Session, n *int) 
 		if detailed {
 			size = 16
 		}
-		if s.Pane.Editor() {
-			fileIconImage(c, pal, s.Pane.PaneName(), false, false).Size(size, size)
-		} else {
-			ui.Icon(c, programIcon(&s.Pane)).Size(size, size).TextColor(programColor(pal, &s.Pane)).Shrink(0)
-		}
+		paneIcon(c, pal, &s.Pane, size)
 		name := func() {
 			name := ui.Text(c, s.DisplayName(a.set.SessionName)).FontSize(13.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.text)
 			if s.Unread {
@@ -700,6 +696,16 @@ func (a *App) panesToggle(c *ui.Context, pal *palette, s *proto.Session, expande
 	})
 }
 
+// paneIcon renders the icon for a pane in the left sidebar: file-type icon
+// for Editor Panes, program/status icon for terminals and browsers.
+func paneIcon(c *ui.Context, pal *palette, p *proto.Pane, size float32) {
+	if p.Editor() {
+		fileIconImage(c, pal, p.PaneName(), false, false).Size(size, size)
+		return
+	}
+	ui.Icon(c, programIcon(p)).Size(size, size).TextColor(programColor(pal, p)).Shrink(0)
+}
+
 // paneRowDetails returns the secondary label (branch, folder, or relative
 // parent directory) and hover tooltip for a pane row in the left sidebar.
 func paneRowDetails(h *host, s *proto.Session, p *proto.Pane) (where, tip string) {
@@ -780,11 +786,11 @@ func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pa
 		}
 	})
 	row.Children(func() {
+		size := float32(13)
 		if p.Editor() {
-			fileIconImage(c, pal, p.PaneName(), false, false).Size(14, 14)
-		} else {
-			ui.Icon(c, programIcon(p)).Size(13, 13).TextColor(programColor(pal, p)).Shrink(0)
+			size = 14
 		}
+		paneIcon(c, pal, p, size)
 		name := ui.Text(c, p.PaneName()).FontSize(12.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.textMuted)
 		if focused || p.Unread {
 			name.TextColor(pal.text)

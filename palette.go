@@ -457,9 +457,10 @@ func confirmDialog(c *ui.Context, pal *palette, pending **confirmation) bool {
 	if cf.open {
 		return false
 	}
-	if *pending == cf {
-		*pending = nil
+	if *pending != cf {
+		return false
 	}
+	*pending = nil
 	return true
 }
 
