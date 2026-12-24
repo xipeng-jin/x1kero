@@ -113,6 +113,7 @@ type App struct {
 	selected   string
 	terms      map[string]*termEntry
 	webs       map[string]*webEntry // browser panes' pages, by pane
+	editors    map[string]*fileView // editor panes' buffers, by pane
 	ads        adBlock              // what their pages block
 	icons      favicons             // and the icons they show
 	lru        []string
@@ -198,7 +199,7 @@ type confirmation struct {
 }
 
 func newApp() *App {
-	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, statuses: map[string]proto.Status{}, active: true, focused: true,
+	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, editors: map[string]*fileView{}, statuses: map[string]proto.Status{}, active: true, focused: true,
 		refs: map[string]*ui.Handle{}, focus: map[string]string{}, arrived: map[string]bool{}}
 	a.loadPrefs()
 	a.loadBackup()
@@ -355,23 +356,7 @@ func (a *App) setState(h *host, st proto.State) {
 	if s := a.session(a.layoutDrag.session); s != nil && s.Layout.SameShape(dragged) {
 		s.Layout = dragged
 	}
-	// Terminals of panes gone go too.
-	live := map[string]bool{}
-	for _, s := range a.st.Sessions {
-		for _, p := range s.Panes {
-			live[p.ID] = true
-		}
-	}
-	for id := range a.terms {
-		if !live[id] {
-			a.dropTerm(id)
-		}
-	}
-	for id := range a.webs {
-		if !live[id] {
-			a.dropWeb(id)
-		}
-	}
+	a.prunePanes()
 	a.focusGone()
 	a.quickChanged()
 	if a.session(a.selected) == nil {
@@ -381,6 +366,33 @@ func (a *App) setState(h *host, st proto.State) {
 	}
 	a.notify(first)
 	a.updateTitle()
+}
+
+// prunePanes drops app-side resources for panes that closed or whose
+// Editor Pane file changed.
+func (a *App) prunePanes() {
+	live := map[string]*proto.Pane{}
+	for i := range a.st.Sessions {
+		for j := range a.st.Sessions[i].Panes {
+			p := &a.st.Sessions[i].Panes[j]
+			live[p.ID] = p
+		}
+	}
+	for id := range a.terms {
+		if live[id] == nil {
+			a.dropTerm(id)
+		}
+	}
+	for id := range a.webs {
+		if live[id] == nil {
+			a.dropWeb(id)
+		}
+	}
+	for id, fv := range a.editors {
+		if p := live[id]; p == nil || !p.Editor() || fv.path != p.File {
+			a.dropEditor(id)
+		}
+	}
 }
 
 // showNotification shows a notification about a session, which a click
@@ -664,7 +676,7 @@ func (g *gated) Read(p []byte) (int, error) {
 // ensureTerm attaches a terminal to a session, unless one is.
 func (a *App) ensureTerm(id string) {
 	h := a.hostOf(id)
-	if a.terms[id] != nil || h.conn != connReady || a.isBrowser(id) {
+	if a.terms[id] != nil || h.conn != connReady || a.isBrowser(id) || a.isEditor(id) {
 		return
 	}
 	e := &termEntry{started: time.Now()}
@@ -1505,6 +1517,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 	}
 	for _, p := range s.Panes {
 		a.dropTerm(p.ID)
+		a.dropEditor(p.ID)
 	}
 	a.st.Sessions = slices.DeleteFunc(a.st.Sessions, func(x proto.Session) bool { return x.ID == id })
 	a.callOn(h, "close", p, nil)

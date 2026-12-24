@@ -44,3 +44,26 @@ func TestKeysAreTheUsersOwn(t *testing.T) {
 		t.Errorf("Split Right's keys: %q", got)
 	}
 }
+
+func TestEditorSaveActionRegistered(t *testing.T) {
+	save, ok := Find("editor.save")
+	if !ok {
+		t.Fatal("editor.save is not registered in actions.All")
+	}
+	if save.Menu != "Edit" {
+		t.Errorf("editor.save menu = %q, want Edit", save.Menu)
+	}
+	if save.Keys == "" {
+		t.Fatal("editor.save has no default shortcut")
+	}
+	if got := Keys(save, nil); got != save.Keys {
+		t.Errorf("Keys(editor.save, nil) = %q, want %q", got, save.Keys)
+	}
+	if glyphs := Glyphs(save.Keys); glyphs != "⌘S" && glyphs != "Ctrl+S" {
+		t.Errorf("Glyphs(%q) = %q, want ⌘S or Ctrl+S", save.Keys, glyphs)
+	}
+	overrides := map[string]string{"editor.save": "Ctrl+Shift+S"}
+	if got := Keys(save, overrides); got != "Ctrl+Shift+S" {
+		t.Errorf("rebound editor.save = %q, want Ctrl+Shift+S", got)
+	}
+}

@@ -42,6 +42,7 @@ var All = []Action{
 	{ID: "pane.close", Title: "Close", Menu: "Session", Keys: "CmdOrCtrl+W"},
 	{ID: "session.close", Title: "Close Session", Menu: "Session", Keys: "CmdOrCtrl+Shift+W"},
 
+	{ID: "editor.save", Title: "Save", Menu: "Edit", Keys: "CmdOrCtrl+S"},
 	{ID: "find.open", Title: "Find…", Menu: "Edit", Keys: "CmdOrCtrl+F"},
 	{ID: "find.next", Title: "Find Next", Menu: "Edit", Keys: "CmdOrCtrl+G"},
 	{ID: "find.previous", Title: "Find Previous", Menu: "Edit", Keys: "CmdOrCtrl+Shift+G"},
@@ -90,6 +91,7 @@ var pcKeys = map[string]string{
 	"pane.restart":        "Ctrl+Shift+R",
 	"pane.close":          "Ctrl+Shift+W",
 	"session.close":       "",
+	"editor.save":         "Ctrl+S",
 	"find.open":           "Ctrl+Shift+F",
 	"find.next":           "",
 	"find.previous":       "",

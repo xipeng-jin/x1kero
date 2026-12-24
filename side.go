@@ -63,8 +63,10 @@ type sideState struct {
 	// and the viewer's diffs share (changesFrameOf).
 	cf *changesFrame
 	// theme is the diffs' colors, made again only as the window's
-	// appearance or the terminals' themes change.
+	// appearance or the terminals' themes change; edTheme is the
+	// transparent-background variant for Editor Panes.
 	theme    *editor.Theme
+	edTheme  *editor.Theme
 	themeKey string
 }
 
@@ -409,7 +411,7 @@ func (a *App) viewerCard(c *ui.Context, pal *palette, s *proto.Session, v *sideV
 	if card.Shortcut(0, ui.KeyEscape) {
 		a.focusTerminal()
 	}
-	if card.Shortcut(ui.Cmd, ui.KeyS) {
+	if mods, key := a.actionShortcut("editor.save"); key != ui.KeyUnknown && card.Shortcut(mods, key) {
 		a.saveFocused(v)
 	}
 }
@@ -1158,9 +1160,26 @@ func (a *App) codeTheme(c *ui.Context, pal *palette) *editor.Theme {
 		t := editor.DefaultTheme(c.Theme())
 		t.Background, t.Text = pal.card, pal.text
 		t.Added, t.Deleted, t.Modified = added, removed, modified
-		a.side.theme, a.side.themeKey = t, key
+		et := *t
+		// Alpha 0 tells editor.paint to skip filling its background so
+		// paneCard's animated card/cardDim background shows through, while
+		// keeping a non-zero RGB keeps editor.Theme.resolve from replacing
+		// ui.Color{} with DefaultTheme's opaque background.
+		bg := pal.card.Alpha(0)
+		if bg == ui.Transparent {
+			bg = ui.Color{R: 1}
+		}
+		et.Background = bg
+		a.side.theme, a.side.edTheme, a.side.themeKey = t, &et, key
 	}
 	return a.side.theme
+}
+
+// editorTheme is codeTheme with a transparent background so Editor Panes
+// show paneCard's animated card/cardDim fill and dim like Terminal Panes.
+func (a *App) editorTheme(c *ui.Context, pal *palette) *editor.Theme {
+	a.codeTheme(c, pal)
+	return a.side.edTheme
 }
 
 // sideMessage says why the view shows nothing.

@@ -280,10 +280,15 @@ func (a *App) closeHost(h *host) {
 	}
 	a.mergeState(h, proto.State{})
 	h.loaded = false
-	// Its browser panes' pages, which this machine shows, go with it.
+	// Its browser panes' pages and editor buffers go with it.
 	for id := range a.webs {
 		if a.sessionOfPane(id) == nil {
 			a.dropWeb(id)
+		}
+	}
+	for id := range a.editors {
+		if a.sessionOfPane(id) == nil {
+			a.dropEditor(id)
 		}
 	}
 }

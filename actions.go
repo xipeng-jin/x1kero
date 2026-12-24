@@ -68,6 +68,8 @@ func (a *App) run(id string, args map[string]string) {
 		a.closeFocused()
 	case "session.close":
 		a.closeSession(a.selected, true)
+	case "editor.save":
+		a.saveFocusedEditor(s)
 	case "find.open":
 		// In the viewer, its file's find bar, or its diff's.
 		if v := a.viewOf(s); a.side.focused && v != nil {
@@ -77,6 +79,14 @@ func (a *App) run(id string, args map[string]string) {
 			}
 			if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
 				f.d.Find("")
+				break
+			}
+		}
+		if s != nil {
+			if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+				if fv := a.editors[p.ID]; fv != nil && fv.st != nil {
+					fv.st.Find("")
+				}
 				break
 			}
 		}
@@ -225,6 +235,7 @@ var actionTitles = map[string]func() string{
 	"pane.restart":        locales.ActionRestartPane,
 	"pane.close":          locales.ActionClose,
 	"session.close":       locales.ActionCloseSession,
+	"editor.save":         locales.ActionSave,
 	"find.open":           locales.ActionFind,
 	"find.next":           locales.ActionFindNext,
 	"find.previous":       locales.ActionFindPrevious,
@@ -307,10 +318,10 @@ func (a *App) menu() *mygo.Menu {
 			[]string{"palette.open", "conversation.resume", "session.attention", "session.next", "session.previous"},
 			[]string{"session.rename", "pane.restart"},
 			[]string{"pane.close", "session.close"})},
-		// The Edit menu's own items, then finding.
+		// The Edit menu's own items, then saving and finding.
 		{Role: mygo.RoleEditMenu, Submenu: append([]*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(),
 			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}, mygo.Separator()},
-			a.items("Edit", []string{"find.open", "find.next", "find.previous"})...)},
+			a.items("Edit", []string{"editor.save"}, []string{"find.open", "find.next", "find.previous"})...)},
 		{Label: locales.MenuPane(), Submenu: a.items("Pane",
 			[]string{"pane.split.right", "pane.split.down"},
 			[]string{"pane.browser", "browser.address"},
@@ -333,6 +344,16 @@ func (a *App) tip(title, id string) string {
 		return title + " (" + k + ")"
 	}
 	return title
+}
+
+// actionShortcut returns the modifiers and key currently bound to an
+// action, or KeyUnknown when unbound or while recording shortcuts.
+func (a *App) actionShortcut(id string) (ui.Modifiers, ui.Key) {
+	act, ok := actions.Find(id)
+	if !ok {
+		return 0, ui.KeyUnknown
+	}
+	return shortcutKey(a.accelerator(act))
 }
 
 // menuShortcut shows an action's shortcut by a context menu's item.

@@ -335,7 +335,7 @@ func (a *App) browserBar(c *ui.Context, pal *palette, bar ui.TitleBar, shown flo
 		// The button that shows the right sidebar sits by the pane's own,
 		// as one row of buttons.
 		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Children(func() {
-			a.paneControls(c, pal, s, p, (hovered || focused && multi) && !dragging, multi)
+			a.paneControls(c, pal, s, p, (hovered || focused && multi) && !dragging, multi, false)
 			if top && right {
 				a.showRightButton(c, pal)
 			}

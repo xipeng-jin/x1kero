@@ -52,7 +52,11 @@ func (t editTarget) dirty() bool { return t.buf != nil && t.buf.Modified() && !t
 
 // fileTarget is a file of Files the viewer shows.
 func (a *App) fileTarget(fv *fileView) editTarget {
-	t := editTarget{kind: sideFiles, name: pathBase(fv.rel), pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
+	name := pathBase(fv.rel)
+	if name == "" {
+		name = pathBase(fv.path)
+	}
+	t := editTarget{kind: sideFiles, name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
 		reload: func() { fv.fetched = time.Time{} }}
 	if fv.st != nil {
 		t.buf = fv.st.Buffer
@@ -119,6 +123,33 @@ func (a *App) allTargets() []editTarget {
 		}
 	}
 	return ts
+}
+
+// saveEditor writes a dirty Editor Pane's buffer if it is not already
+// being saved.
+func (a *App) saveEditor(fv *fileView) {
+	if fv == nil {
+		return
+	}
+	t := a.fileTarget(fv)
+	if t.dirty() && !t.edits.saving {
+		a.saveTargets([]editTarget{t}, nil)
+	}
+}
+
+// saveFocusedEditor saves the focused Diff Viewer (or legacy viewer) edit
+// when the side viewer has focus, otherwise the focused Editor Pane.
+func (a *App) saveFocusedEditor(s *proto.Session) {
+	if s == nil {
+		return
+	}
+	if v := a.viewOf(s); a.side.focused && v != nil {
+		a.saveFocused(v)
+		return
+	}
+	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+		a.saveEditor(a.editors[p.ID])
+	}
 }
 
 // saveFocused saves the text the viewer's keyboard is in: its file, or
@@ -246,10 +277,16 @@ func (a *App) askToSave(ts []editTarget, then func()) {
 // closeButton closes the viewer: a dot while it has edits to save, as an
 // editor's tab shows, the cross as the pointer comes over it.
 func closeButton(c *ui.Context, pal *palette, label string, dirty bool, fn func()) {
+	paneCloseButton(c, "close-side", pal, label, dirty, fn)
+}
+
+// paneCloseButton is a close icon button that renders an unsaved dot when
+// dirty and not hovered, and the close cross otherwise.
+func paneCloseButton(c *ui.Context, key string, pal *palette, label string, dirty bool, fn func()) {
 	if dirty {
 		label = locales.ViewerUnsaved() + " — " + label
 	}
-	b := ui.ButtonBase(c.Key("close-side")).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
 	hovered := b.Hovered() || b.Pressed()
 	if b.Pressed() {
 		b.Background(pal.rowHover.Alpha(0.12))

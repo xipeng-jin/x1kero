@@ -341,15 +341,18 @@ func (a *App) paneCard(c *ui.Context, pal *palette, bar ui.TitleBar, shown float
 
 	dragging := false
 	card.Children(func() {
-		if p.Browser() {
+		switch {
+		case p.Browser():
 			// A browser's address bar is its header.
 			dragging = a.paneBrowser(c, pal, bar, shown, s, p, top, left, right, multi, focused, hovered)
-		} else {
+		case p.Editor():
+			dragging = a.paneEditor(c, pal, bar, shown, s, p, top, left, right, multi, focused, hovered)
+		default:
 			dragging = a.paneHeader(c, pal, bar, shown, s, p, top, left, right, multi, focused, hovered)
 			a.paneTerminal(c, pal, s, p)
 		}
 		if multi && !p.Browser() && a.set.DimUnfocused {
-			// The terminals the user is not in fade, text and all.
+			// The panes the user is not in fade, text and all.
 			v := ui.Box(c.Key("veil")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Background(pal.veil)
 			v.Opacity(v.Animate("on", b2f(!focused), 160*time.Millisecond))
 		}
@@ -592,7 +595,7 @@ func (a *App) paneHeader(c *ui.Context, pal *palette, bar ui.TitleBar, shown flo
 		// The button that shows the right sidebar sits by the pane's own,
 		// as one row of buttons.
 		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Children(func() {
-			a.paneControls(c, pal, s, p, (hovered || focused && multi) && !dragging, multi)
+			a.paneControls(c, pal, s, p, (hovered || focused && multi) && !dragging, multi, false)
 			if top && right {
 				a.showRightButton(c, pal)
 			}
@@ -617,8 +620,9 @@ func (a *App) sidebarButtons(c *ui.Context, pal *palette, bar ui.TitleBar, shown
 }
 
 // paneControls are a header's buttons acting on its pane, which show while
-// the pointer is over it.
-func (a *App) paneControls(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, show, multi bool) {
+// the pointer is over it. When dirty is true on a multi-pane editor, the
+// close button stays visible as an unsaved indicator dot.
+func (a *App) paneControls(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, show, multi, dirty bool) {
 	ctl := ui.Row(c.Key("controls")).Gap(0).AlignItems(ui.Center)
 	ctl.Opacity(ctl.Animate("shown", b2f(show), 120*time.Millisecond)).Children(func() {
 		if !show {
@@ -634,9 +638,15 @@ func (a *App) paneControls(c *ui.Context, pal *palette, s *proto.Session, p *pro
 			} else {
 				iconButton(c, "zoom", zoomIcon, a.tip(locales.ActionZoomPane(), "pane.zoom"), pal, zoom)
 			}
-			iconButton(c, "close", closeIcon, a.tip(locales.PaneClose(), "pane.close"), pal, func() { a.defer_(func() { a.closePane(a.session(sid), pid, true) }) })
+			if !dirty {
+				iconButton(c, "close", closeIcon, a.tip(locales.PaneClose(), "pane.close"), pal, func() { a.defer_(func() { a.closePane(a.session(sid), pid, true) }) })
+			}
 		}
 	})
+	if multi && dirty {
+		sid, pid := s.ID, p.ID
+		paneCloseButton(c, "close", pal, a.tip(locales.PaneClose(), "pane.close"), true, func() { a.defer_(func() { a.closePane(a.session(sid), pid, true) }) })
+	}
 }
 
 // paneChips says what the pane is doing. With several panes the title
@@ -794,7 +804,7 @@ func (a *App) split(s *proto.Session, p proto.CreateParams) {
 		return
 	}
 	h := a.hostOf(s.ID)
-	if pane := s.PaneByID(p.Split); pane != nil && !pane.Browser() {
+	if pane := s.PaneByID(p.Split); pane != nil && !pane.Browser() && !pane.Editor() {
 		p.Cols, p.Rows = pane.Cols, pane.Rows
 		if p.Direction == "down" || p.Direction == "up" {
 			p.Rows = max(p.Rows/2, 4)
@@ -898,6 +908,7 @@ func (a *App) closePane(s *proto.Session, pane string, ask bool) {
 	}
 	a.dropTerm(pane)
 	a.dropWeb(pane)
+	a.dropEditor(pane)
 	a.call(pane, "pane.close", proto.IDParams{ID: pane}, nil)
 	a.focusTerminal()
 }
