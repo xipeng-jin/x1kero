@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -88,5 +89,41 @@ func TestLayoutMoveSwap(t *testing.T) {
 	}
 	if l.Move("a", "a", "up") != l {
 		t.Error("a pane moved onto itself")
+	}
+}
+
+func TestLayoutWrapRight(t *testing.T) {
+	// Wrapping a nil layout uses the existing single pane as left leaf.
+	var nilLayout *Layout
+	w := nilLayout.WrapRight("a", "e1", 0.4)
+	if !w.Row || math.Abs(w.Ratio-0.6) > 1e-9 || !w.A.Leaf() || w.A.Pane != "a" || !w.B.Leaf() || w.B.Pane != "e1" {
+		t.Fatalf("nil wrap: %+v", w)
+	}
+
+	// Wrapping a multi-pane layout places the new pane on the right of the entire root.
+	root := (&Layout{Pane: "a"}).Split("a", "b", "down", 0.5)
+	wrapped := root.WrapRight("a", "e1", 0.35)
+	if !wrapped.Row || math.Abs(wrapped.Ratio-0.65) > 1e-9 {
+		t.Fatalf("wrapped root: row=%v ratio=%v", wrapped.Row, wrapped.Ratio)
+	}
+	if !wrapped.A.SameShape(root) || !wrapped.B.Leaf() || wrapped.B.Pane != "e1" {
+		t.Fatalf("wrapped children: A=%+v B=%+v", wrapped.A, wrapped.B)
+	}
+	if got := wrapped.Panes(); !slices.Equal(got, []string{"a", "b", "e1"}) {
+		t.Fatalf("wrapped panes = %v", got)
+	}
+
+	// Ratio defaulting and clamping.
+	for _, r := range []float64{0, -0.5, 1, 1.5, math.NaN()} {
+		got := nilLayout.WrapRight("a", "e1", r)
+		if math.Abs(got.Ratio-0.5) > 1e-9 {
+			t.Errorf("ratio %v -> root Ratio %v, want 0.5", r, got.Ratio)
+		}
+	}
+	if got := nilLayout.WrapRight("a", "e1", 0.01); math.Abs(got.Ratio-0.88) > 1e-9 {
+		t.Errorf("tiny ratio -> root Ratio %v, want 0.88", got.Ratio)
+	}
+	if got := nilLayout.WrapRight("a", "e1", 0.99); math.Abs(got.Ratio-0.12) > 1e-9 {
+		t.Errorf("huge ratio -> root Ratio %v, want 0.12", got.Ratio)
 	}
 }

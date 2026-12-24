@@ -1,5 +1,7 @@
 package proto
 
+import "math"
+
 // Layout arranges a session's panes, as a tree of splits: a leaf is a
 // pane; a split shows A and B side by side (Row) or one above the other,
 // A taking Ratio of the room.
@@ -73,6 +75,26 @@ func (l *Layout) Split(at, pane, direction string, ratio float64) *Layout {
 	c := *l
 	c.A, c.B = l.A.Split(at, pane, direction, ratio), l.B.Split(at, pane, direction, ratio)
 	return &c
+}
+
+// WrapRight wraps the entire layout root on the right with pane taking
+// ratio of the room (default 0.5, clamped to [0.12, 0.88]). When l is
+// nil and existing is non-empty, existing becomes the left leaf.
+func (l *Layout) WrapRight(existing, pane string, ratio float64) *Layout {
+	if math.IsNaN(ratio) || math.IsInf(ratio, 0) || ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	} else {
+		ratio = min(max(ratio, 0.12), 0.88)
+	}
+	var left *Layout
+	if l != nil {
+		left = l.Clone()
+	} else if existing != "" {
+		left = &Layout{Pane: existing}
+	} else {
+		return &Layout{Pane: pane}
+	}
+	return &Layout{Row: true, Ratio: 1 - ratio, A: left, B: &Layout{Pane: pane}}
 }
 
 // Remove returns the layout without a pane: its sibling takes its split's

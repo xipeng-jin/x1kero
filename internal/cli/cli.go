@@ -1444,16 +1444,23 @@ func listSessions(st proto.State) {
 		}
 		return s
 	}
-	// A browser's program is the browser, and its place its page.
+	// A browser's program is the browser, and its place its page; an
+	// editor's program is the editor, and its place its file.
 	program := func(p proto.Pane) string {
 		if p.Browser() {
 			return "browser"
+		}
+		if p.Editor() {
+			return "editor"
 		}
 		return orDash(p.Process)
 	}
 	where := func(p proto.Pane) string {
 		if p.Browser() {
 			return p.URL
+		}
+		if p.Editor() {
+			return proto.ShortDir(p.File)
 		}
 		return proto.ShortDir(p.WorkDir())
 	}

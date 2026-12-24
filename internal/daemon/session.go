@@ -27,8 +27,8 @@ const idleHold = 700 * time.Millisecond
 // pane is a shell the daemon keeps running in a pseudo-terminal, with a
 // terminal emulator of its own (libghostty-vt, headless) that keeps its
 // screen and scrollback for the clients that attach later; or a browser
-// (info.URL), which the app shows: it has neither, only its place in its
-// session and the page the app last told.
+// (info.URL) or editor (info.File), which the app shows: they have neither,
+// only their place in their session and their metadata.
 type pane struct {
 	d   *Daemon
 	sid string // the session's it belongs to
@@ -122,7 +122,7 @@ func (h *headless) Close() error {
 func newPane(d *Daemon, sid string, info proto.Pane) (*pane, error) {
 	s := &pane{d: d, sid: sid, info: info, clients: map[*attachment]struct{}{}, changed: make(chan struct{})}
 	s.info.Progress = -1
-	if s.info.Browser() {
+	if s.info.Browser() || s.info.Editor() {
 		return s, nil
 	}
 	if s.info.Cols <= 0 || s.info.Rows <= 0 {
@@ -562,6 +562,24 @@ func (s *pane) setPage(url, title string) error {
 	return nil
 }
 
+// pin promotes a preview editor pane to a pinned editor pane. It is
+// idempotent when already pinned.
+func (s *pane) pin() error {
+	s.mu.Lock()
+	if !s.info.Editor() {
+		id := s.info.ID
+		s.mu.Unlock()
+		return fmt.Errorf("pane %s is not an editor pane", id)
+	}
+	changed := s.info.Preview
+	s.info.Preview = false
+	s.mu.Unlock()
+	if changed {
+		s.d.changed()
+	}
+	return nil
+}
+
 // useTheme gives the panes, and those to come, a client's colors, which
 // programs asking about them get: Copilot CLI drew its input box dark on
 // a light background, as kerod's terminals answered with a dark theme.
@@ -800,6 +818,14 @@ func (s *pane) restart() error {
 		s.mu.Unlock()
 		return fmt.Errorf("session %s is closed", s.info.ID)
 	}
+	if s.info.Browser() || s.info.Editor() {
+		kind := "a browser"
+		if s.info.Editor() {
+			kind = "an editor"
+		}
+		s.mu.Unlock()
+		return fmt.Errorf("pane %s is %s, which has no shell to restart", s.info.ID, kind)
+	}
 	if s.proc != nil || s.term == nil {
 		s.mu.Unlock()
 		return fmt.Errorf("session %s is running", s.info.ID)
@@ -918,11 +944,16 @@ func (s *pane) history(force bool) []byte {
 }
 
 // readText returns the session's text: the screen, or with scrollback; a
-// browser's is its page's title and URL.
+// browser's is its page's title and URL, and an editor's is its file path.
 func (s *pane) readText(scrollback bool, lines int) string {
 	s.mu.Lock()
 	if s.term == nil {
-		text := strings.TrimSpace(s.info.Title + "\n" + s.info.URL)
+		var text string
+		if s.info.Editor() {
+			text = s.info.File
+		} else {
+			text = strings.TrimSpace(s.info.Title + "\n" + s.info.URL)
+		}
 		s.mu.Unlock()
 		return text + "\n"
 	}

@@ -55,3 +55,68 @@ func TestDirName(t *testing.T) {
 		t.Errorf("pane named %q", got)
 	}
 }
+
+func TestEditorPaneModel(t *testing.T) {
+	if Version != 3 {
+		t.Fatalf("Version = %d, want 3", Version)
+	}
+
+	term := Pane{ID: "t1", Shell: "zsh", Dir: "/src/kero"}
+	browser := Pane{ID: "b1", URL: "https://kero.sh", Title: "Kero", Dir: "/src/kero"}
+	unixEditor := Pane{ID: "e1", File: "/src/kero/internal/proto/proto.go", Rel: "internal/proto/proto.go", Dir: "/src/kero", Preview: true}
+	winEditor := Pane{ID: "e2", File: `C:\src\kero\main.go`, Rel: "main.go", Dir: `C:\src\kero`}
+
+	if term.Editor() || browser.Editor() {
+		t.Error("terminal or browser pane reported Editor() = true")
+	}
+	if !unixEditor.Editor() || !winEditor.Editor() {
+		t.Error("editor pane reported Editor() = false")
+	}
+	if got := unixEditor.PaneName(); got != "proto.go" {
+		t.Errorf("unix editor PaneName() = %q, want %q", got, "proto.go")
+	}
+	if got := winEditor.PaneName(); got != "main.go" {
+		t.Errorf("windows editor PaneName() = %q, want %q", got, "main.go")
+	}
+
+	// hasTerminal excludes both Browser and Editor panes.
+	editorOnly := Session{Pane: unixEditor, Panes: []Pane{unixEditor, winEditor}, Focus: "e2"}
+	if editorOnly.hasTerminal() {
+		t.Error("editor-only session reported hasTerminal() = true")
+	}
+	browserAndEditor := Session{Pane: unixEditor, Panes: []Pane{browser, unixEditor}, Focus: "e1"}
+	if browserAndEditor.hasTerminal() {
+		t.Error("browser+editor session reported hasTerminal() = true")
+	}
+	mixed := Session{Pane: unixEditor, Panes: []Pane{term, unixEditor}, Focus: "e1"}
+	if !mixed.hasTerminal() {
+		t.Error("mixed session reported hasTerminal() = false")
+	}
+
+	// Editor-only session DisplayName falls back to focused (or first) Editor Pane's PaneName.
+	if got := editorOnly.DisplayName(NameFocused); got != "main.go" {
+		t.Errorf("editor-only focused DisplayName = %q, want %q", got, "main.go")
+	}
+	editorOnlyNoFocus := Session{Panes: []Pane{unixEditor, winEditor}}
+	if got := editorOnlyNoFocus.DisplayName(NameFocused); got != "proto.go" {
+		t.Errorf("editor-only first DisplayName = %q, want %q", got, "proto.go")
+	}
+	editorOnlyNamed := editorOnly
+	editorOnlyNamed.Name = "Review"
+	if got := editorOnlyNamed.DisplayName(NameFocused); got != "Review" {
+		t.Errorf("named editor-only DisplayName = %q, want %q", got, "Review")
+	}
+	if got := editorOnly.DisplayName(NameFolder); got != "kero" {
+		t.Errorf("editor-only folder DisplayName = %q, want %q", got, "kero")
+	}
+
+	// Mixed session: Editor Pane must not override terminal/folder session name.
+	if got := mixed.DisplayName(NameFocused); got != "kero" {
+		t.Errorf("mixed focused DisplayName = %q, want %q", got, "kero")
+	}
+	agent := Pane{ID: "a1", Process: "claude", Agent: "claude", Title: "Fix bug", Dir: "/src/kero", Status: Working}
+	mixedAgent := Session{Pane: agent, Panes: []Pane{agent, unixEditor}, Lead: "a1", Focus: "e1"}
+	if got := mixedAgent.DisplayName(NameFocused); got != "Fix bug" {
+		t.Errorf("mixed agent DisplayName = %q, want %q", got, "Fix bug")
+	}
+}

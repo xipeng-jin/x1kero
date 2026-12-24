@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -425,6 +426,205 @@ func (d *Daemon) split(p proto.CreateParams) (proto.Session, error) {
 	d.changed()
 	d.log.Printf("pane %s split from %s", pn.info.ID, atID)
 	return info, nil
+}
+
+// openEditor opens a file in an editor pane of a session, following the
+// preview/pinned lifecycle: deduplicates already-open files, replaces an
+// existing preview pane in place when not pinning, or wraps the session's
+// layout root on the right with a new non-PTY editor pane.
+func (d *Daemon) openEditor(p proto.EditorParams) (proto.Session, error) {
+	if strings.TrimSpace(p.File) == "" {
+		return proto.Session{}, errors.New("pane.editor: which file?")
+	}
+	file := filepath.Clean(p.File)
+	dir := ""
+	if p.Dir != "" {
+		dir = filepath.Clean(p.Dir)
+	}
+
+	d.mu.Lock()
+	if d.ending {
+		d.mu.Unlock()
+		return proto.Session{}, errors.New("kerod is shutting down")
+	}
+	s := d.findSessionLocked(p.Session)
+	if s == nil {
+		d.mu.Unlock()
+		return proto.Session{}, fmt.Errorf("no session %q", p.Session)
+	}
+
+	// 1. Deduplication: focus (and optionally pin) an already-open pane for this file.
+	for _, existing := range s.panes {
+		existing.mu.Lock()
+		match := existing.info.Editor() && samePath(existing.info.File, file)
+		if match {
+			if p.Pin && existing.info.Preview {
+				existing.info.Preview = false
+			}
+			id := existing.info.ID
+			existing.mu.Unlock()
+			s.zoomed = ""
+			if !p.KeepFocus {
+				s.focus = id
+			}
+			info := d.sessionInfo(s)
+			info.CreatedPane = id
+			d.mu.Unlock()
+			d.changed()
+			return info, nil
+		}
+		existing.mu.Unlock()
+	}
+
+	// 2. Replace existing preview editor pane in place when opening as preview.
+	if !p.Pin {
+		for _, preview := range s.panes {
+			preview.mu.Lock()
+			if preview.info.Editor() && preview.info.Preview {
+				preview.info.File = file
+				preview.info.Rel = p.Rel
+				if dir != "" {
+					preview.info.Dir = dir
+				}
+				id := preview.info.ID
+				preview.mu.Unlock()
+				s.zoomed = ""
+				if !p.KeepFocus {
+					s.focus = id
+				}
+				info := d.sessionInfo(s)
+				info.CreatedPane = id
+				d.mu.Unlock()
+				d.changed()
+				return info, nil
+			}
+			preview.mu.Unlock()
+		}
+	}
+
+	// 3. Create a new editor pane anchored to Dir (or the session's Files root).
+	if dir == "" {
+		if s.worktree != nil && s.worktree.Path != "" {
+			dir = s.worktree.Path
+		} else if fp := focusedLocked(s); fp != nil {
+			fp.mu.Lock()
+			dir = fp.info.WorkDir()
+			fp.mu.Unlock()
+		}
+		if dir == "" {
+			for _, pr := range d.projects {
+				if pr.ID == s.project {
+					dir = pr.Dir
+					break
+				}
+			}
+		}
+	}
+	now := time.Now().UnixMilli()
+	pn, err := newPane(d, s.id, proto.Pane{
+		ID: newID(), File: file, Rel: p.Rel, Dir: dir, Preview: !p.Pin,
+		Status: proto.Idle, Since: now, Created: now,
+	})
+	if err != nil {
+		d.mu.Unlock()
+		return proto.Session{}, err
+	}
+	firstID := ""
+	if len(s.panes) > 0 {
+		firstID = s.panes[0].info.ID
+	}
+	s.layout = s.layout.WrapRight(firstID, pn.info.ID, p.Ratio)
+	if s.layout.Leaf() {
+		s.layout = nil
+	}
+	s.panes = append(s.panes, pn)
+	d.panes[pn.info.ID] = pn
+	s.zoomed = ""
+	if !p.KeepFocus {
+		s.focus = pn.info.ID
+	}
+	info := d.sessionInfo(s)
+	info.CreatedPane = pn.info.ID
+	d.mu.Unlock()
+	d.changed()
+	d.log.Printf("editor pane %s opened in %s", pn.info.ID, s.id)
+	return info, nil
+}
+
+// renameEditorFile updates open editor panes whose File matches From or lies
+// inside renamed directory From.
+func (d *Daemon) renameEditorFile(p proto.FileRenameParams) error {
+	if strings.TrimSpace(p.From) == "" || strings.TrimSpace(p.To) == "" {
+		return errors.New("pane.file: from and to are required")
+	}
+	from := filepath.Clean(p.From)
+	to := filepath.Clean(p.To)
+	if from == to && p.FromRel == p.ToRel {
+		return nil
+	}
+
+	changed := false
+	d.mu.Lock()
+	for _, pn := range d.panes {
+		pn.mu.Lock()
+		if pn.info.Editor() {
+			if nextFile, ok := rewritePath(pn.info.File, from, to); ok {
+				pn.info.File = nextFile
+				if p.FromRel != "" && p.ToRel != "" {
+					if nextRel, ok := rewritePath(pn.info.Rel, p.FromRel, p.ToRel); ok {
+						pn.info.Rel = nextRel
+					} else {
+						pn.info.Rel = relativeToDir(pn.info.Dir, nextFile)
+					}
+				} else if pn.info.Dir != "" {
+					pn.info.Rel = relativeToDir(pn.info.Dir, nextFile)
+				}
+				changed = true
+			}
+		}
+		pn.mu.Unlock()
+	}
+	d.mu.Unlock()
+	if changed {
+		d.changed()
+	}
+	return nil
+}
+
+func samePath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// rewritePath rewrites path when it equals from or is inside directory from.
+func rewritePath(p, from, to string) (string, bool) {
+	if p == "" || from == "" {
+		return p, false
+	}
+	from = strings.TrimRight(from, `/\`)
+	to = strings.TrimRight(to, `/\`)
+	if samePath(p, from) {
+		return to, true
+	}
+	if len(p) > len(from) && samePath(p[:len(from)], from) && (p[len(from)] == '/' || p[len(from)] == '\\') {
+		return to + p[len(from):], true
+	}
+	return p, false
+}
+
+// relativeToDir returns target relative to dir using forward slashes when
+// target lies inside dir, else "".
+func relativeToDir(dir, target string) string {
+	if dir == "" || target == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(dir, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 // removePane closes a pane; its session goes with its last pane.

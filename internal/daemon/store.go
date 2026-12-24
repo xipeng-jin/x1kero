@@ -46,6 +46,10 @@ type savedPane struct {
 	// URL and Title are a browser pane's page.
 	URL   string `json:"url,omitempty"`
 	Title string `json:"title,omitempty"`
+	// File, Rel and Preview are an editor pane's file and mode.
+	File    string `json:"file,omitempty"`
+	Rel     string `json:"rel,omitempty"`
+	Preview bool   `json:"preview,omitempty"`
 	// Agent is the agent's session that ran in it, to resume, and Turn
 	// where its last turn started.
 	Agent   *proto.AgentSession `json:"agent,omitempty"`
@@ -115,6 +119,7 @@ func (s *session) saved() savedSession {
 	for _, p := range s.panes {
 		p.mu.Lock()
 		sp := savedPane{ID: p.info.ID, Dir: p.info.Dir, Command: p.info.Command, URL: p.info.URL,
+			File: p.info.File, Rel: p.info.Rel, Preview: p.info.Preview,
 			Agent: p.info.AgentSession, Turn: p.info.Turn, Created: p.info.Created, Cols: p.info.Cols, Rows: p.info.Rows}
 		if p.info.Browser() {
 			sp.Title = p.info.Title
@@ -215,8 +220,16 @@ func (d *Daemon) restore() {
 	sessions, panes := 0, 0
 	for _, ss := range st.Sessions {
 		s := &session{id: ss.ID, project: ss.Project, name: ss.Name, agentNamed: ss.AgentNamed, created: ss.Created, restored: true, focus: ss.Focus, worktree: ss.Worktree}
+		seenPreview := false
 		for _, sp := range ss.Panes {
 			if p := d.restorePane(s.id, sp, when, set.ResumeAgents); p != nil {
+				if p.info.Editor() && p.info.Preview {
+					if seenPreview {
+						p.info.Preview = false
+					} else {
+						seenPreview = true
+					}
+				}
 				s.panes = append(s.panes, p)
 				d.panes[p.info.ID] = p
 			} else {
@@ -258,13 +271,21 @@ func (d *Daemon) restore() {
 
 // restorePane starts a pane of the last daemon again, under its
 // scrollback, in its directory, with the agent it ran resumed; a browser
-// pane comes back on its page, which the app loads.
+// pane comes back on its page, and an editor pane on its file, which the
+// app loads.
 func (d *Daemon) restorePane(sid string, sp savedPane, when string, resumeAgents bool) *pane {
 	now := time.Now().UnixMilli()
 	if sp.URL != "" {
 		p, _ := newPane(d, sid, proto.Pane{
 			ID: sp.ID, Dir: sp.Dir, URL: sp.URL, Title: sp.Title, Status: proto.Idle, Since: now,
 			Created: sp.Created, Restored: true,
+		})
+		return p
+	}
+	if sp.File != "" {
+		p, _ := newPane(d, sid, proto.Pane{
+			ID: sp.ID, Dir: sp.Dir, File: sp.File, Rel: sp.Rel, Preview: sp.Preview,
+			Status: proto.Idle, Since: now, Created: sp.Created, Restored: true,
 		})
 		return p
 	}

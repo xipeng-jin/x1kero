@@ -154,14 +154,23 @@ type Project struct {
 
 // Pane is a terminal the daemon keeps running: a shell in a
 // pseudo-terminal, one of a session's; or, with a URL, a browser, which
-// the app shows and the daemon only keeps the place and page of.
+// the app shows and the daemon only keeps the place and page of; or, with
+// a File, an editor, which the app shows and the daemon only keeps the
+// place, file path, anchored directory and preview/pinned mode of.
 type Pane struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"` // set by the program (OSC 0/2), or the page
 	// URL is the page a browser pane shows, as the app last told: set,
 	// the pane runs no shell.
-	URL     string   `json:"url,omitempty"`
-	Dir     string   `json:"dir,omitempty"` // the shell's working directory
+	URL string `json:"url,omitempty"`
+	// File is the absolute file path on the host an editor pane shows:
+	// set, the pane runs no shell. Rel is its display path relative to
+	// the session's Files root; Preview is true for a preview editor pane
+	// and false for a pinned editor pane.
+	File    string   `json:"file,omitempty"`
+	Rel     string   `json:"rel,omitempty"`
+	Preview bool     `json:"preview,omitempty"`
+	Dir     string   `json:"dir,omitempty"` // the shell's working directory, or an editor pane's anchored Files root
 	Command []string `json:"command,omitempty"`
 	// Process is the foreground program, "" while the shell is.
 	Process string `json:"process,omitempty"`
@@ -313,7 +322,7 @@ type Session struct {
 	Lead        string `json:"lead,omitempty"`
 	Focus       string `json:"focus,omitempty"`
 	Zoomed      string `json:"zoomed,omitempty"`
-	CreatedPane string `json:"createdPane,omitempty"` // the pane a split RPC made, not in state
+	CreatedPane string `json:"createdPane,omitempty"` // the pane a split or pane.editor RPC made or targeted, not in state
 	// Worktree is the linked git worktree kero made for the session to
 	// work in, nil for none.
 	Worktree *Worktree `json:"worktree,omitempty"`
@@ -406,6 +415,9 @@ func (p *Pane) PaneName() string {
 		}
 		return URLHost(p.URL)
 	}
+	if p.Editor() {
+		return DirName(p.File)
+	}
 	if p.Process != "" {
 		if t := CleanTitle(p.Title); t != "" && !looksLikePath(t) {
 			return t
@@ -426,6 +438,9 @@ func (p *Pane) PaneName() string {
 
 // Browser reports whether the pane is a browser's, not a terminal's.
 func (p *Pane) Browser() bool { return p.URL != "" }
+
+// Editor reports whether the pane is an editor's, not a terminal's.
+func (p *Pane) Editor() bool { return p.File != "" }
 
 // WorkDir is where the pane works: the foreground program's directory,
 // else the shell's.
@@ -474,10 +489,20 @@ func (s *Session) DisplayName(from string) string {
 			return p.Agent
 		}
 	}
-	// A session of browsers alone goes by its page: beside a terminal,
-	// a browser names it no more than a shell does.
-	if p.Browser() && !s.hasTerminal() {
-		return p.PaneName()
+	// A session of browsers or editors alone goes by its page or file:
+	// beside a terminal, neither names it more than a shell does.
+	if from != NameFolder && !s.hasTerminal() {
+		if from != NameLead {
+			if f := s.FocusPane(); f != nil && (f.Browser() || f.Editor()) {
+				return f.PaneName()
+			}
+		}
+		if p.Browser() || p.Editor() {
+			return p.PaneName()
+		}
+		if f := s.FocusPane(); f != nil && (f.Browser() || f.Editor()) {
+			return f.PaneName()
+		}
 	}
 	if p.Dir != "" {
 		if p.Dir == Home() {
@@ -490,7 +515,7 @@ func (s *Session) DisplayName(from string) string {
 
 func (s *Session) hasTerminal() bool {
 	for i := range s.Panes {
-		if !s.Panes[i].Browser() {
+		if !s.Panes[i].Browser() && !s.Panes[i].Editor() {
 			return true
 		}
 	}
@@ -792,6 +817,32 @@ type (
 		ID    string `json:"id"`
 		URL   string `json:"url"`
 		Title string `json:"title,omitempty"`
+	}
+	// EditorParams open a file in an editor pane of a session (pane.editor).
+	// Ratio is the new pane's share on the right (clamped/defaulted); Pin
+	// opens a pinned editor pane (or promotes an existing preview pane for
+	// the same file).
+	EditorParams struct {
+		Session   string  `json:"session"`
+		File      string  `json:"file"`
+		Rel       string  `json:"rel,omitempty"`
+		Dir       string  `json:"dir,omitempty"`
+		Ratio     float64 `json:"ratio,omitempty"`
+		Pin       bool    `json:"pin,omitempty"`
+		KeepFocus bool    `json:"keepFocus,omitempty"`
+	}
+	// PinParams promote a preview editor pane to a pinned editor pane
+	// (pane.pin).
+	PinParams struct {
+		ID string `json:"id"`
+	}
+	// FileRenameParams update open editor panes after a file or directory
+	// rename on the host (pane.file).
+	FileRenameParams struct {
+		From    string `json:"from"`
+		To      string `json:"to"`
+		FromRel string `json:"fromRel,omitempty"`
+		ToRel   string `json:"toRel,omitempty"`
 	}
 	// BrowserParams ask a browser pane's page to do something (browser),
 	// which the app showing it does.
