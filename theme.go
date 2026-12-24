@@ -139,6 +139,15 @@ var darkPalette = palette{
 // paletteFor is the colors of the window c draws, from its theme.
 func paletteFor(c *ui.Context) *palette { return lookFor(c).pal }
 
+// clearBackground is an editor's background that paints nothing, so an
+// Editor Pane's card shows through it as it dims. It leans on two things
+// MyGo's editor does, to check again on upgrading MyGo: editor.Theme's
+// resolve fills only colors equal to ui.Color{} (ui.Transparent) from the
+// default theme, opaque (ui/editor/theme.go), and the editor fills its
+// background only when its alpha is above 0 (ui/editor/paint.go). So it is
+// transparent, but not ui.Transparent.
+var clearBackground = ui.Color{R: 1}
+
 // Terminal themes on the card's color, with palettes tuned to read on it:
 // Apple's system colors, a little deeper in the light.
 var lightTermTheme = &terminal.Theme{

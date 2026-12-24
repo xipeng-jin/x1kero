@@ -288,7 +288,7 @@
   "setTranslucent": "半透明のウインドウ",
   "setTranslucentDetail": "ウインドウの背景からデスクトップが透けて見えます。",
   "setDimUnfocused": "フォーカスのないペインを暗くする",
-  "setDimUnfocusedDetail": "セッションに複数のペインがあるとき、使用中でないペインが薄くなります。",
+  "setDimUnfocusedDetail": "セッションに複数のペインがあるとき、使用中でないターミナルとエディタが薄くなります。ブラウザは薄くなりません。",
   "setBackground": "テーマ",
   "bgPetal": "花びら",
   "bgMist": "霧",
@@ -667,6 +667,7 @@
   "actionQuickTerminal": "クイックターミナル",
   "toastGlobalShortcutFailed": "{keys} をクイックターミナルに使えませんでした: {error}",
   "setShortcutGlobal": "どのアプリでも使えます",
+  "setShortcutInEditors": "エディタでは {keys} も使えます",
   "commonUnlimited": "無制限",
   "setImageLimit": "画像の上限",
   "setImageLimitDetail": "各ペインでプログラムが表示する画像が占める最大量。"

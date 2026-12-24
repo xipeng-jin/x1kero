@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"kero/internal/actions"
 	"kero/internal/git"
 	"kero/internal/proto"
 	"kero/locales"
@@ -36,28 +37,29 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	}
 
 	// ensureEditor creates and reuses state per pane ID.
-	fv := a.ensureEditor(&s.Panes[2])
-	if fv == nil || fv.pane != "e1" || fv.path != ep.File || fv.rel != ep.Rel {
+	st := a.ensureEditor(&s.Panes[2])
+	fv := st.file
+	if fv.pane != "e1" || fv.path != ep.File || fv.rel != ep.Rel || !fv.editor {
 		t.Fatalf("ensureEditor = %+v", fv)
 	}
-	if got := a.ensureEditor(&s.Panes[2]); got != fv {
+	if got := a.ensureEditor(&s.Panes[2]); got != st {
 		t.Fatal("ensureEditor did not reuse state for the same pane and file")
 	}
 
 	// Updating Rel on the same file keeps the existing buffer state.
 	s.Panes[2].Rel = "auth.go"
-	if got := a.ensureEditor(&s.Panes[2]); got != fv || fv.rel != "auth.go" {
-		t.Fatalf("updating Rel replaced state or missed Rel: %+v", got)
+	if got := a.ensureEditor(&s.Panes[2]); got != st || fv.rel != "auth.go" {
+		t.Fatalf("updating Rel replaced state or missed Rel: %+v", got.file)
 	}
 
 	// Replacing a Preview Editor Pane's File creates fresh state.
 	s.Panes[2].File = "/tmp/demo/main.go"
 	s.Panes[2].Rel = "main.go"
-	fv2 := a.ensureEditor(&s.Panes[2])
-	if fv2 == fv || fv2.path != "/tmp/demo/main.go" || fv2.rel != "main.go" {
-		t.Fatalf("changing File did not reset editor state: %+v", fv2)
+	st2 := a.ensureEditor(&s.Panes[2])
+	if st2 == st || st2.file.path != "/tmp/demo/main.go" || st2.file.rel != "main.go" {
+		t.Fatalf("changing File did not reset editor state: %+v", st2.file)
 	}
-	if a.fileViewLive(fv) || !a.fileViewLive(fv2) {
+	if a.fileViewLive(fv) || !a.fileViewLive(st2.file) {
 		t.Fatal("fileViewLive did not reject replaced editor state")
 	}
 
@@ -99,31 +101,121 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	}
 }
 
-func TestEditorThemeIsTransparent(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		a := testApp(t)
-		var codeTh, edTh *editor.Theme
-		var cardColor ui.Color
-		tt := ui.NewTester(func(c *ui.Context) {
-			pal := paletteFor(c)
-			cardColor = pal.card
-			codeTh = a.codeTheme(c, pal)
-			edTh = a.editorTheme(c, pal)
-		}, 400, 300)
-		tt.SetDark(dark)
-		tt.Frame()
-		if codeTh.Background != cardColor {
-			t.Errorf("dark=%t: codeTheme.Background = %+v, want opaque pal.card %+v", dark, codeTh.Background, cardColor)
+// An Editor Pane's edits are backed up as the viewer's are, under their
+// own kind, and outlast a pane closed without asking, coming back as an
+// Editor Pane opens the file again.
+func TestEditorPaneEditsAreBackedUp(t *testing.T) {
+	a := testApp(t)
+	const file = "/tmp/demo/internal/auth.go"
+	s, fv := withEditorPane(a, "e1", file, "internal/auth.go", false)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Auth.\n"})
+
+	// The viewer showing the same file keeps its own edits.
+	side := &fileView{pane: "a", path: file, rel: "internal/auth.go"}
+	showFileText(side, "package auth\n")
+	side.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Side.\n"})
+	a.side.views = map[string]*sideView{"s1": {kind: sideFiles, file: side}}
+
+	keys := map[string]string{}
+	for _, u := range a.backupNow().Unsaved {
+		keys[u.key()] = u.Text
+	}
+	host := a.local().name
+	if got := keys[unsavedKey(editorFiles, host, "", file)]; got != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
+		t.Errorf("Editor Pane's edit backed up as %q; backup %q", got, keys)
+	}
+	if got := keys[unsavedKey(sideFiles, host, "", file)]; got != "// Side.\npackage auth\n" {
+		t.Errorf("viewer's edit of the same file backed up as %q; backup %q", got, keys)
+	}
+
+	// Closed without asking: the edit stays backed up.
+	a.side.views = nil
+	a.closePane(s, "e1", false)
+	if _, ok := a.side.backup.unsaved[unsavedKey(editorFiles, host, "", file)]; !ok {
+		t.Fatalf("closing a dirty Editor Pane without asking dropped its edit; kept %q", a.side.backup.unsaved)
+	}
+
+	// The file opened again in an Editor Pane shows the edit, not saved.
+	s.Panes = append(s.Panes, proto.Pane{ID: "e2", File: file, Rel: "internal/auth.go", Dir: "/tmp/demo", Status: proto.Idle})
+	ep := a.ensureEditor(&s.Panes[len(s.Panes)-1])
+	a.showFile(ep.file, []byte("package auth\n\nfunc SignIn() {}\n"))
+	if got := bufferText(ep.file.st.Buffer); got != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" || !ep.file.st.Buffer.Modified() {
+		t.Errorf("reopened Editor Pane shows %q (modified %t), want the edit backed up", got, ep.file.st.Buffer.Modified())
+	}
+	if len(a.side.backup.unsaved) != 0 {
+		t.Errorf("the restored edit is still kept apart: %q", a.side.backup.unsaved)
+	}
+}
+
+// Closing a dirty Editor Pane, or the session holding one, asks to save
+// it first; Don't Save closes it, its edits dropped.
+func TestEditorPaneCloseAsksToSave(t *testing.T) {
+	a := testApp(t)
+	a.set.ConfirmClose = false
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+	tt := ui.NewTester(a.view, 1280, 720)
+	tt.Frame()
+
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Auth.\n"})
+	a.closePane(s, "e1", true)
+	if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("auth.go") {
+		t.Fatalf("closing a dirty Editor Pane asked %+v", a.confirm)
+	}
+	if s.PaneByID("e1") == nil {
+		t.Fatal("the pane closed before the answer")
+	}
+	a.confirm.altRun() // Don't Save
+	a.confirm = nil
+	tt.Frame()
+	if s.PaneByID("e1") != nil || a.editors["e1"] != nil {
+		t.Fatal("Don't Save left the Editor Pane open")
+	}
+	if len(a.side.backup.unsaved) != 0 {
+		t.Errorf("Don't Save kept the edits: %q", a.side.backup.unsaved)
+	}
+
+	// The session's close asks too, before closing it.
+	s.Panes = append(s.Panes, proto.Pane{ID: "b"})
+	s, fv = withEditorPane(a, "e2", "/tmp/demo/main.go", "main.go", false)
+	tt.Frame()
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Main.\n"})
+	a.closeSession(s.ID, true)
+	if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("main.go") {
+		t.Fatalf("closing a session with a dirty Editor Pane asked %+v", a.confirm)
+	}
+	if a.session("s1") == nil {
+		t.Fatal("the session closed before the answer")
+	}
+	a.confirm.altRun()
+	a.confirm = nil
+	tt.Frame()
+	if a.session("s1") != nil {
+		t.Fatal("Don't Save left the session open")
+	}
+}
+
+// The viewer's colors are on the card; an Editor Pane's are the same on
+// no background of their own, so that its card shows through as it dims.
+func TestCodeThemes(t *testing.T) {
+	base := &editor.Theme{Text: ui.Hex("#000000")}
+	for _, pal := range []*palette{&lightPalette, &darkPalette} {
+		th := newCodeThemes(base, pal, ui.Hex("#00ff00"), ui.Hex("#ff0000"), ui.Hex("#ffff00"))
+		if th.card.Background != pal.card {
+			t.Errorf("dark=%t: the viewer's background is %+v, want the card's", pal.dark, th.card.Background)
 		}
-		if edTh.Background.A != 0 {
-			t.Errorf("dark=%t: editorTheme.Background.A = %d, want 0 (transparent)", dark, edTh.Background.A)
+		if th.clear.Background != clearBackground {
+			t.Errorf("dark=%t: an Editor Pane's background is %+v, want clearBackground", pal.dark, th.clear.Background)
 		}
-		if edTh.Background == (ui.Color{}) {
-			t.Errorf("dark=%t: editorTheme.Background is zero ui.Color{}, which editor.Theme.resolve would overwrite with opaque DefaultTheme.Background", dark)
+		bare := *th.clear
+		bare.Background = th.card.Background
+		if bare != *th.card {
+			t.Errorf("dark=%t: an Editor Pane's colors differ from the viewer's but for the background", pal.dark)
 		}
-		if edTh == codeTh {
-			t.Errorf("dark=%t: editorTheme aliased codeTheme", dark)
-		}
+	}
+	// What keeps it clear: no alpha, so the editor paints no background,
+	// and not ui.Transparent, which the editor fills from its default theme.
+	if clearBackground.A != 0 || clearBackground == ui.Transparent {
+		t.Errorf("clearBackground = %+v", clearBackground)
 	}
 }
 
@@ -140,12 +232,23 @@ func withEditorPane(a *App, id, file, rel string, preview bool) (*proto.Session,
 	}
 	var l *proto.Layout
 	s.Layout = l.Split("a", id, "right", 0.5)
-	fv := a.ensureEditor(&s.Panes[1])
+	fv := a.ensureEditor(&s.Panes[1]).file
 	fv.fetched = time.Now()
 	showFileText(fv, "package auth\n\nfunc SignIn() {}\n")
 	return s, fv
 }
 
+// pressSave types Save's keys where no menu takes them first: its keys in
+// editors, on Windows and Linux. On macOS ⌘S is the menu's alone, which
+// runs the action, as this does.
+func pressSave(tt *ui.Tester, a *App) {
+	act, _ := actions.Find("editor.save")
+	if mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts)); key != ui.KeyUnknown {
+		tt.Key(mods, key)
+		return
+	}
+	a.run("editor.save", nil)
+}
 func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	a := testApp(t)
 	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", true)
@@ -360,7 +463,10 @@ func TestEditorPaneLayoutNavigationZoomAndSplit(t *testing.T) {
 	}
 }
 
-func TestEditorPaneSaveFindEscAndDiffCoexistence(t *testing.T) {
+// saveTestApp is testApp with a pinned Editor Pane e1 focused, whose
+// file's writes the fake kerod reports on the channel returned.
+func saveTestApp(t *testing.T) (*App, *proto.Session, *fileView, *ui.Tester, *ui.Context, chan proto.FSWriteParams) {
+	t.Helper()
 	a := testApp(t)
 	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
@@ -368,115 +474,132 @@ func TestEditorPaneSaveFindEscAndDiffCoexistence(t *testing.T) {
 	fv.hash = git.Hash([]byte("package auth\n\nfunc SignIn() {}\n"))
 	fv.stamp = gitStamp(g)
 
-	// Menu item for editor.save has localized title and default accelerator.
-	if it := a.item("editor.save"); it == nil || it.Label != locales.ActionSave() || it.Accelerator == "" {
-		t.Fatalf("item(editor.save) = %+v", it)
-	}
-
 	writes := make(chan proto.FSWriteParams, 4)
-	sends := make(chan proto.SendParams, 4)
 	cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
-		switch method {
-		case "fs.write":
-			var p proto.FSWriteParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
-			}
-			writes <- p
-			return git.Hash([]byte(p.Text)), nil
-		case "send":
-			var p proto.SendParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
-			}
-			sends <- p
-			return true, nil
-		default:
+		if method != "fs.write" {
 			return true, nil
 		}
+		var p proto.FSWriteParams
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		writes <- p
+		return git.Hash([]byte(p.Text)), nil
 	})
-	defer stop()
+	t.Cleanup(stop)
 	a.local().cl = cl
 
-	var lastCtx *ui.Context
+	var ctx *ui.Context
 	tt := ui.NewTester(func(c *ui.Context) {
-		lastCtx = c
+		ctx = c
 		a.view(c)
 	}, 1280, 720)
 	tt.Frame()
-
-	// Focus Editor Pane e1.
 	a.setFocus(s, "e1")
 	a.focusPane("e1")
 	tt.Frame()
 	tt.Frame()
-	if !a.paneRef("e1").FocusWithin(lastCtx) {
+	if !a.paneRef("e1").FocusWithin(ctx) {
 		t.Fatal("Editor Pane e1 did not receive keyboard focus")
+	}
+	return a, s, fv, tt, ctx, writes
+}
+
+func wroteTo(t *testing.T, writes chan proto.FSWriteParams, what string) proto.FSWriteParams {
+	t.Helper()
+	select {
+	case p := <-writes:
+		return p
+	case <-time.After(time.Second):
+		t.Fatalf("%s wrote nothing", what)
+	}
+	return proto.FSWriteParams{}
+}
+
+func TestEditorPaneSave(t *testing.T) {
+	a, _, fv, tt, _, writes := saveTestApp(t)
+
+	// Menu item for editor.save has localized title and default accelerator.
+	if it := a.item("editor.save"); it == nil || it.Label != locales.ActionSave() || it.Accelerator == "" {
+		t.Fatalf("item(editor.save) = %+v", it)
 	}
 
 	// editor.save writes the focused Editor Pane buffer.
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// Auth.\n"})
 	tt.Frame()
 	a.run("editor.save", nil)
-	select {
-	case p := <-writes:
-		if p.Path != "/tmp/demo/internal/auth.go" || p.Text != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
-			t.Errorf("editor.save wrote %+v", p)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("editor.save did not write focused Editor Pane")
+	if p := wroteTo(t, writes, "editor.save"); p.Path != "/tmp/demo/internal/auth.go" || p.Text != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
+		t.Errorf("editor.save wrote %+v", p)
 	}
-	fv.edits.saving = false
+	fv.edits.saving = false // as the write answered, which no window runs here
 
-	// CmdOrCtrl+S inside a focused Editor Pane also saves the buffer.
+	// Save's keys inside a focused Editor Pane also save the buffer.
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// More.\n"})
 	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyS)
-	select {
-	case p := <-writes:
-		if p.Path != "/tmp/demo/internal/auth.go" {
-			t.Errorf("CmdOrCtrl+S wrote %q", p.Path)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("CmdOrCtrl+S did not write focused Editor Pane")
+	pressSave(tt, a)
+	if p := wroteTo(t, writes, "Save's keys"); p.Path != "/tmp/demo/internal/auth.go" {
+		t.Errorf("Save's keys wrote %q", p.Path)
 	}
-	fv.edits.saving = false
+}
 
-	// find.open, find.next, and find.previous never open the terminal find bar on an Editor Pane.
+func TestEditorPaneFindAndEsc(t *testing.T) {
+	a, s, fv, tt, ctx, _ := saveTestApp(t)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// SignIn signs in.\n"})
+	tt.Frame()
+
+	// find.open opens the editor's find bar, never the terminal's.
 	a.run("find.open", nil)
 	tt.Frame()
 	if a.find.pane != "" {
 		t.Fatalf("find.open opened terminal find bar on pane %q", a.find.pane)
 	}
+	// find.next and find.previous step the editor's matches.
+	fv.st.Find("SignIn")
+	n, first := fv.st.FindMatches()
+	if n != 2 {
+		t.Fatalf("%d matches, want 2", n)
+	}
 	a.run("find.next", nil)
+	if _, cur := fv.st.FindMatches(); cur != (first+1)%n {
+		t.Errorf("find.next left match %d current, want %d", cur, (first+1)%n)
+	}
 	a.run("find.previous", nil)
+	if _, cur := fv.st.FindMatches(); cur != first {
+		t.Errorf("find.previous left match %d current, want %d", cur, first)
+	}
 	if a.find.pane != "" {
 		t.Fatalf("find.next/previous opened terminal find bar on pane %q", a.find.pane)
 	}
+	tt.Frame()
+
 	// Esc closes editor Find and stays inside the Editor Pane (never jumps to terminal pane a).
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if got := a.focusOf(s); got != "e1" {
 		t.Fatalf("Esc jumped focus to %q, want e1", got)
 	}
-	if !a.paneRef("e1").FocusWithin(lastCtx) {
+	if !a.paneRef("e1").FocusWithin(ctx) {
 		t.Fatal("Esc moved keyboard focus out of Editor Pane e1")
 	}
 	// A second Esc with Find closed still stays in the Editor Pane.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if got := a.focusOf(s); got != "e1" || !a.paneRef("e1").FocusWithin(lastCtx) {
-		t.Fatalf("second Esc jumped focus out of Editor Pane: focus=%q, within=%v", got, a.paneRef("e1").FocusWithin(lastCtx))
+	if got := a.focusOf(s); got != "e1" || !a.paneRef("e1").FocusWithin(ctx) {
+		t.Fatalf("second Esc jumped focus out of Editor Pane: focus=%q, within=%v", got, a.paneRef("e1").FocusWithin(ctx))
 	}
+}
 
-	// Changes Diff Viewer coexists beside Session.Layout with open Editor Panes;
-	// editor.save targets the Diff Viewer when it has focus, else the Editor Pane.
+// The Changes Diff Viewer coexists beside Session.Layout with open Editor
+// Panes; editor.save saves the diff while the viewer has the keyboard.
+func TestEditorPaneDiffViewerCoexistence(t *testing.T) {
+	a, s, _, tt, _, writes := saveTestApp(t)
+	cl := a.local().cl
 	a.local().cl = nil
 	a.prefs.Side = sideChanges
 	a.openView(s, sideChanges, nil)
 	ch := &a.side.changes
 	scope := changesScope(&s.Panes[0], git.BaseHead)
-	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
+	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(s.Panes[0].Git)
 	ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "pkg/diff.go", Status: "modified", Added: 1}}}
 	ch.fetched = time.Now()
 	tt.Frame()
@@ -499,25 +622,22 @@ func TestEditorPaneSaveFindEscAndDiffCoexistence(t *testing.T) {
 	}
 	a.local().cl = cl
 	a.run("editor.save", nil)
-	select {
-	case p := <-writes:
-		if p.Path != "/tmp/demo/pkg/diff.go" {
-			t.Errorf("editor.save in Diff Viewer wrote %q, want /tmp/demo/pkg/diff.go", p.Path)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("editor.save did not save focused Diff Viewer edit")
+	if p := wroteTo(t, writes, "editor.save in the Diff Viewer"); p.Path != "/tmp/demo/pkg/diff.go" {
+		t.Errorf("editor.save in Diff Viewer wrote %q, want /tmp/demo/pkg/diff.go", p.Path)
 	}
+}
 
-	// Dropping a fileDrag on an Editor Pane is a no-op (no send RPC).
-	a.closeView(s)
-	if a.confirm != nil {
-		a.confirm.altRun()
-		a.confirm = nil
-	}
+// A file of the Files tree dropped on an Editor Pane types nothing: only
+// a terminal takes it, as its path.
+func TestEditorPaneIgnoresFileDrop(t *testing.T) {
+	a := testApp(t)
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
 	a.prefs.Side = sideFiles
+	// The tree of the terminal's directory, which the user is in.
 	a.side.files.dirs = map[string]*dirList{
-		filesKey(a.hostOf(s.ID), "/tmp/demo"): {entries: []proto.FSEntry{{Name: "notes.txt"}}},
+		filesKey(a.hostOf(s.ID), s.Panes[0].Dir): {entries: []proto.FSEntry{{Name: "notes.txt"}}},
 	}
+	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -536,9 +656,11 @@ func TestEditorPaneSaveFindEscAndDiffCoexistence(t *testing.T) {
 	tt.Move(dx, dy)
 	tt.Release(dx, dy)
 	tt.Frame()
-	select {
-	case p := <-sends:
-		t.Fatalf("fileDrag drop onto Editor Pane sent %+v", p)
-	case <-time.After(100 * time.Millisecond):
+	tt.Frame()
+	if got := bufferText(fv.st.Buffer); got != "package auth\n\nfunc SignIn() {}\n" || fv.st.Buffer.Modified() {
+		t.Errorf("drop onto Editor Pane changed its text to %q", got)
+	}
+	if a.terms["e1"] != nil {
+		t.Error("drop onto Editor Pane attached a terminal")
 	}
 }

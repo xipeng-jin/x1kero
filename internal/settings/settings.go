@@ -58,7 +58,7 @@ type Settings struct {
 	FontFeatures []string `json:"fontFeatures,omitempty"`
 	Thicken      bool     `json:"thicken"`
 	MinContrast  float32  `json:"minContrast"`           // a WCAG ratio text keeps with its background
-	DimUnfocused bool     `json:"dimUnfocusedTerminals"` // the terminals the user is not in fade
+	DimUnfocused bool     `json:"dimUnfocusedTerminals"` // the terminals and editors the user is not in fade
 	PaddingColor string   `json:"paddingColor"`          // one of PaddingColors: what the padding around a terminal's text shows
 	Cursor       string   `json:"cursor"`                // "block", "bar" or "underline"
 	CursorBlink  bool     `json:"cursorBlink"`

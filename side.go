@@ -62,11 +62,9 @@ type sideState struct {
 	// cf is the Changes tab's for this frame, which the sidebar's tree
 	// and the viewer's diffs share (changesFrameOf).
 	cf *changesFrame
-	// theme is the diffs' colors, made again only as the window's
-	// appearance or the terminals' themes change; edTheme is the
-	// transparent-background variant for Editor Panes.
-	theme    *editor.Theme
-	edTheme  *editor.Theme
+	// themes are the code editors' colors, made again only as the window's
+	// appearance or the terminals' themes change.
+	themes   codeThemes
 	themeKey string
 }
 
@@ -411,9 +409,7 @@ func (a *App) viewerCard(c *ui.Context, pal *palette, s *proto.Session, v *sideV
 	if card.Shortcut(0, ui.KeyEscape) {
 		a.focusTerminal()
 	}
-	if a.saveShortcut(card) {
-		a.saveFocused(v)
-	}
+	a.onEditorKeys(c, a.paneRef("side-card"), "editor.save")
 }
 
 // viewerHeader is the viewer's header: an icon and a title, as a pane's
@@ -430,7 +426,7 @@ func (a *App) viewerHeader(c *ui.Context, pal *palette, s *proto.Session, svg *u
 			buttons()
 		}
 		sid := s.ID
-		closeButton(c, pal, locales.SideClose(), dirty, func() { a.defer_(func() { a.closeView(a.session(sid)) }) })
+		closeButton(c, "close-side", pal, locales.SideClose(), dirty, func() { a.defer_(func() { a.closeView(a.session(sid)) }) })
 		a.showRightButton(c, pal)
 		a.controlsRoom(c, 8)
 	})
@@ -1152,34 +1148,33 @@ func (a *App) diffColors(pal *palette) (added, removed, modified ui.Color) {
 	return t.Palette[2], t.Palette[1], t.Palette[3]
 }
 
-// codeTheme is the diffs' colors: the card's, with the diff colors.
-func (a *App) codeTheme(c *ui.Context, pal *palette) *editor.Theme {
-	added, removed, modified := a.diffColors(pal)
-	key := fmt.Sprint(pal.dark, added, removed, modified)
-	if a.side.theme == nil || a.side.themeKey != key {
-		t := editor.DefaultTheme(c.Theme())
-		t.Background, t.Text = pal.card, pal.text
-		t.Added, t.Deleted, t.Modified = added, removed, modified
-		et := *t
-		// Alpha 0 tells editor.paint to skip filling its background so
-		// paneCard's animated card/cardDim background shows through, while
-		// keeping a non-zero RGB keeps editor.Theme.resolve from replacing
-		// ui.Color{} with DefaultTheme's opaque background.
-		bg := pal.card.Alpha(0)
-		if bg == ui.Transparent {
-			bg = ui.Color{R: 1}
-		}
-		et.Background = bg
-		a.side.theme, a.side.edTheme, a.side.themeKey = t, &et, key
-	}
-	return a.side.theme
+// codeThemes are the code editors' colors, the diff colors among them:
+// card on the card's color, for the viewer, which sits on no card of its
+// own; clear on none (clearBackground), for an Editor Pane, whose card's
+// color fades as the pane dims, as a terminal's does.
+type codeThemes struct {
+	card, clear *editor.Theme
 }
 
-// editorTheme is codeTheme with a transparent background so Editor Panes
-// show paneCard's animated card/cardDim fill and dim like Terminal Panes.
-func (a *App) editorTheme(c *ui.Context, pal *palette) *editor.Theme {
-	a.codeTheme(c, pal)
-	return a.side.edTheme
+// newCodeThemes are base's colors on the palette's, with the diff colors.
+func newCodeThemes(base *editor.Theme, pal *palette, added, removed, modified ui.Color) codeThemes {
+	card := *base
+	card.Background, card.Text = pal.card, pal.text
+	card.Added, card.Deleted, card.Modified = added, removed, modified
+	bare := card
+	bare.Background = clearBackground
+	return codeThemes{card: &card, clear: &bare}
+}
+
+// codeThemes are the window's code editors' colors (codeThemes).
+func (a *App) codeThemes(c *ui.Context, pal *palette) codeThemes {
+	added, removed, modified := a.diffColors(pal)
+	key := fmt.Sprint(pal.dark, added, removed, modified)
+	if a.side.themes.card == nil || a.side.themeKey != key {
+		a.side.themes = newCodeThemes(editor.DefaultTheme(c.Theme()), pal, added, removed, modified)
+		a.side.themeKey = key
+	}
+	return a.side.themes
 }
 
 // sideMessage says why the view shows nothing.
@@ -1306,7 +1301,7 @@ func (a *App) diffOptions(c *ui.Context, pal *palette, s *proto.Session, sf *sid
 	d.FitContent = true
 	d.Wrap = a.set.WrapLines
 	d.Font = ui.Font{Family: a.termFamily(), Size: max(a.set.FontSize-1, 10)}
-	d.Theme = a.codeTheme(c, pal)
+	d.Theme = a.codeThemes(c, pal).card
 	d.Layout = editor.DiffUnified
 	if a.diffSplit(width) {
 		d.Layout = editor.DiffSplit

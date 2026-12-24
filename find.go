@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"kero/internal/proto"
 
@@ -31,7 +32,7 @@ func (a *App) openFind() {
 		return
 	}
 	id := a.focusOf(s)
-	if id == "" || a.isEditor(id) {
+	if p := a.paneOf(id); p == nil || p.Editor() {
 		return
 	}
 	if a.find.pane != id {
@@ -45,6 +46,17 @@ func (a *App) openFind() {
 // findStep goes to the next match, toward older output, or the previous
 // one; with the bar closed it opens, the last query searched again.
 func (a *App) findStep(back bool) {
+	// In an Editor Pane, its editor's find bar steps, on its last query.
+	if ep := a.focusedEditor(a.session(a.selected)); ep != nil && !a.side.focused {
+		if ep.file.st != nil {
+			cmd := editor.FindNext
+			if back {
+				cmd = editor.FindPrevious
+			}
+			ep.file.st.Run(cmd)
+		}
+		return
+	}
 	if a.find.pane == "" {
 		a.openFind()
 		return

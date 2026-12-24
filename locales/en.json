@@ -436,7 +436,7 @@
   "setTranslucent": "Translucent window",
   "setTranslucentDetail": "Let the desktop show through the window’s background.",
   "setDimUnfocused": "Dim unfocused panes",
-  "setDimUnfocusedDetail": "When a session has several panes, the panes you’re not in fade.",
+  "setDimUnfocusedDetail": "When a session has several panes, the terminals and editors you’re not in fade; browsers stay clear.",
   "setBackground": "Theme",
   "bgPetal": "Petal",
   "bgMist": "Mist",
@@ -1235,6 +1235,7 @@
   "actionQuickTerminal": "Quick Terminal",
   "toastGlobalShortcutFailed": "Couldn’t use {keys} for the quick terminal: {error}",
   "setShortcutGlobal": "Works in every app",
+  "setShortcutInEditors": "Also {keys} in editors",
   "commonUnlimited": "Unlimited",
   "setImageLimit": "Image Limit",
   "setImageLimitDetail": "The most the images programs show take in a pane."

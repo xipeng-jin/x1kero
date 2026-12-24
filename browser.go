@@ -198,12 +198,18 @@ func (a *App) sessionOfPane(id string) *proto.Session {
 	return nil
 }
 
+// paneOf returns a pane by its id, of whichever session; nil for none.
+func (a *App) paneOf(id string) *proto.Pane {
+	if s := a.sessionOfPane(id); s != nil {
+		return s.PaneByID(id)
+	}
+	return nil
+}
+
 // isBrowser reports whether a pane is a browser's.
 func (a *App) isBrowser(id string) bool {
-	if s := a.sessionOfPane(id); s != nil {
-		return s.PaneByID(id).Browser()
-	}
-	return false
+	p := a.paneOf(id)
+	return p != nil && p.Browser()
 }
 
 // openBrowser opens a browser pane beside the pane the user is in, or the
@@ -236,7 +242,7 @@ func (a *App) focusAddress() {
 
 // paneBrowser is a browser pane: its toolbar, which is its header, over
 // its page; it reports whether the pane is being dragged by its toolbar.
-func (a *App) paneBrowser(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32, s *proto.Session, p *proto.Pane, top, left, right, multi, focused, hovered bool) (dragging bool) {
+func (a *App) paneBrowser(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
 	e := a.ensureWeb(p)
 	ref := a.paneRef(p.ID)
 	// What the page was as the build began: the address bar, which holds
@@ -244,7 +250,7 @@ func (a *App) paneBrowser(c *ui.Context, pal *palette, bar ui.TitleBar, shown fl
 	// builds, and the page then takes the handle in the next build.
 	blank := e.url == proto.BlankURL
 	var tools ui.Element
-	tools, dragging = a.browserBar(c, pal, bar, shown, s, p, e, top, left, right, multi, focused, hovered)
+	tools, dragging = a.browserBar(c, pal, s, p, e, f)
 	if blank && e.url != proto.BlankURL {
 		c.Invalidate()
 	}
@@ -292,21 +298,17 @@ func (a *App) paneBrowser(c *ui.Context, pal *palette, bar ui.TitleBar, shown fl
 // address bar, which the pane is dragged by, then the pane's buttons. As
 // a terminal's header, it drags the window where it is empty, and keeps
 // clear of the traffic lights and the sidebar's buttons.
-func (a *App) browserBar(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32, s *proto.Session, p *proto.Pane, e *webEntry, top, left, right, multi, focused, hovered bool) (ui.Element, bool) {
-	pad := float32(16)
-	if top && left {
-		pad = a.chrome.headerPad
-	}
+func (a *App) browserBar(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, e *webEntry, f paneFrame) (ui.Element, bool) {
 	// The first button's icon starts where a header's title does.
-	h := ui.Row(c.Key("hdr")).Height(headerH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, pad-6).Gap(2)
-	if h.Pressed() && !focused {
+	h := ui.Row(c.Key("hdr")).Height(headerH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, a.headerStart(f)-6).Gap(2)
+	if h.Pressed() && !f.focused {
 		a.setFocus(s, p.ID)
 		a.focusPane(p.ID)
 	}
 	dragging := false
 	h.Children(func() {
-		if top && left {
-			a.sidebarButtons(c, pal, bar, shown)
+		if f.top && f.left {
+			a.sidebarButtons(c, pal, f.bar, f.shown)
 		}
 		navButton(c, "back", chevronLeftIcon, locales.BrowserBack(), e.back, pal, func() { e.view.Page().GoBack() })
 		navButton(c, "forward", chevronIcon, locales.BrowserForward(), e.fwd, pal, func() { e.view.Page().GoForward() })
@@ -323,11 +325,11 @@ func (a *App) browserBar(c *ui.Context, pal *palette, bar ui.TitleBar, shown flo
 			})
 		}
 		gap := ui.Box(c.Key("drag-l")).Width(8).Shrink(0).AlignSelf(ui.Stretch)
-		dragging = a.addressBar(c, pal, s, p, e, multi)
+		dragging = a.addressBar(c, pal, s, p, e, f.multi)
 		// The room the address bar leaves moves the window, and zooms it
 		// on a double click.
 		rest := ui.Box(c.Key("drag")).Grow(1).MinWidth(8).AlignSelf(ui.Stretch)
-		if top {
+		if f.top {
 			gap.DragWindow()
 			rest.DragWindow()
 		}
@@ -335,12 +337,12 @@ func (a *App) browserBar(c *ui.Context, pal *palette, bar ui.TitleBar, shown flo
 		// The button that shows the right sidebar sits by the pane's own,
 		// as one row of buttons.
 		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Children(func() {
-			a.paneControls(c, pal, s, p, (hovered || focused && multi) && !dragging, multi, false)
-			if top && right {
+			a.paneControls(c, pal, s, p, f.showControls(dragging), f.multi)
+			if f.top && f.right {
 				a.showRightButton(c, pal)
 			}
 		})
-		if top && right {
+		if f.top && f.right {
 			a.controlsRoom(c, 2)
 		}
 	})

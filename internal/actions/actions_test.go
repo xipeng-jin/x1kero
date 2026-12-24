@@ -1,6 +1,9 @@
 package actions
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 // The keys an action had by default are gone while another action holds
 // them, and come back when it lets them go.
@@ -65,5 +68,36 @@ func TestEditorSaveActionRegistered(t *testing.T) {
 	overrides := map[string]string{"editor.save": "Ctrl+Alt+S"}
 	if got := Keys(save, overrides); got != "Ctrl+Alt+S" {
 		t.Errorf("rebound editor.save = %q, want Ctrl+Alt+S", got)
+	}
+}
+
+// Save takes Control+S in editors on Windows and Linux, where its menu
+// shortcut leaves Control+S to the terminals; on macOS ⌘S is the menu's.
+func TestEditorKeys(t *testing.T) {
+	save, _ := Find("editor.save")
+	want := "Ctrl+S"
+	if runtime.GOOS == "darwin" {
+		want = ""
+	}
+	if got := EditorKeys(save, nil); got != want {
+		t.Fatalf("EditorKeys(editor.save) = %q, want %q", got, want)
+	}
+	if want == "" {
+		return
+	}
+	if EditorKeys(save, nil) == save.Keys {
+		t.Errorf("editor keys %q are also Save's menu shortcut", save.Keys)
+	}
+	// Rebinding Save's menu shortcut keeps its keys in editors.
+	if got := EditorKeys(save, map[string]string{save.ID: "Ctrl+Alt+S"}); got != want {
+		t.Errorf("rebound Save lost its editor keys: %q", got)
+	}
+	// Another action given them takes them: the menus get keys first.
+	if got := EditorKeys(save, map[string]string{"pane.close": "ctrl+s"}); got != "" {
+		t.Errorf("editor keys held by another action are still Save's: %q", got)
+	}
+	// An action without editor keys has none.
+	if split, _ := Find("pane.split.right"); EditorKeys(split, nil) != "" {
+		t.Errorf("Split Right has editor keys %q", EditorKeys(split, nil))
 	}
 }

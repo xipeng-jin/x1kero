@@ -1559,7 +1559,7 @@ func (a *App) keyboardPage(c *ui.Context, pal *palette) {
 	for _, menu := range menus {
 		var acts []actions.Action
 		for _, act := range actions.All {
-			keys := actions.Glyphs(actions.Keys(act, a.set.Shortcuts))
+			keys := actions.Glyphs(actions.Keys(act, a.set.Shortcuts)) + " " + actions.Glyphs(actions.EditorKeys(act, a.set.Shortcuts))
 			found := q == "" || strings.Contains(strings.ToLower(actionTitle(act.ID)), q) || strings.Contains(strings.ToLower(act.Title), q) || strings.Contains(strings.ToLower(keys), q) || strings.Contains(act.ID, q)
 			if searchHits != nil {
 				found = found && searchHits[strings.TrimSuffix(actionTitle(act.ID), "…")]
@@ -1589,6 +1589,9 @@ func (a *App) shortcutRow(c *ui.Context, pal *palette, act actions.Action) {
 			ui.Text(c, strings.TrimSuffix(actionTitle(act.ID), "…")).FontSize(13.5).TextColor(pal.text).SingleLine()
 			if act.Global {
 				ui.Text(c, locales.SetShortcutGlobal()).FontSize(11.5).TextColor(pal.textFaint).SingleLine()
+			}
+			if ek := actions.EditorKeys(act, a.set.Shortcuts); ek != "" {
+				ui.Text(c, locales.SetShortcutInEditors(actions.Glyphs(ek))).FontSize(11.5).TextColor(pal.textFaint).SingleLine()
 			}
 		})
 		if custom && keys != act.Keys {

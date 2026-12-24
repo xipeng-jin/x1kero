@@ -539,7 +539,7 @@ func TestViewerEdits(t *testing.T) {
 	shot(t, tt, "viewer-unsaved")
 	a.paneRef("side-card").Focus() // as the user typing there has it
 	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyS)
+	pressSave(tt, a)
 	p, ok := written()
 	if !ok {
 		t.Fatal("Save didn't write the file")
@@ -590,7 +590,7 @@ func TestViewerEdits(t *testing.T) {
 	ch.focus = sf
 	a.paneRef("side-card").Focus()
 	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyS)
+	pressSave(tt, a)
 	p, ok = written()
 	if !ok {
 		t.Fatal("Save didn't write the diff's edit")

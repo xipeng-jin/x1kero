@@ -68,7 +68,8 @@ type fileItem struct {
 // types its path there (insertPath).
 type fileDrag struct{ host, path string }
 
-// fileView is a file the viewer shows, as its text.
+// fileView is a file the viewer shows, as its text, or an Editor Pane
+// does (editor).
 type fileView struct {
 	pane  string // a pane of the host it is on
 	path  string // on the host
@@ -81,9 +82,17 @@ type fileView struct {
 	// there any more, or one too large, or one that isn't text.
 	gone, large, binary bool
 	busy                bool
-	focused             bool
+	editor              bool
 	stamp               string
 	fetched             time.Time
+}
+
+// editKind is what fv's edits are kept as (editTarget, unsavedKey).
+func (fv *fileView) editKind() string {
+	if fv.editor {
+		return editorFiles
+	}
+	return sideFiles
 }
 
 // maxView bounds the files the viewer shows as text.
@@ -336,6 +345,27 @@ func (a *App) fetchDir(h *host, dir string, ignored bool, stamp string) *dirList
 // again as the worktree changes, and every few seconds while an agent
 // works, while the user has no edits of it to save.
 func (a *App) fileViewer(c *ui.Context, pal *palette, s *proto.Session, fv *fileView) {
+	editing := a.refreshFile(c, s, fv)
+	h := a.hostOf(fv.pane)
+	dir, name := path.Split(fv.rel)
+	a.viewerHeader(c, pal, s, fileIcon, name, editing, func() {
+		if dir = strings.TrimSuffix(dir, "/"); dir != "" {
+			paneDir(c, pal, dir).Tooltip(fv.path)
+		}
+	}, func() {
+		a.wrapButton(c, pal)
+		if !h.remote() && !fv.gone {
+			full := fv.path
+			iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
+		}
+	})
+	a.fileBody(c, pal, fv, a.codeThemes(c, pal).card, nil)
+}
+
+// refreshFile reads fv's file again as its worktree changes, and every
+// few seconds while an agent works, unless the user has edits of it to
+// save, which it reports.
+func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *fileView) (editing bool) {
 	h := a.hostOf(fv.pane)
 	stamp := ""
 	if p := withGit(s, s.PaneByID(fv.pane)); p != nil {
@@ -345,40 +375,48 @@ func (a *App) fileViewer(c *ui.Context, pal *palette, s *proto.Session, fv *file
 	if working {
 		c.After(3 * time.Second)
 	}
-	editing := fv.st != nil && (fv.st.Buffer.Modified() || fv.edits.saving)
+	editing = fv.st != nil && (fv.st.Buffer.Modified() || fv.edits.saving)
 	if !fv.busy && !editing && h.cl != nil && (fv.fetched.IsZero() || fv.stamp != stamp || working && time.Since(fv.fetched) > 3*time.Second) {
 		a.loadFile(h.cl, fv, stamp)
 	}
+	return editing
+}
 
-	dir, name := path.Split(fv.rel)
-	a.viewerHeader(c, pal, s, fileIcon, name, editing, func() {
-		if dir = strings.TrimSuffix(dir, "/"); dir != "" {
-			ui.Text(c, dir).FontSize(13).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0).Tooltip(fv.path)
+// fileBody is a file's text in its editor, or what says why it shows
+// none. With ref, an Editor Pane's handle, what shows takes the pane's
+// keyboard: the editor, or the column around what it says.
+func (a *App) fileBody(c *ui.Context, pal *palette, fv *fileView, theme *editor.Theme, ref *ui.Handle) {
+	h := a.hostOf(fv.pane)
+	say := func(fn func()) {
+		box := ui.Column(c.Key("msg")).Grow(1).MinHeight(0).AlignSelf(ui.Stretch)
+		if ref != nil {
+			box.Focusable().FocusRing(false).Bind(ref)
 		}
-	}, func() {
-		a.wrapButton(c, pal)
-		if !h.remote() && !fv.gone {
-			full := fv.path
-			iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
-		}
-	})
+		box.Children(fn)
+	}
 	switch {
 	case fv.gone:
-		a.sideMessage(c, pal, locales.FilesGone(), fv.rel)
+		say(func() { a.sideMessage(c, pal, locales.FilesGone(), fv.rel) })
 	case fv.large:
-		a.sideMessage(c, pal, locales.ChangesTooLarge(), "")
+		say(func() { a.sideMessage(c, pal, locales.ChangesTooLarge(), "") })
 	case fv.binary:
-		a.sideMessage(c, pal, locales.ChangesBinary(), "")
+		say(func() { a.sideMessage(c, pal, locales.ChangesBinary(), "") })
+	case fv.st == nil && h.remote() && h.conn != connReady:
+		// Shown as it was, until its host is back.
+		say(func() { a.hostWaiting(c, pal, h) })
 	case fv.st == nil && fv.err != "":
-		a.sideMessage(c, pal, locales.FilesCantReadFile(), fv.err)
+		say(func() { a.sideMessage(c, pal, locales.FilesCantReadFile(), fv.err) })
 	case fv.st == nil:
-		ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+		say(func() { ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) }) })
 	default:
 		fv.st.Font = ui.Font{Family: a.termFamily(), Size: max(a.set.FontSize-1, 10)}
-		fv.st.Theme = a.codeTheme(c, pal)
+		fv.st.Theme = theme
 		fv.st.NoScrollPastEnd = true
 		fv.st.SoftWrap = a.set.WrapLines
-		editor.View(c.Key("text-"+fv.path), fv.st).Grow(1).FillWidth().MinHeight(0)
+		ed := editor.View(c.Key("text-"+fv.path), fv.st).Grow(1).FillWidth().MinHeight(0)
+		if ref != nil {
+			ed.Bind(ref)
+		}
 	}
 }
 
@@ -428,46 +466,71 @@ func (a *App) showFile(fv *fileView, data []byte) {
 	fv.hash = git.Hash(data)
 	showFileText(fv, string(data))
 	if first {
-		a.restoreEdit(sideFiles, a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
+		a.restoreEdit(fv.editKind(), a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
 	}
 }
 
-// isEditor reports whether a pane is an editor pane.
-func (a *App) isEditor(id string) bool {
-	if s := a.sessionOfPane(id); s != nil {
-		return s.PaneByID(id).Editor()
-	}
-	return false
+// editorPane is the app's side of an Editor Pane: its file's text, which
+// it reads and saves as the viewer does its file, the host it was opened
+// on, and whether its editor had the keyboard as last built.
+type editorPane struct {
+	file    *fileView
+	host    string
+	focused bool
 }
 
-// ensureEditor returns the desktop buffer state for an editor pane,
-// creating it or resetting it when the pane's file changes.
-func (a *App) ensureEditor(p *proto.Pane) *fileView {
-	if a.editors == nil {
-		a.editors = map[string]*fileView{}
+// ensureEditor returns an Editor Pane's state, made anew as its file
+// changes, as a Preview Editor Pane's does as another file replaces it.
+func (a *App) ensureEditor(p *proto.Pane) *editorPane {
+	ep := a.editors[p.ID]
+	if ep != nil && ep.file.path != p.File {
+		a.dropEditor(p.ID)
+		ep = nil
 	}
-	fv := a.editors[p.ID]
-	if fv != nil && fv.path != p.File {
-		fv = nil
+	if ep == nil {
+		ep = &editorPane{file: &fileView{pane: p.ID, path: p.File, editor: true}, host: a.hostOf(p.ID).name}
+		a.editors[p.ID] = ep
 	}
-	if fv == nil {
-		fv = &fileView{pane: p.ID, path: p.File, rel: p.Rel}
-		a.editors[p.ID] = fv
-	} else {
-		fv.rel = p.Rel
-	}
-	return fv
+	ep.file.rel = p.Rel
+	return ep
 }
 
-// dropEditor drops an editor pane's buffer state.
+// dropEditor lets an Editor Pane's state go. Its edits not saved stay
+// backed up (keepUnsaved): closing the pane asks to save them first, but
+// a pane closed without asking, or whose file another replaced, leaves them.
 func (a *App) dropEditor(id string) {
+	ep := a.editors[id]
+	if ep == nil {
+		return
+	}
 	delete(a.editors, id)
+	if t := a.editorTarget(ep); t.dirty() {
+		a.keepUnsaved(t)
+	}
 }
 
-// fileViewLive reports whether fv is still owned by an Editor Pane or the
-// side Files viewer, so stale async file reads are discarded.
+// focusedEditor returns the state of the Editor Pane the user is in, nil
+// while they are in another kind of pane.
+func (a *App) focusedEditor(s *proto.Session) *editorPane {
+	if s == nil {
+		return nil
+	}
+	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
+		return a.editors[p.ID]
+	}
+	return nil
+}
+
+// paneUnsaved tells that a pane has edits to save: an Editor Pane's text.
+func (a *App) paneUnsaved(id string) bool {
+	ep := a.editors[id]
+	return ep != nil && ep.file.st != nil && ep.file.st.Buffer.Modified()
+}
+
+// fileViewLive reports whether fv is still an Editor Pane's or the
+// viewer's, so that a read of it that comes after it went is dropped.
 func (a *App) fileViewLive(fv *fileView) bool {
-	if a.editors[fv.pane] == fv {
+	if ep := a.editors[fv.pane]; ep != nil && ep.file == fv {
 		return true
 	}
 	for _, v := range a.side.views {
@@ -478,7 +541,7 @@ func (a *App) fileViewLive(fv *fileView) bool {
 	return false
 }
 
-// pinPane promotes a preview editor pane to a pinned editor pane.
+// pinPane makes a Preview Editor Pane a Pinned one.
 func (a *App) pinPane(p *proto.Pane) {
 	if p == nil || !p.Editor() || !p.Preview {
 		return
@@ -487,169 +550,69 @@ func (a *App) pinPane(p *proto.Pane) {
 	a.call(p.ID, "pane.pin", proto.PinParams{ID: p.ID}, nil)
 }
 
-// paneEditor renders a first-class Editor Pane inside paneCard: its header
-// (with file icon, italic/regular title, parent dir, wrap/open actions, and
-// standard pane controls) over its live editor buffer.
-func (a *App) paneEditor(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32, s *proto.Session, p *proto.Pane, top, left, right, multi, focused, hovered bool) (dragging bool) {
-	fv := a.ensureEditor(p)
-	h := a.hostOf(p.ID)
-	stamp := ""
-	if gp := withGit(s, p); gp != nil {
-		stamp = gitStamp(gp.Git)
-	}
-	working := sessionWorking(s)
-	if working {
-		c.After(3 * time.Second)
-	}
-	editing := fv.st != nil && (fv.st.Buffer.Modified() || fv.edits.saving)
-	if !fv.busy && !editing && h.cl != nil && (fv.fetched.IsZero() || fv.stamp != stamp || working && time.Since(fv.fetched) > 3*time.Second) {
-		a.loadFile(h.cl, fv, stamp)
-	}
-
-	dragging = a.editorHeader(c, pal, bar, shown, s, p, fv, editing, top, left, right, multi, focused, hovered)
-
-	body := ui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	body.Children(func() {
-		ref := a.paneRef(p.ID)
-		placeholder := func(fn func()) {
-			box := ui.Column(c.Key("msg")).Grow(1).MinHeight(0).Focusable().FocusRing(false).Bind(ref)
-			nowFocused := ref.Focused(c)
-			if nowFocused && !fv.focused && a.focusOf(s) != p.ID {
-				a.setFocus(s, p.ID)
-			}
-			fv.focused = nowFocused
-			box.Children(fn)
-		}
-		switch {
-		case fv.gone:
-			placeholder(func() { a.sideMessage(c, pal, locales.FilesGone(), fv.rel) })
-		case fv.large:
-			placeholder(func() { a.sideMessage(c, pal, locales.ChangesTooLarge(), "") })
-		case fv.binary:
-			placeholder(func() { a.sideMessage(c, pal, locales.ChangesBinary(), "") })
-		case fv.st == nil && h.remote() && h.conn != connReady:
-			placeholder(func() {
-				switch {
-				case h.conn == connConnecting || h.busy != "":
-					ui.Column(c).Fill().Center().Gap(10).Children(func() {
-						ui.Spinner(c)
-						ui.Text(c, locales.HostReconnectingTo(h.name)).FontSize(12.5).TextColor(pal.textFaint)
-					})
-				default:
-					a.message(c, pal, a.hostProblem(h), h.err, locales.CommonTryAgain(), func() { a.reconnectHost(h) })
-				}
-			})
-		case fv.st == nil && fv.err != "":
-			placeholder(func() { a.sideMessage(c, pal, locales.FilesCantReadFile(), fv.err) })
-		case fv.st == nil:
-			fv.focused = false
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
-		default:
-			fv.st.Font = ui.Font{Family: a.termFamily(), Size: max(a.set.FontSize-1, 10)}
-			fv.st.Theme = a.editorTheme(c, pal)
-			fv.st.NoScrollPastEnd = true
-			fv.st.SoftWrap = a.set.WrapLines
-			ed := editor.View(c.Key("text-"+fv.path), fv.st).Grow(1).FillWidth().MinHeight(0).Bind(ref)
-			nowFocused := ref.Focused(c) || ref.FocusWithin(c)
-			if nowFocused && !fv.focused && a.focusOf(s) != p.ID {
-				a.setFocus(s, p.ID)
-			}
-			fv.focused = nowFocused
-			if a.saveShortcut(ed) {
-				a.saveEditor(fv)
-			}
-		}
+// paneEditor is an Editor Pane: its header over its file's text, which it
+// reads again as the viewer does; it reports whether the pane is being
+// dragged by its title.
+func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
+	ep := a.ensureEditor(p)
+	a.refreshFile(c, s, ep.file)
+	dragging = a.editorHeader(c, pal, s, p, ep.file, f)
+	ref := a.paneRef(p.ID)
+	ui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		a.fileBody(c, pal, ep.file, a.codeThemes(c, pal).clear, ref)
 	})
+	a.onEditorKeys(c, ref, "editor.save")
+	// The keyboard came to the pane, from a click or the app: it is the
+	// one the user is in.
+	focused := ref.Focused(c) || ref.FocusWithin(c)
+	if focused && !ep.focused && a.focusOf(s) != p.ID {
+		a.setFocus(s, p.ID)
+	}
+	ep.focused = focused
 	return dragging
 }
 
-// editorHeader builds an Editor Pane's header matching headerH and
-// paneHeader's structure, and reports whether its title grip is being
-// dragged.
-func (a *App) editorHeader(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32, s *proto.Session, p *proto.Pane, fv *fileView, dirty, top, left, right, multi, focused, hovered bool) (dragging bool) {
-	pad := float32(16)
-	if top && left {
-		pad = a.chrome.headerPad
-	}
-	hdr := ui.Row(c.Key("hdr")).Height(headerH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, pad).Gap(8)
-	hdrPressed := hdr.Pressed()
-	host := a.hostOf(p.ID)
+// editorHeader is an Editor Pane's header, as a terminal's is: its file's
+// icon and name, italic while the pane is a Preview one, which a double
+// click pins, and its folder; then the file's buttons by the pane's.
+func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, fv *fileView, f paneFrame) (dragging bool) {
 	dir, name := path.Split(p.Rel)
 	if name == "" {
 		name = p.PaneName()
 	}
 	dir = strings.TrimSuffix(dir, "/")
-
-	hdr.Children(func() {
-		if top && left {
-			a.sidebarButtons(c, pal, bar, shown)
-		}
-		grip := ui.Row(c.Key("grip")).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Height(28).Padding(0, 8).Margin(0, 0, 0, -8).Radius(8).Clip()
-		if multi {
-			grip.Drag(paneDrag{s.ID, p.ID}).Tooltip(locales.PaneDragTip())
-			dragging = grip.Dragging()
-			switch {
-			case dragging:
-				floating(grip.Background(pal.popover), pal)
-			case grip.Hovered():
-				grip.Background(pal.rowHover).Cursor(ui.CursorGrab)
-			}
-		}
-		show := (hovered || focused && multi) && !dragging
-		if grip.DoubleClicked() {
-			a.pinPane(p)
-		}
-		if (hdrPressed || grip.Pressed()) && (!focused || a.side.focused) {
-			a.setFocus(s, p.ID)
-			a.focusPane(p.ID)
-		}
-		grip.Children(func() {
+	return a.paneTop(c, pal, s, p, f, headerParts{
+		// Never the session's rename, which a terminal's title takes.
+		doubleClick: func() { a.pinPane(p) },
+		title: func(dragging bool) {
 			fileIconImage(c, pal, name, false, false)
-			size := float32(13.5)
-			if !multi {
-				size = 14
-			}
-			title := ui.Text(c, name).FontSize(size).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			title := paneTitle(c, pal, name, f, dragging).MinWidth(0)
 			if p.Preview {
 				title.Italic()
 			}
-			if multi && !focused && !dragging {
-				title.TextColor(pal.textMuted)
-			}
-			if !multi && dirty {
-				ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(pal.textMuted).Description(locales.ViewerUnsaved())
+			// Alone in its session the pane has no close button to say it.
+			if !f.multi && a.paneUnsaved(p.ID) {
+				unsavedDot(c, pal).Description(locales.ViewerUnsaved())
 			}
 			if dir != "" {
-				ui.Text(c, dir).FontSize(13).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0).Tooltip(p.File)
+				paneDir(c, pal, dir).Tooltip(p.File)
 			}
-		})
-		gap := ui.Box(c.Key("drag")).Grow(1).MinWidth(0).AlignSelf(ui.Stretch)
-		if top {
-			gap.DragWindow()
-		}
-		ui.Row(c.Key("buttons")).Shrink(0).AlignItems(ui.Center).Children(func() {
-			fileActs := (show || !multi) && !dragging
-			fa := ui.Row(c.Key("file-actions")).Gap(0).AlignItems(ui.Center)
-			fa.Opacity(fa.Animate("shown", b2f(fileActs), 120*time.Millisecond)).Children(func() {
-				if !fileActs {
+		},
+		tools: func(show bool) {
+			show = show || !f.multi
+			fileActions := ui.Row(c.Key("file-actions")).AlignItems(ui.Center)
+			fileActions.Opacity(fileActions.Animate("shown", b2f(show), 120*time.Millisecond)).Children(func() {
+				if !show {
 					return
 				}
 				a.wrapButton(c, pal)
-				if !host.remote() && !fv.gone {
+				if !a.hostOf(p.ID).remote() && !fv.gone {
 					full := fv.path
 					iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
 				}
 			})
-			a.paneControls(c, pal, s, p, show, multi, dirty && !dragging)
-			if top && right {
-				a.showRightButton(c, pal)
-			}
-		})
-		if top && right {
-			a.controlsRoom(c, 8)
-		}
+		},
 	})
-	return dragging
 }
 
 // showFileText puts a file's text in its viewer's editor, as saved.

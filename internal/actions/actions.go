@@ -20,6 +20,10 @@ type Action struct {
 	// Global tells that its shortcut works in every app, as the system's
 	// global shortcut, rather than as a key of the app's menus.
 	Global bool
+	// Editor are keys the action also takes while an editor has the
+	// keyboard (an Editor Pane's, or the viewer's text), beside Keys: never
+	// a menu's, which would take them from the terminals too; "" none.
+	Editor string
 }
 
 // All are the app's actions, in their menus' order.
@@ -116,6 +120,13 @@ var pcKeys = map[string]string{
 	"theme.toggle":        "Ctrl+Shift+L",
 }
 
+// pcEditorKeys are the keys actions take in editors on Windows and Linux:
+// Control+S saves there, as in every editor, while the menus' Save adds
+// Shift and leaves Control+S to the terminals' programs.
+var pcEditorKeys = map[string]string{
+	"editor.save": "Ctrl+S",
+}
+
 func init() {
 	if runtime.GOOS == "darwin" {
 		return
@@ -124,6 +135,7 @@ func init() {
 		if k, ok := pcKeys[a.ID]; ok {
 			All[i].Keys = k
 		}
+		All[i].Editor = pcEditorKeys[a.ID]
 	}
 }
 
@@ -153,6 +165,21 @@ func Keys(a Action, overrides map[string]string) string {
 		}
 	}
 	return a.Keys
+}
+
+// EditorKeys returns the keys an action takes in editors (Action.Editor),
+// or "" when another action's shortcut holds them: the menus get a key
+// before an editor does.
+func EditorKeys(a Action, overrides map[string]string) string {
+	if a.Editor == "" {
+		return ""
+	}
+	for id, k := range overrides {
+		if id != a.ID && strings.EqualFold(k, a.Editor) {
+			return ""
+		}
+	}
+	return a.Editor
 }
 
 // Glyphs writes an accelerator as the system's menus show it: "⇧⌘D" on

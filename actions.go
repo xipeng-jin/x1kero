@@ -69,22 +69,22 @@ func (a *App) run(id string, args map[string]string) {
 	case "session.close":
 		a.closeSession(a.selected, true)
 	case "editor.save":
-		a.saveFocusedEditor(s)
+		a.saveFocusedEdit(s)
 	case "find.open":
-		// In the viewer, its file's find bar, or its diff's.
+		// In the viewer, its file's find bar, or its diff's: none while it
+		// has neither, as its keyboard is still the viewer's.
 		if v := a.viewOf(s); a.side.focused && v != nil {
 			if v.kind == sideFiles && v.file != nil && v.file.st != nil {
 				v.file.st.Find("")
-				break
-			}
-			if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
+			} else if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
 				f.d.Find("")
-				break
 			}
+			break
 		}
-		if fv := a.focusedEditor(s); fv != nil {
-			if fv.st != nil {
-				fv.st.Find("")
+		// In an Editor Pane, its editor's find bar.
+		if ep := a.focusedEditor(s); ep != nil {
+			if ep.file.st != nil {
+				ep.file.st.Find("")
 			}
 			break
 		}
@@ -344,30 +344,18 @@ func (a *App) tip(title, id string) string {
 	return title
 }
 
-// saveShortcut reports whether the save shortcut fired on el (an Editor
-// Pane or side viewer): its configured editor.save binding, plus local
-// Ctrl+S on Windows/Linux when editor.save uses its default (where the
-// global menu uses Ctrl+Shift+S so bare Ctrl+S still reaches terminals).
-func (a *App) saveShortcut(el ui.Element) bool {
-	if mods, key := a.actionShortcut("editor.save"); key != ui.KeyUnknown && el.Shortcut(mods, key) {
-		return true
+// onEditorKeys has ref, an editor's handle, take the keys an action takes
+// in editors (actions.EditorKeys), running it. Its own shortcut is the
+// menus', which get keys before any view: none while the user types a
+// new one in Settings, as the menus have none then.
+func (a *App) onEditorKeys(c *ui.Context, ref *ui.Handle, id string) {
+	if a.ss.recording != "" {
+		return
 	}
-	if runtime.GOOS != "darwin" {
-		if _, custom := a.set.Shortcuts["editor.save"]; !custom && el.Shortcut(ui.Cmd, ui.KeyS) {
-			return true
-		}
+	act, _ := actions.Find(id)
+	if mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts)); key != ui.KeyUnknown {
+		ref.OnShortcut(c, mods, key, func() { a.run(id, nil) })
 	}
-	return false
-}
-
-// actionShortcut returns the modifiers and key currently bound to an
-// action, or KeyUnknown when unbound or while recording shortcuts.
-func (a *App) actionShortcut(id string) (ui.Modifiers, ui.Key) {
-	act, ok := actions.Find(id)
-	if !ok {
-		return 0, ui.KeyUnknown
-	}
-	return shortcutKey(a.accelerator(act))
 }
 
 // menuShortcut shows an action's shortcut by a context menu's item.

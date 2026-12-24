@@ -2852,11 +2852,11 @@ func (msgs Messages) SetDimUnfocused() string {
 	return Catalog.Format(msgs.locale, "setDimUnfocused", nil)
 }
 
-// SetDimUnfocusedDetail says "When a session has several panes, the panes you’re not in fade."
+// SetDimUnfocusedDetail says "When a session has several panes, the terminals and editors you’re not in fade; browsers stay clear."
 // in the language the app shows.
 func SetDimUnfocusedDetail() string { return In(i18n.Locale()).SetDimUnfocusedDetail() }
 
-// SetDimUnfocusedDetail says "When a session has several panes, the panes you’re not in fade."
+// SetDimUnfocusedDetail says "When a session has several panes, the terminals and editors you’re not in fade; browsers stay clear."
 // in the language of msgs.
 func (msgs Messages) SetDimUnfocusedDetail() string {
 	return Catalog.Format(msgs.locale, "setDimUnfocusedDetail", nil)
@@ -6692,6 +6692,16 @@ func SetShortcutGlobal() string { return In(i18n.Locale()).SetShortcutGlobal() }
 // in the language of msgs.
 func (msgs Messages) SetShortcutGlobal() string {
 	return Catalog.Format(msgs.locale, "setShortcutGlobal", nil)
+}
+
+// SetShortcutInEditors says "Also {keys} in editors"
+// in the language the app shows.
+func SetShortcutInEditors(keys string) string { return In(i18n.Locale()).SetShortcutInEditors(keys) }
+
+// SetShortcutInEditors says "Also {keys} in editors"
+// in the language of msgs.
+func (msgs Messages) SetShortcutInEditors(keys string) string {
+	return Catalog.Format(msgs.locale, "setShortcutInEditors", map[string]any{"keys": keys})
 }
 
 // CommonUnlimited says "Unlimited"

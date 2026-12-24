@@ -18,7 +18,8 @@ import (
 // app until the user saves them, ⌘S, as a dot on the viewer's close
 // button and by a diff's file name says; closing the viewer, opening
 // another file over one edited asks to save them first; quitting keeps
-// them for the next launch (backup.go).
+// them for the next launch (backup.go). An Editor Pane's file edits so
+// too, and closing the pane, or its session, asks to save it first.
 // kerod writes a file only as it was read: one changed meanwhile asks to
 // overwrite it, or to discard the edits for the file as it is now. A text
 // the user hasn't edited follows its file as it changes.
@@ -30,7 +31,7 @@ type edited struct {
 
 // editTarget is a text the user edits in the viewer, and its file.
 type editTarget struct {
-	kind   string // sideFiles, or sideChanges for a diff's
+	kind   string // sideFiles, sideChanges for a diff's, or editorFiles for an Editor Pane's
 	name   string // as prompts say it
 	pane   string // a pane of the host the file is on
 	host   string // that host's name, "" for this machine
@@ -47,21 +48,47 @@ type editTarget struct {
 	gone bool
 }
 
+// editorFiles is the kind of an Editor Pane's text, which is not the
+// viewer's of the same file (sideFiles): each keeps its own edits.
+const editorFiles = "editor"
+
 // dirty tells that the text has edits to save.
 func (t editTarget) dirty() bool { return t.buf != nil && t.buf.Modified() && !t.gone }
 
-// fileTarget is a file of Files the viewer shows.
+// fileTarget is a file of Files the viewer shows, or an Editor Pane's.
 func (a *App) fileTarget(fv *fileView) editTarget {
 	name := pathBase(fv.rel)
 	if name == "" {
 		name = pathBase(fv.path)
 	}
-	t := editTarget{kind: sideFiles, name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
+	t := editTarget{kind: fv.editKind(), name: name, pane: fv.pane, host: a.hostOf(fv.pane).name, path: fv.path, hash: &fv.hash, edits: &fv.edits,
 		reload: func() { fv.fetched = time.Time{} }}
 	if fv.st != nil {
 		t.buf = fv.st.Buffer
 	}
 	return t
+}
+
+// editorTarget is an Editor Pane's file, on the host it was opened on,
+// which its pane may have left.
+func (a *App) editorTarget(ep *editorPane) editTarget {
+	t := a.fileTarget(ep.file)
+	t.host = ep.host
+	return t
+}
+
+// editorTargets are the texts of Editor Panes with edits to save, of
+// the panes named.
+func (a *App) editorTargets(panes ...string) []editTarget {
+	var ts []editTarget
+	for _, id := range panes {
+		if ep := a.editors[id]; ep != nil {
+			if t := a.editorTarget(ep); t.dirty() {
+				ts = append(ts, t)
+			}
+		}
+	}
+	return ts
 }
 
 // diffTarget is the new side of a file's diff.
@@ -107,7 +134,7 @@ func (a *App) viewTargets(v *sideView, s *proto.Session) []editTarget {
 }
 
 // allTargets are every text with edits to save, of every session's
-// viewer.
+// viewer and every Editor Pane.
 func (a *App) allTargets() []editTarget {
 	var ts []editTarget
 	for _, v := range a.side.views {
@@ -122,6 +149,9 @@ func (a *App) allTargets() []editTarget {
 			ts = append(ts, t)
 		}
 	}
+	for id := range a.editors {
+		ts = append(ts, a.editorTargets(id)...)
+	}
 	return ts
 }
 
@@ -132,29 +162,9 @@ func (a *App) saveTarget(t editTarget) {
 	}
 }
 
-// saveEditor writes a dirty Editor Pane's buffer if it is not already
-// being saved.
-func (a *App) saveEditor(fv *fileView) {
-	if fv != nil {
-		a.saveTarget(a.fileTarget(fv))
-	}
-}
-
-// focusedEditor returns the buffer state of s's focused Editor Pane, or
-// nil when another pane kind is focused.
-func (a *App) focusedEditor(s *proto.Session) *fileView {
-	if s == nil {
-		return nil
-	}
-	if p := s.PaneByID(a.focusOf(s)); p != nil && p.Editor() {
-		return a.editors[p.ID]
-	}
-	return nil
-}
-
-// saveFocusedEditor saves the focused Diff Viewer (or legacy viewer) edit
-// when the side viewer has focus, otherwise the focused Editor Pane.
-func (a *App) saveFocusedEditor(s *proto.Session) {
+// saveFocusedEdit saves the text the user is in: the viewer's while it
+// has the keyboard, else the focused Editor Pane's.
+func (a *App) saveFocusedEdit(s *proto.Session) {
 	if s == nil {
 		return
 	}
@@ -162,7 +172,9 @@ func (a *App) saveFocusedEditor(s *proto.Session) {
 		a.saveFocused(v)
 		return
 	}
-	a.saveEditor(a.focusedEditor(s))
+	if ep := a.focusedEditor(s); ep != nil {
+		a.saveTarget(a.editorTarget(ep))
+	}
 }
 
 // saveFocused saves the text the viewer's keyboard is in: its file, or
@@ -285,15 +297,9 @@ func (a *App) askToSave(ts []editTarget, then func()) {
 	}
 }
 
-// closeButton closes the viewer: a dot while it has edits to save, as an
-// editor's tab shows, the cross as the pointer comes over it.
-func closeButton(c *ui.Context, pal *palette, label string, dirty bool, fn func()) {
-	paneCloseButton(c, "close-side", pal, label, dirty, fn)
-}
-
-// paneCloseButton is a close icon button that renders an unsaved dot when
-// dirty and not hovered, and the close cross otherwise.
-func paneCloseButton(c *ui.Context, key string, pal *palette, label string, dirty bool, fn func()) {
+// closeButton closes the viewer or a pane: a dot while it has edits to
+// save, as an editor's tab shows, the cross as the pointer comes over it.
+func closeButton(c *ui.Context, key string, pal *palette, label string, dirty bool, fn func()) {
 	if dirty {
 		label = locales.ViewerUnsaved() + " — " + label
 	}
@@ -306,7 +312,7 @@ func paneCloseButton(c *ui.Context, key string, pal *palette, label string, dirt
 	}
 	b.Children(func() {
 		if dirty && !hovered {
-			ui.Box(c).Size(8, 8).Radius(4).Background(pal.textMuted)
+			unsavedDot(c, pal)
 			return
 		}
 		ui.Icon(c, closeIcon).Size(16, 16)
@@ -314,6 +320,11 @@ func paneCloseButton(c *ui.Context, key string, pal *palette, label string, dirt
 	if b.Clicked() {
 		fn()
 	}
+}
+
+// unsavedDot says a text has edits to save.
+func unsavedDot(c *ui.Context, pal *palette) ui.Element {
+	return ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(pal.textMuted)
 }
 
 // bufferText is a buffer's text as its file has it, its line endings too.

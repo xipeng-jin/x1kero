@@ -144,6 +144,17 @@ func (a *App) restoreEdit(kind string, h *host, scope, path string, b *editor.Bu
 	*hash = u.Hash
 }
 
+// keepUnsaved keeps t's edit backed up once no text shows it, as an Editor
+// Pane closed without asking, or replaced: its file is where it was, and
+// the next text of it to load shows the edit again (restoreEdit).
+func (a *App) keepUnsaved(t editTarget) {
+	if a.side.backup.unsaved == nil {
+		a.side.backup.unsaved = map[string]unsavedText{}
+	}
+	u := a.unsavedOf(t)
+	a.side.backup.unsaved[u.key()] = u
+}
+
 // backupNow is the backup of the viewers as they are.
 func (a *App) backupNow() viewerBackup {
 	vb := viewerBackup{Views: map[string]viewBackup{}}

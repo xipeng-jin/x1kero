@@ -112,10 +112,10 @@ type App struct {
 	ss         settingsState
 	selected   string
 	terms      map[string]*termEntry
-	webs       map[string]*webEntry // browser panes' pages, by pane
-	editors    map[string]*fileView // editor panes' buffers, by pane
-	ads        adBlock              // what their pages block
-	icons      favicons             // and the icons they show
+	webs       map[string]*webEntry   // browser panes' pages, by pane
+	editors    map[string]*editorPane // Editor Panes' texts, by pane
+	ads        adBlock                // what their pages block
+	icons      favicons               // and the icons they show
 	lru        []string
 	refs       map[string]*ui.Handle // panes' terminals, and splits, by id
 	focus      map[string]string     // the pane the user is in, by session
@@ -199,7 +199,7 @@ type confirmation struct {
 }
 
 func newApp() *App {
-	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, editors: map[string]*fileView{}, statuses: map[string]proto.Status{}, active: true, focused: true,
+	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, editors: map[string]*editorPane{}, statuses: map[string]proto.Status{}, active: true, focused: true,
 		refs: map[string]*ui.Handle{}, focus: map[string]string{}, arrived: map[string]bool{}}
 	a.loadPrefs()
 	a.loadBackup()
@@ -388,8 +388,8 @@ func (a *App) prunePanes() {
 			a.dropWeb(id)
 		}
 	}
-	for id, fv := range a.editors {
-		if p := live[id]; p == nil || !p.Editor() || fv.path != p.File {
+	for id, ep := range a.editors {
+		if p := live[id]; p == nil || p.PaneKind() != proto.EditorPane || ep.file.path != p.File {
 			a.dropEditor(id)
 		}
 	}
@@ -676,7 +676,7 @@ func (g *gated) Read(p []byte) (int, error) {
 // ensureTerm attaches a terminal to a session, unless one is.
 func (a *App) ensureTerm(id string) {
 	h := a.hostOf(id)
-	if a.terms[id] != nil || h.conn != connReady || a.isBrowser(id) || a.isEditor(id) {
+	if p := a.paneOf(id); a.terms[id] != nil || h.conn != connReady || p != nil && p.PaneKind() != proto.TerminalPane {
 		return
 	}
 	e := &termEntry{started: time.Now()}
@@ -1473,6 +1473,18 @@ func (a *App) closeSession(id string, ask bool) {
 	s := a.session(id)
 	if s == nil {
 		return
+	}
+	// Its Editor Panes' edits not saved: asking first to save them, then
+	// what closing it asks besides.
+	if ask {
+		panes := make([]string, len(s.Panes))
+		for i := range s.Panes {
+			panes[i] = s.Panes[i].ID
+		}
+		if ts := a.editorTargets(panes...); len(ts) > 0 {
+			a.askToSave(ts, func() { a.defer_(func() { a.closeSession(id, true) }) })
+			return
+		}
 	}
 	if ask && s.Worktree != nil && a.hostOf(id).cl != nil {
 		a.askCloseWorktree(id)

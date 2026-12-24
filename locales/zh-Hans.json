@@ -288,7 +288,7 @@
   "setTranslucent": "半透明窗口",
   "setTranslucentDetail": "让桌面透过窗口背景显示出来。",
   "setDimUnfocused": "淡化未聚焦的窗格",
-  "setDimUnfocusedDetail": "会话有多个窗格时，你不在的窗格会变淡。",
+  "setDimUnfocusedDetail": "会话有多个窗格时，你不在的终端和编辑器会变淡；浏览器保持清晰。",
   "setBackground": "主题",
   "bgPetal": "花瓣",
   "bgMist": "薄雾",
@@ -667,6 +667,7 @@
   "actionQuickTerminal": "快速终端",
   "toastGlobalShortcutFailed": "无法将 {keys} 用于快速终端：{error}",
   "setShortcutGlobal": "在任何应用中都可用",
+  "setShortcutInEditors": "在编辑器中也可用 {keys}",
   "commonUnlimited": "无限制",
   "setImageLimit": "图片上限",
   "setImageLimitDetail": "每个窗格中程序显示的图片最多占用多少。"
