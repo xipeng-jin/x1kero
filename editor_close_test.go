@@ -129,6 +129,32 @@ func TestEditorCloseGuardSaveCancelAndFailure(t *testing.T) {
 }
 
 func TestEditorSessionCloseGuardMultiEditorsDiffViewerAndConfirmations(t *testing.T) {
+	t.Run("cancel keeps session open and dirty", func(t *testing.T) {
+		a := testApp(t)
+		a.set.ConfirmClose = false
+		s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.Frame()
+
+		fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// unsaved\n"})
+		a.run("session.close", nil)
+		tt.Frame()
+		if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("auth.go") {
+			t.Fatalf("confirm = %+v, want ViewerSaveOne(auth.go)", a.confirm)
+		}
+		if err := tt.Click(locales.CommonCancel()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if a.confirm != nil {
+			t.Fatal("Cancel did not dismiss confirmation")
+		}
+		if a.session(s.ID) == nil || s.PaneByID("e1") == nil || !fv.st.Buffer.Modified() {
+			t.Fatal("Cancel closed the session or cleared dirty state")
+		}
+	})
+
 	t.Run("collects multiple dirty editor panes and dirty diff viewer, saves all, then asks busy confirmation", func(t *testing.T) {
 		a := testApp(t)
 		drain := pumpUpdates(a)
