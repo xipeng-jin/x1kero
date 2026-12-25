@@ -1505,20 +1505,35 @@ func busy(s *proto.Session) bool {
 }
 
 func (a *App) closeSession(id string, ask bool) {
+	a.closeSessionThen(id, ask, false)
+}
+
+// closeSessionThen closes a session, asking first, with ask, to save its
+// Editor Panes' and open Diff Viewer's edits, then what closing it asks
+// besides: its worktree, or the program it runs. dontSave: the user said
+// not to save them, which discards them as the session closes, not
+// before, as a question after may still cancel the close.
+func (a *App) closeSessionThen(id string, ask, dontSave bool) {
 	s := a.session(id)
 	if s == nil {
 		return
 	}
-	// Its Editor Panes' and open Diff Viewer's edits not saved: asking first
-	// to save them, then what closing it asks besides.
-	if ask {
+	if ask && !dontSave {
 		if ts := a.sessionTargets(s); len(ts) > 0 {
-			a.askToSave(ts, func() { a.defer_(func() { a.closeSession(id, true) }) })
+			a.askToSave(ts, func(dontSave bool) {
+				a.defer_(func() { a.closeSessionThen(id, true, dontSave) })
+			})
 			return
 		}
 	}
+	end := func(p proto.CloseParams) {
+		if dontSave {
+			discardAll(a.sessionTargets(a.session(id)))
+		}
+		a.endSession(id, p)
+	}
 	if ask && s.Worktree != nil && a.hostOf(id).cl != nil {
-		a.askCloseWorktree(id)
+		a.askCloseWorktree(id, end)
 		return
 	}
 	if ask && a.set.ConfirmClose && busy(s) {
@@ -1529,11 +1544,11 @@ func (a *App) closeSession(id string, ask bool) {
 			detail:  locales.ConfirmCloseSessionDetail(s.Process),
 			action:  locales.ActionCloseSession(),
 			destroy: true,
-			run:     func() { a.closeSession(id, false) },
+			run:     func() { end(proto.CloseParams{ID: id}) },
 		}
 		return
 	}
-	a.endSession(id, proto.CloseParams{ID: id})
+	end(proto.CloseParams{ID: id})
 }
 
 // endSession closes a session, as p says, without asking.

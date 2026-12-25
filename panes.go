@@ -958,23 +958,40 @@ func (a *App) replaceSession(h *host, ns proto.Session) {
 }
 
 func (a *App) closePane(s *proto.Session, pane string, ask bool) {
+	a.closePaneThen(s, pane, ask, false)
+}
+
+// closePaneThen closes a pane, asking first, with ask, to save its edits,
+// then what closing it asks besides. dontSave: the user said not to save
+// them, which discards them as the pane closes, not before, as a question
+// after may still cancel the close.
+func (a *App) closePaneThen(s *proto.Session, pane string, ask, dontSave bool) {
 	if s == nil {
 		return
 	}
+	p := s.PaneByID(pane)
 	if len(s.Panes) <= 1 {
-		a.closeSession(s.ID, ask)
+		// What the user said not to save was the pane's: of a session left
+		// with another pane, it says nothing.
+		if dontSave && p == nil {
+			return
+		}
+		a.closeSessionThen(s.ID, ask, dontSave)
 		return
 	}
-	p := s.PaneByID(pane)
 	if p == nil {
 		return
 	}
 	// An Editor Pane's edits not saved: asking first to save them, as the
 	// viewer does. Its pane closes once they are, or the user says not to.
-	if ts := a.editorTargets(pane); ask && len(ts) > 0 {
-		sid := s.ID
-		a.askToSave(ts, func() { a.defer_(func() { a.closePane(a.session(sid), pane, true) }) })
-		return
+	if ask && !dontSave {
+		if ts := a.editorTargets(pane); len(ts) > 0 {
+			sid := s.ID
+			a.askToSave(ts, func(dontSave bool) {
+				a.defer_(func() { a.closePaneThen(a.session(sid), pane, true, dontSave) })
+			})
+			return
+		}
 	}
 	if ask && a.set.ConfirmClose && p.Status != proto.Exited && p.Process != "" {
 		sid := s.ID
@@ -986,11 +1003,14 @@ func (a *App) closePane(s *proto.Session, pane string, ask bool) {
 			destroy: true,
 			run: func() {
 				if s := a.session(sid); s != nil {
-					a.closePane(s, pane, false)
+					a.closePaneThen(s, pane, false, dontSave)
 				}
 			},
 		}
 		return
+	}
+	if dontSave {
+		discardAll(a.editorTargets(pane))
 	}
 	// The neighbor taking the room takes the focus, as kerod does.
 	if a.focusOf(s) == pane && s.Layout != nil {
@@ -1087,16 +1107,11 @@ func chip(c *ui.Context, pal *palette, bg, fg ui.Color, fn func()) ui.Element {
 }
 
 // closeFocused closes what the user is in: the viewer while it has the
-// keyboard, else the pane, or the session with its last pane. While a
-// question shows, as the viewer's to save its edits, the keyboard is the
-// question's: Close waits on its answer, as the window's keys do. A program
+// keyboard, else the pane, or the session with its last pane. A program
 // asking through kero do means the pane, wherever the keyboard happens to be.
 func (a *App) closeFocused() {
 	s := a.session(a.selected)
 	if s == nil {
-		return
-	}
-	if a.confirm != nil && a.from == nil {
 		return
 	}
 	if a.side.focused && a.from == nil && a.viewOf(s) != nil {

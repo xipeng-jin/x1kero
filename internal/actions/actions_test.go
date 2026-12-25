@@ -71,6 +71,21 @@ func TestEditorSaveActionRegistered(t *testing.T) {
 	}
 }
 
+// Pin Pane is in the Pane menu, kero do may run it, and it takes no keys
+// until the user gives it some.
+func TestPanePinActionRegistered(t *testing.T) {
+	pin, ok := Find("pane.pin")
+	if !ok {
+		t.Fatal("pane.pin is not registered in actions.All")
+	}
+	if pin.Menu != "Pane" || !pin.Remote {
+		t.Errorf("pane.pin = %+v, want the Pane menu's and Remote", pin)
+	}
+	if got := Keys(pin, nil); got != "" {
+		t.Errorf("pane.pin has default keys %q", got)
+	}
+}
+
 // Save takes Control+S in editors on Windows and Linux, where its menu
 // shortcut leaves Control+S to the terminals; on macOS ⌘S is the menu's.
 func TestEditorKeys(t *testing.T) {

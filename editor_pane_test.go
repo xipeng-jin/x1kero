@@ -59,8 +59,8 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	if st2 == st || st2.file.path != "/tmp/demo/main.go" || st2.file.rel != "main.go" {
 		t.Fatalf("changing File did not reset editor state: %+v", st2.file)
 	}
-	if a.fileViewLive(fv) || !a.fileViewLive(st2.file) {
-		t.Fatal("fileViewLive did not reject replaced editor state")
+	if a.editorFileLive(fv) || !a.editorFileLive(st2.file) {
+		t.Fatal("editorFileLive did not reject replaced editor state")
 	}
 
 	// State sync (mergeState + prunePanes) cleans up editor state when File changes or pane closes.
@@ -87,16 +87,16 @@ func TestEditorPaneStateLifecycle(t *testing.T) {
 	}
 
 	// Fallback filename when Rel is empty (e.g., CLI-opened Editor Pane).
-	noRel := &fileView{pane: "e2", path: "/tmp/demo/cli_open.go", fetched: time.Now()}
+	noRel := &editorFile{pane: "e2", path: "/tmp/demo/cli_open.go", fetched: time.Now()}
 	showFileText(noRel, "package demo\n")
-	if got := a.fileTarget(noRel).name; got != "cli_open.go" {
-		t.Errorf("fileTarget name with empty Rel = %q, want cli_open.go", got)
+	if got := a.fileTargetOn(noRel, "").name; got != "cli_open.go" {
+		t.Errorf("fileTargetOn name with empty Rel = %q, want cli_open.go", got)
 	}
 	if noRel.st == nil || noRel.st.Buffer == nil {
 		t.Fatal("showFileText did not initialize buffer")
 	}
 	noRel.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// edit\n"})
-	if !a.fileTarget(noRel).dirty() {
+	if !a.fileTargetOn(noRel, "").dirty() {
 		t.Error("edited buffer with empty Rel is not dirty")
 	}
 }
@@ -122,7 +122,7 @@ func TestEditorPaneEditsAreBackedUp(t *testing.T) {
 		keys[u.key()] = u.Text
 	}
 	host := a.local().name
-	if got := keys[unsavedKey(editorFiles, host, "", file)]; got != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
+	if got := keys[editorKey(host, "e1", file)]; got != "// Auth.\npackage auth\n\nfunc SignIn() {}\n" {
 		t.Errorf("Editor Pane's edit backed up as %q; backup %q", got, keys)
 	}
 	if got := keys[unsavedKey(sideChanges, host, scope, file)]; got != "// Diff.\npackage auth\n" {
@@ -132,7 +132,7 @@ func TestEditorPaneEditsAreBackedUp(t *testing.T) {
 	// Closed without asking: the edit stays backed up.
 	a.side.changes.files = nil
 	a.closePane(s, "e1", false)
-	if _, ok := a.side.backup.unsaved[unsavedKey(editorFiles, host, "", file)]; !ok {
+	if _, ok := a.side.backup.unsaved[editorKey(host, "e1", file)]; !ok {
 		t.Fatalf("closing a dirty Editor Pane without asking dropped its edit; kept %q", a.side.backup.unsaved)
 	}
 
@@ -221,7 +221,7 @@ func TestCodeThemes(t *testing.T) {
 }
 
 // withEditorPane replaces pane b of testApp's s1 with an Editor Pane.
-func withEditorPane(a *App, id, file, rel string, preview bool) (*proto.Session, *fileView) {
+func withEditorPane(a *App, id, file, rel string, preview bool) (*proto.Session, *editorFile) {
 	s := a.session("s1")
 	s.Panes[1] = proto.Pane{
 		ID:      id,
@@ -467,7 +467,7 @@ func TestEditorPaneLayoutNavigationZoomAndSplit(t *testing.T) {
 
 // saveTestApp is testApp with a pinned Editor Pane e1 focused, whose
 // file's writes the fake kerod reports on the channel returned.
-func saveTestApp(t *testing.T) (*App, *proto.Session, *fileView, *ui.Tester, *ui.Context, chan proto.FSWriteParams) {
+func saveTestApp(t *testing.T) (*App, *proto.Session, *editorFile, *ui.Tester, *ui.Context, chan proto.FSWriteParams) {
 	t.Helper()
 	a := testApp(t)
 	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)

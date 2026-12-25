@@ -147,6 +147,7 @@ var actionWords = map[string]string{
 	"pane.browser":        "browser web page url preview localhost open",
 	"browser.address":     "browser web url address go to navigate",
 	"pane.zoom":           "maximize fullscreen focus expand",
+	"pane.pin":            "keep preview editor file tab",
 	"pane.next":           "switch focus forward",
 	"pane.previous":       "switch focus back backward",
 	"pane.left":           "focus move navigate",

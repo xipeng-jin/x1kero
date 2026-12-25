@@ -68,10 +68,9 @@ type sideState struct {
 	themeKey string
 }
 
-// sideView is what a session's viewer shows: the diffs of Changes;
-// kind is "" while it is closed.
+// sideView is a session's Changes Diff Viewer, open or closed.
 type sideView struct {
-	kind string
+	open bool
 }
 
 // changesState is the Changes tab's: the files changed since a base,
@@ -208,7 +207,7 @@ func (a *App) viewOf(s *proto.Session) *sideView {
 	if s == nil {
 		return nil
 	}
-	if v := a.side.views[s.ID]; v != nil && v.kind != "" {
+	if v := a.side.views[s.ID]; v != nil && v.open {
 		return v
 	}
 	return nil
@@ -224,7 +223,7 @@ func (a *App) openView(s *proto.Session) {
 		v = &sideView{}
 		a.side.views[s.ID] = v
 	}
-	v.kind = sideChanges
+	v.open = true
 }
 
 // closeView closes a session's viewer, giving the keyboard back to its
@@ -235,8 +234,12 @@ func (a *App) closeView(s *proto.Session) {
 		return
 	}
 	// Asking first to save what the user edited in it.
-	a.askToSave(a.viewTargets(v, s), func() {
-		v.kind = ""
+	ts := a.viewTargets(v, s)
+	a.askToSave(ts, func(dontSave bool) {
+		if dontSave {
+			discardAll(ts)
+		}
+		v.open = false
 		if a.side.focused {
 			a.side.focused = false
 			a.focusTerminal()
@@ -715,7 +718,7 @@ func (a *App) changesSide(c *ui.Context, pal *palette, s *proto.Session) {
 				ui.Text(c, locales.ChangesSince(list.BaseName)).FontSize(12.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").MinWidth(0)
 			}
 			ui.Spacer(c)
-			if v := a.viewOf(s); v == nil || v.kind != sideChanges {
+			if a.viewOf(s) == nil {
 				iconButton(c, "show-diffs", diffIcon, locales.ChangesShowDiffs(), pal, func() {
 					a.openView(s)
 					a.focusViewer()

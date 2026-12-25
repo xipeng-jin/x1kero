@@ -56,6 +56,9 @@ var All = []Action{
 	{ID: "pane.browser", Title: "New Browser Pane", Menu: "Pane", Keys: "CmdOrCtrl+Shift+B", Remote: true},
 	{ID: "browser.address", Title: "Open Location…", Menu: "Pane", Keys: "CmdOrCtrl+L"},
 	{ID: "pane.zoom", Title: "Zoom Pane", Menu: "Pane", Keys: "CmdOrCtrl+Shift+Enter", Remote: true},
+	// Pins the focused Preview Editor Pane; no shortcut until the user
+	// gives it one.
+	{ID: "pane.pin", Title: "Pin Pane", Menu: "Pane", Remote: true},
 	{ID: "pane.next", Title: "Next Pane", Menu: "Pane", Keys: "CmdOrCtrl+]", Remote: true},
 	{ID: "pane.previous", Title: "Previous Pane", Menu: "Pane", Keys: "CmdOrCtrl+[", Remote: true},
 	{ID: "pane.left", Title: "Pane Left", Menu: "Pane", Keys: "CmdOrCtrl+Alt+Left", Remote: true},

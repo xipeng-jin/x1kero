@@ -62,7 +62,18 @@ type unsavedText struct {
 	Text  string `json:"text"`
 }
 
-func (u unsavedText) key() string { return unsavedKey(u.Kind, u.Host, u.Scope, u.Path) }
+func (u unsavedText) key() string {
+	if u.Kind == editorFiles {
+		return editorKey(u.Host, u.Pane, u.Path)
+	}
+	return unsavedKey(u.Kind, u.Host, u.Scope, u.Path)
+}
+
+// editorKey is what an Editor Pane's edit is remembered by: each pane's
+// its own, as two panes may show one file, each with edits of its own.
+func editorKey(host, pane, path string) string {
+	return unsavedKey(editorFiles, host, pane, path)
+}
 
 // unsavedKey is what an edit is remembered by. A file's has no scope of
 // its own, and keeps the key it always had, so an edit backed up before
@@ -121,57 +132,89 @@ func (a *App) loadBackup() {
 		if a.side.views == nil {
 			a.side.views = map[string]*sideView{}
 		}
-		a.side.views[sid] = &sideView{kind: sideChanges}
+		a.side.views[sid] = &sideView{open: true}
 	}
 }
 
-// backupEditFor returns any un-restored unsaved edit backed up for an
-// Editor Pane p (preferring editorFiles over a legacy sideFiles entry).
-func (a *App) backupEditFor(p *proto.Pane) (key string, u unsavedText, ok bool) {
-	if p == nil || !p.Editor() || len(a.side.backup.unsaved) == 0 {
+// backupEditOf finds the edit backed up of an Editor Pane's file, path on
+// host, that no text of the pane shows yet, and the key it is kept by:
+// the pane's own; else one a pane left that no longer shows the file, as
+// one closed without asking, or whose file another replaced; else one the
+// removed Files viewer left (sideFiles), which restores into Editor Panes
+// as their files load.
+func (a *App) backupEditOf(host, pane, path string) (key string, u unsavedText, ok bool) {
+	bu := a.side.backup.unsaved
+	if len(bu) == 0 {
 		return "", unsavedText{}, false
 	}
-	host := a.hostOf(p.ID).name
-	key = unsavedKey(editorFiles, host, "", p.File)
-	if u, ok = a.side.backup.unsaved[key]; ok {
+	key = editorKey(host, pane, path)
+	if u, ok = bu[key]; ok {
 		return key, u, true
 	}
-	key = unsavedKey(sideFiles, host, "", p.File)
-	if u, ok = a.side.backup.unsaved[key]; ok {
+	key = ""
+	for k, v := range bu {
+		// The least key of several, so that the one found is the same
+		// whatever order the map yields them in.
+		if v.Kind == editorFiles && v.Host == host && v.Path == path && !a.paneShows(v.Pane, path) && (key == "" || k < key) {
+			key, u = k, v
+		}
+	}
+	if key != "" {
+		return key, u, true
+	}
+	key = unsavedKey(sideFiles, host, "", path)
+	if u, ok = bu[key]; ok {
 		return key, u, true
 	}
 	return "", unsavedText{}, false
 }
 
-// clearBackupFor removes any backed-up editorFiles or legacy sideFiles
-// edit for (host, path).
-func (a *App) clearBackupFor(host, path string) {
-	delete(a.side.backup.unsaved, unsavedKey(editorFiles, host, "", path))
+// paneShows tells that pane is open, an Editor Pane of path.
+func (a *App) paneShows(pane, path string) bool {
+	p := a.paneOf(pane)
+	return p != nil && p.Editor() && p.File == path
+}
+
+// backupEditFor is backupEditOf an Editor Pane p.
+func (a *App) backupEditFor(p *proto.Pane) (key string, u unsavedText, ok bool) {
+	if p == nil || !p.Editor() {
+		return "", unsavedText{}, false
+	}
+	return a.backupEditOf(a.hostOf(p.ID).name, p.ID, p.File)
+}
+
+// dropBackupEdit lets go of the edit kept by key, of path on host, and of
+// a legacy sideFiles one of the file it shadowed, so that the legacy one
+// can't bring stale edits back after the file is saved and reopened.
+func (a *App) dropBackupEdit(key, host, path string) {
+	delete(a.side.backup.unsaved, key)
 	delete(a.side.backup.unsaved, unsavedKey(sideFiles, host, "", path))
 }
 
-// restoreEdit puts back in b, a text just loaded, the edit backed up of
-// its file, if any, with the hash of the file it was made on.
+// restoreEdit puts back in b, a diff's new text just loaded, the edit
+// backed up of its file, if any, with the hash of the file it was made on.
 func (a *App) restoreEdit(kind string, h *host, scope, path string, b *editor.Buffer, hash *string) {
 	key := unsavedKey(kind, h.name, scope, path)
 	u, ok := a.side.backup.unsaved[key]
-	if !ok && kind == editorFiles {
-		// Legacy unsaved.json entries from the removed sideFiles viewer
-		// restore into Editor Panes when those files load.
-		key = unsavedKey(sideFiles, h.name, scope, path)
-		u, ok = a.side.backup.unsaved[key]
-	}
 	if !ok {
 		return
 	}
 	delete(a.side.backup.unsaved, key)
-	if kind == editorFiles {
-		// Drop any shadowed legacy sideFiles entry so it can't resurrect
-		// stale edits after this file is saved and reopened.
-		delete(a.side.backup.unsaved, unsavedKey(sideFiles, h.name, scope, path))
-	}
 	replaceText(b, u.Text)
 	*hash = u.Hash
+}
+
+// restoreEditorEdit puts back in fv, an Editor Pane's text just loaded on
+// host h, the edit backed up of its file, if any (backupEditOf), with the
+// hash of the file it was made on.
+func (a *App) restoreEditorEdit(h *host, fv *editorFile) {
+	key, u, ok := a.backupEditOf(h.name, fv.pane, fv.path)
+	if !ok {
+		return
+	}
+	a.dropBackupEdit(key, h.name, fv.path)
+	replaceText(fv.st.Buffer, u.Text)
+	fv.hash = u.Hash
 }
 
 // keepUnsaved keeps t's edit backed up once no text shows it, as an Editor
@@ -189,10 +232,9 @@ func (a *App) keepUnsaved(t editTarget) {
 func (a *App) backupNow() viewerBackup {
 	vb := viewerBackup{Views: map[string]viewBackup{}}
 	for sid, v := range a.side.views {
-		if v.kind != sideChanges {
-			continue
+		if v.open {
+			vb.Views[sid] = viewBackup{Kind: sideChanges}
 		}
-		vb.Views[sid] = viewBackup{Kind: v.kind}
 	}
 	for _, t := range a.allTargets() {
 		vb.Unsaved = append(vb.Unsaved, a.unsavedOf(t))
@@ -234,8 +276,8 @@ func (a *App) backupSig() string {
 	}
 	slices.Sort(sids)
 	for _, sid := range sids {
-		if v := a.side.views[sid]; v.kind == sideChanges {
-			fmt.Fprint(&b, sid, v.kind, "\x00")
+		if a.side.views[sid].open {
+			fmt.Fprint(&b, sid, "\x00")
 		}
 	}
 	ts := a.allTargets()

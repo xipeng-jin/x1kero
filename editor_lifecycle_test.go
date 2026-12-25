@@ -807,7 +807,7 @@ func TestRightSidebarAndDiffViewerDecoupledFromEditorPanes(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if v := a.viewOf(a.session("s1")); v == nil || v.kind != sideChanges {
+	if v := a.viewOf(a.session("s1")); v == nil || !v.open {
 		t.Fatalf("changes.toggle did not open Diff Viewer: %+v", v)
 	}
 	if a.session("s1").PaneByID("e1") == nil {
@@ -819,7 +819,7 @@ func TestRightSidebarAndDiffViewerDecoupledFromEditorPanes(t *testing.T) {
 	tt.Frame()
 	a.openEditorFile(a.session("s1"), "/tmp/demo/main.go", "main.go", false)
 	drain(t, func() bool { p := a.session("s1").PaneByID("e1"); return p != nil && p.File == "/tmp/demo/main.go" })
-	if v := a.viewOf(a.session("s1")); v == nil || v.kind != sideChanges {
+	if v := a.viewOf(a.session("s1")); v == nil || !v.open {
 		t.Fatalf("opening Editor Pane from Files closed Changes Diff Viewer: %+v", v)
 	}
 
@@ -832,7 +832,7 @@ func TestRightSidebarAndDiffViewerDecoupledFromEditorPanes(t *testing.T) {
 	if a.session("s1").PaneByID("e1") == nil {
 		t.Fatal("files.toggle closed Editor Pane e1")
 	}
-	if v := a.viewOf(a.session("s1")); v == nil || v.kind != sideChanges {
+	if v := a.viewOf(a.session("s1")); v == nil || !v.open {
 		t.Fatalf("files.toggle closed Changes Diff Viewer: %+v", v)
 	}
 

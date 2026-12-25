@@ -20,6 +20,13 @@ func (a *App) run(id string, args map[string]string) {
 	if !a.fromMay(id, args) {
 		return
 	}
+	// While a question shows, as one to save edits, the keyboard is the
+	// question's: Close waits on its answer, as the window's keys do. A
+	// program asking through kero do still closes, but never over the
+	// question (askToSave).
+	if (id == "pane.close" || id == "session.close") && a.confirm != nil && a.from == nil {
+		return
+	}
 	s := a.session(a.selected)
 	switch id {
 	case "settings.open":
@@ -67,9 +74,6 @@ func (a *App) run(id string, args map[string]string) {
 	case "pane.close":
 		a.closeFocused()
 	case "session.close":
-		if a.confirm != nil && a.from == nil {
-			break
-		}
 		a.closeSession(a.selected, true)
 	case "editor.save":
 		a.saveFocusedEdit(s)
@@ -77,7 +81,7 @@ func (a *App) run(id string, args map[string]string) {
 		// In the Changes Diff Viewer, its diff's find bar: none while it
 		// has none, as its keyboard is still the viewer's.
 		if v := a.viewOf(s); a.side.focused && v != nil {
-			if f := a.side.changes.focus; v.kind == sideChanges && f != nil && f.d != nil {
+			if f := a.side.changes.focus; f != nil && f.d != nil {
 				f.d.Find("")
 			}
 			break
@@ -108,6 +112,8 @@ func (a *App) run(id string, args map[string]string) {
 		a.focusAddress()
 	case "pane.zoom":
 		a.zoomPane(s, "")
+	case "pane.pin":
+		a.pinPane(a.focusedEditorPane(s))
 	case "pane.next":
 		a.cyclePane(1)
 	case "pane.previous":
@@ -243,6 +249,7 @@ var actionTitles = map[string]func() string{
 	"pane.browser":        locales.ActionNewBrowser,
 	"browser.address":     locales.ActionOpenLocation,
 	"pane.zoom":           locales.ActionZoomPane,
+	"pane.pin":            locales.PanePin,
 	"pane.next":           locales.ActionNextPane,
 	"pane.previous":       locales.ActionPreviousPane,
 	"pane.left":           locales.ActionPaneLeft,
@@ -324,7 +331,7 @@ func (a *App) menu() *mygo.Menu {
 		{Label: locales.MenuPane(), Submenu: a.items("Pane",
 			[]string{"pane.split.right", "pane.split.down"},
 			[]string{"pane.browser", "browser.address"},
-			[]string{"pane.zoom"},
+			[]string{"pane.zoom", "pane.pin"},
 			[]string{"pane.next", "pane.previous", "pane.left", "pane.right", "pane.up", "pane.down"})},
 		{Label: locales.MenuView(), Submenu: view},
 		{Role: mygo.RoleWindowMenu},

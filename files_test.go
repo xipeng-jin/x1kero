@@ -66,7 +66,7 @@ func TestRightSidebar(t *testing.T) {
 
 	// Toggle Changes shows the tab and the diffs, and again hides both.
 	a.run("changes.toggle", nil)
-	if v := a.viewOf(s); a.prefs.Side != sideChanges || v == nil || v.kind != sideChanges {
+	if v := a.viewOf(s); a.prefs.Side != sideChanges || v == nil || !v.open {
 		t.Fatal("Toggle Changes didn't show the changes and their diffs")
 	}
 	a.run("changes.toggle", nil)
@@ -309,7 +309,7 @@ func TestCloseInChanges(t *testing.T) {
 	list()
 	tt.Frame()
 	tt.Frame()
-	if v := a.viewOf(s); v == nil || v.kind != sideChanges || !a.side.focused {
+	if v := a.viewOf(s); v == nil || !v.open || !a.side.focused {
 		t.Fatalf("a click on a.go left viewer %+v, focused %v", v, a.side.focused)
 	}
 	sf := ch.files[scope+"|pkg/a.go"]
@@ -355,7 +355,7 @@ func TestCloseAfterBranchChip(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if v := a.viewOf(s); v == nil || v.kind != sideChanges || !a.side.focused {
+	if v := a.viewOf(s); v == nil || !v.open || !a.side.focused {
 		t.Fatalf("the chip left viewer %+v, focused %v", v, a.side.focused)
 	}
 	a.run("pane.close", nil)
@@ -498,7 +498,7 @@ func TestIsBinary(t *testing.T) {
 // as the file was read and with its line endings, agent working or not.
 // Closing the viewer with edits asks to save them, and a file changed on
 // disk meanwhile asks to overwrite it or discard them.
-func TestViewerEdits(t *testing.T) {
+func TestEditorPaneEdits(t *testing.T) {
 	a := testApp(t)
 	s := &a.st.Sessions[0]
 	g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
@@ -556,7 +556,7 @@ func TestViewerEdits(t *testing.T) {
 	if !tt.HasText("Unsaved changes") {
 		t.Error("the editor doesn't say it has unsaved changes")
 	}
-	shot(t, tt, "viewer-unsaved")
+	shot(t, tt, "editor-unsaved")
 	a.focusPane("e1")
 	tt.Frame()
 	tt.Frame()
@@ -697,7 +697,7 @@ func TestUnsavedOutlastQuit(t *testing.T) {
 	// made on.
 	b := newApp()
 	v := b.side.views[s.ID]
-	if v == nil || v.kind != sideChanges {
+	if v == nil || !v.open {
 		t.Fatalf("the Diff Viewer came back as %+v", v)
 	}
 	b.st = a.st

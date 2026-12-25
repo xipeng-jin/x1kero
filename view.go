@@ -726,6 +726,13 @@ func paneRowDetails(h *host, s *proto.Session, p *proto.Pane) (where, tip string
 	return where, tip
 }
 
+// The sizes of a pane row's icons in the left sidebar: a program's, and
+// the slot its status (or an Editor Pane's unsaved dot) takes; a file's.
+const (
+	paneRowIcon     float32 = 13
+	paneRowFileIcon float32 = 14
+)
+
 // paneRow is a pane of an expanded split session, under its row: its
 // program (or file icon), its name, where it works and its status (or
 // unsaved dot). A click shows the session with that pane focused.
@@ -786,9 +793,9 @@ func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pa
 		}
 	})
 	row.Children(func() {
-		size := float32(13)
+		size := paneRowIcon
 		if p.Editor() {
-			size = 14
+			size = paneRowFileIcon
 		}
 		paneIcon(c, pal, p, size)
 		name := ui.Text(c, p.PaneName()).FontSize(12.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.textMuted)
@@ -804,13 +811,13 @@ func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pa
 		ui.Spacer(c)
 		if p.Editor() {
 			if a.paneUnsaved(pid) {
-				ui.Box(c).Size(13, 13).Shrink(0).Center().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
+				ui.Box(c).Size(paneRowIcon, paneRowIcon).Shrink(0).Center().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
 					unsavedDot(c, pal)
 				})
 			}
 			return
 		}
-		statusIconP(c, pal, p.Status, p.Unread, p.Progress, 13)
+		statusIconP(c, pal, p.Status, p.Unread, p.Progress, paneRowIcon)
 	})
 }
 

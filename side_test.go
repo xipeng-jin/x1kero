@@ -197,7 +197,7 @@ func TestChangesInPalette(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if v := a.viewOf(&a.st.Sessions[0]); a.prefs.Side != sideChanges || v == nil || v.kind != sideChanges {
+	if v := a.viewOf(&a.st.Sessions[0]); a.prefs.Side != sideChanges || v == nil || !v.open {
 		t.Error("choosing it in the palette didn't show the changes and their diffs")
 	}
 }
@@ -449,7 +449,7 @@ func TestChangesTree(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if v := a.viewOf(s); v == nil || v.kind != sideChanges {
+	if v := a.viewOf(s); v == nil || !v.open {
 		t.Fatal("a click on a file didn't open the diffs")
 	}
 	if first, _ := ch.places[scope].Visible(); first == 0 {

@@ -85,8 +85,9 @@ func (a *App) worktreeView(c *ui.Context, pal *palette) {
 // askCloseWorktree closes a session in a worktree of its own once the
 // user says whether its worktree goes with it, as what kerod finds the
 // removal would lose decides: Remove at hand when nothing, Keep when
-// changes. A worktree another session works in stays, unasked.
-func (a *App) askCloseWorktree(id string) {
+// changes. A worktree another session works in stays, unasked. end closes
+// the session as the answer says (endSession, and what goes with it).
+func (a *App) askCloseWorktree(id string, end func(proto.CloseParams)) {
 	s, h := a.session(id), a.hostOf(id)
 	cl := h.cl
 	if s == nil || cl == nil {
@@ -100,13 +101,13 @@ func (a *App) askCloseWorktree(id string) {
 			if a.session(id) == nil {
 				return
 			}
-			keep := func() { a.endSession(id, proto.CloseParams{ID: id}) }
+			keep := func() { end(proto.CloseParams{ID: id}) }
 			if err != nil || wc.Shared {
 				keep()
 				return
 			}
 			remove := func(force bool) func() {
-				return func() { a.endSession(id, proto.CloseParams{ID: id, RemoveWorktree: true, Force: force}) }
+				return func() { end(proto.CloseParams{ID: id, RemoveWorktree: true, Force: force}) }
 			}
 			path := h.shortDir(wc.Path)
 			cf := &confirmation{open: true, title: locales.WorktreeRemoveTitle(name),

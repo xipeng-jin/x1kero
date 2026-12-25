@@ -23,7 +23,7 @@ func TestChangesViewerSavesItsOwnList(t *testing.T) {
 		"/tmp/a|head|main.go": one,
 		"/tmp/b|head|main.go": two,
 	}
-	v := &sideView{kind: sideChanges}
+	v := &sideView{open: true}
 	ts := a.viewTargets(v, s)
 	if len(ts) != 1 || ts[0].path != "/tmp/a/main.go" {
 		t.Fatalf("the viewer asks to save %+v", ts)

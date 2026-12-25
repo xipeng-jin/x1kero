@@ -87,7 +87,7 @@ func TestSidebarPaneListEditorPanes(t *testing.T) {
 	defer stop()
 	a.local().cl = cl
 
-	s1, fv1 := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", true)
+	s1, _ := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", true)
 	s1.Panes = append(s1.Panes, proto.Pane{
 		ID:      "e2",
 		File:    "/tmp/demo/main.go",
@@ -101,7 +101,6 @@ func TestSidebarPaneListEditorPanes(t *testing.T) {
 	fv2.fetched = time.Now()
 	showFileText(fv2, "package main\n")
 	fv2.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// dirty\n"})
-	_ = fv1
 
 	// Add a second session and select it so s1's panes appear ONLY in the sidebar
 	// (preventing duplicate text matches from pane headers).
@@ -261,8 +260,8 @@ func TestHotExitUnselectedSessionShowsUnsavedDotAndGuardsClose(t *testing.T) {
 	a.st.Sessions = append(a.st.Sessions, s2, s3)
 	a.prefs.Expanded = map[string]bool{"s2": true}
 	a.side.backup.unsaved = map[string]unsavedText{
-		unsavedKey(editorFiles, "", "", "/tmp/demo/bg.go"):   {Kind: editorFiles, Pane: "e2", Path: "/tmp/demo/bg.go", Hash: "h-bg", Text: "// bg unsaved\n"},
-		unsavedKey(editorFiles, "", "", "/tmp/demo/sole.go"): {Kind: editorFiles, Pane: "e3", Path: "/tmp/demo/sole.go", Hash: "h-sole", Text: "// sole unsaved\n"},
+		editorKey("", "e2", "/tmp/demo/bg.go"):   {Kind: editorFiles, Pane: "e2", Path: "/tmp/demo/bg.go", Hash: "h-bg", Text: "// bg unsaved\n"},
+		editorKey("", "e3", "/tmp/demo/sole.go"): {Kind: editorFiles, Pane: "e3", Path: "/tmp/demo/sole.go", Hash: "h-sole", Text: "// sole unsaved\n"},
 	}
 
 	if a.editors["e2"] != nil || a.editors["e3"] != nil {
@@ -300,7 +299,7 @@ func TestHotExitUnselectedSessionShowsUnsavedDotAndGuardsClose(t *testing.T) {
 		t.Fatalf("fs.write = %+v", w)
 	}
 	drain(t, func() bool {
-		_, ok := a.side.backup.unsaved[unsavedKey(editorFiles, "", "", "/tmp/demo/bg.go")]
+		_, ok := a.side.backup.unsaved[editorKey("", "e2", "/tmp/demo/bg.go")]
 		return !ok
 	})
 	tt.Frame()
@@ -322,7 +321,7 @@ func TestHotExitUnselectedSessionShowsUnsavedDotAndGuardsClose(t *testing.T) {
 	if a.session("s3") != nil {
 		t.Fatal("Don't Save did not close s3")
 	}
-	if _, ok := a.side.backup.unsaved[unsavedKey(editorFiles, "", "", "/tmp/demo/sole.go")]; ok {
+	if _, ok := a.side.backup.unsaved[editorKey("", "e3", "/tmp/demo/sole.go")]; ok {
 		t.Fatal("Don't Save left orphaned backup entry for sole.go")
 	}
 }

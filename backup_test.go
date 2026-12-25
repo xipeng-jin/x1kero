@@ -73,22 +73,110 @@ func TestEditComesBackToItsOwnDiff(t *testing.T) {
 }
 
 // The signature of the backup is of what the backup holds, not of the
-// order a map yields its entries: several viewers, and the signature is
-// the same from call to call, so the backup sees the pause and writes
-// (backupEdits reads every change of it as the user typing on).
+// order a map yields its entries: several viewers, edits backed up and
+// open editors, and the signature is the same from call to call, so the
+// backup sees the pause and writes (backupEdits reads every change of it
+// as the user typing on).
 func TestBackupSigSteady(t *testing.T) {
 	a := testApp(t)
 	a.side.views = map[string]*sideView{
-		"s1": {kind: sideChanges},
-		"s2": {kind: sideChanges},
-		"s3": {kind: sideChanges},
-		"s4": {kind: sideChanges},
+		"s1": {open: true},
+		"s2": {open: true},
+		"s3": {open: true},
+		"s4": {open: true},
 	}
+	// Edits backed up of one path, by several panes and hosts, and kinds.
+	a.side.backup.unsaved = map[string]unsavedText{}
+	for _, u := range []unsavedText{
+		{Kind: editorFiles, Pane: "e1", Path: "/tmp/a.go", Hash: "1", Text: "a"},
+		{Kind: editorFiles, Host: "devbox", Pane: "e1", Path: "/tmp/a.go", Hash: "2", Text: "bb"},
+		{Kind: editorFiles, Pane: "e2", Path: "/tmp/a.go", Hash: "3", Text: "ccc"},
+		{Kind: sideChanges, Scope: "/tmp|head", Pane: "a", Path: "/tmp/a.go", Hash: "4", Text: "dddd"},
+		{Kind: sideFiles, Pane: "a", Path: "/tmp/a.go", Hash: "5", Text: "eeeee"},
+	} {
+		a.side.backup.unsaved[u.key()] = u
+	}
+	if len(a.side.backup.unsaved) != 5 {
+		t.Fatalf("edits of one path collapsed: %+v", a.side.backup.unsaved)
+	}
+	// And open Editor Panes of one file, with edits.
+	s, fv := withEditorPane(a, "e3", "/tmp/demo/b.go", "b.go", false)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// e3\n"})
+	s.Panes = append(s.Panes, proto.Pane{ID: "e4", File: "/tmp/demo/b.go", Rel: "b.go", Dir: "/tmp/demo", Status: proto.Idle})
+	fv4 := a.ensureEditor(&s.Panes[len(s.Panes)-1]).file
+	showFileText(fv4, "package b\n")
+	fv4.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// e4\n"})
+
 	sig := a.backupSig()
 	for i := 0; i < 100; i++ {
 		if got := a.backupSig(); got != sig {
 			t.Fatalf("the signature changed with nothing changed: %q, then %q", sig, got)
 		}
+	}
+	// It changes as what it is of does.
+	u := a.side.backup.unsaved[editorKey("devbox", "e1", "/tmp/a.go")]
+	u.Hash = "2'"
+	a.side.backup.unsaved[u.key()] = u
+	if a.backupSig() == sig {
+		t.Error("the signature stayed as an edit backed up changed")
+	}
+}
+
+// Two Editor Panes of one file on one host each keep their own edit: both
+// are backed up, both come back after a relaunch, each to its own pane,
+// and discarding one, not yet shown, leaves the other's be.
+func TestSameFileInTwoEditorPanesKeepsBothEdits(t *testing.T) {
+	a := testApp(t)
+	const file = "/tmp/demo/internal/auth.go"
+	s, fv1 := withEditorPane(a, "e1", file, "internal/auth.go", false)
+	fv1.hash = "h1"
+	fv1.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// one\n"})
+	s.Panes = append(s.Panes, proto.Pane{ID: "e2", File: file, Rel: "internal/auth.go", Dir: "/tmp/demo", Status: proto.Idle})
+	s.Layout = s.Layout.WrapRight("e2", 0.3)
+	fv2 := a.ensureEditor(&s.Panes[len(s.Panes)-1]).file
+	showFileText(fv2, "package auth\n\nfunc SignIn() {}\n")
+	fv2.hash = "h2"
+	fv2.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// two\n"})
+
+	var texts []string
+	for _, u := range a.backupNow().Unsaved {
+		if u.Kind == editorFiles && u.Path == file {
+			texts = append(texts, u.Pane+":"+u.Text)
+		}
+	}
+	if len(texts) != 2 {
+		t.Fatalf("backed up %q, want both panes' edits", texts)
+	}
+	a.backupOnQuit()
+
+	b := newApp()
+	if len(b.side.backup.unsaved) != 2 {
+		t.Fatalf("relaunch kept %d edits, want 2: %+v", len(b.side.backup.unsaved), b.side.backup.unsaved)
+	}
+	b.st = a.st
+	if !b.paneUnsaved("e1") || !b.paneUnsaved("e2") {
+		t.Fatal("panes not yet shown miss their edits backed up")
+	}
+	// Don't Save on e1, not yet shown: e2's edit stays.
+	ts := b.editorTargets("e1")
+	if len(ts) != 1 || bufferText(ts[0].buf) != "// one\npackage auth\n\nfunc SignIn() {}\n" {
+		t.Fatalf("e1's targets = %+v", ts)
+	}
+	discardAll(ts)
+	if b.paneUnsaved("e1") || !b.paneUnsaved("e2") {
+		t.Fatalf("discarding e1's edit left e1 unsaved=%v, e2 unsaved=%v", b.paneUnsaved("e1"), b.paneUnsaved("e2"))
+	}
+
+	disk := []byte("package auth\n\nfunc SignIn() {}\n")
+	ep2 := b.ensureEditor(b.session("s1").PaneByID("e2"))
+	b.showFile(ep2.file, disk)
+	if got := bufferText(ep2.file.st.Buffer); got != "// two\npackage auth\n\nfunc SignIn() {}\n" || ep2.file.hash != "h2" {
+		t.Fatalf("e2 restored %q (hash %q)", got, ep2.file.hash)
+	}
+	ep1 := b.ensureEditor(b.session("s1").PaneByID("e1"))
+	b.showFile(ep1.file, disk)
+	if got := bufferText(ep1.file.st.Buffer); got != string(disk) || ep1.file.st.Buffer.Modified() {
+		t.Fatalf("e1, its edit discarded, shows %q (modified %v)", got, ep1.file.st.Buffer.Modified())
 	}
 }
 
@@ -388,7 +476,7 @@ func TestLoadBackupIgnoresLegacySideFilesViewsAndPreservesUnsaved(t *testing.T) 
 	if a.side.views["s1"] != nil {
 		t.Fatalf("legacy sideFiles view was not ignored: %+v", a.side.views["s1"])
 	}
-	if v := a.side.views["s2"]; v == nil || v.kind != sideChanges {
+	if v := a.side.views["s2"]; v == nil || !v.open {
 		t.Fatalf("sideChanges view was not restored: %+v", v)
 	}
 	if len(a.side.backup.unsaved) != 5 {
@@ -433,7 +521,7 @@ func TestLoadBackupIgnoresLegacySideFilesViewsAndPreservesUnsaved(t *testing.T) 
 		t.Fatal("shadowed legacy sideFiles entry was not removed when editor entry restored")
 	}
 	// Reopening both.go cleanly must not resurrect the old legacy text.
-	fvFresh := &fileView{pane: "e3", path: "/tmp/demo/both.go", rel: "both.go"}
+	fvFresh := &editorFile{pane: "e3", path: "/tmp/demo/both.go", rel: "both.go"}
 	a.showFile(fvFresh, []byte("package both // saved\n"))
 	if got := bufferText(fvFresh.st.Buffer); got != "package both // saved\n" || fvFresh.st.Buffer.Modified() {
 		t.Fatalf("reopened both.go resurrected stale text %q (modified=%v)", got, fvFresh.st.Buffer.Modified())
@@ -467,7 +555,7 @@ func TestBackupMultiSessionEditorsAndChangesViews(t *testing.T) {
 	// Changes Diff Viewer open on s1 with a dirty diff.
 	s1 = a.session("s1")
 	s1.Panes[0].Git = &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main"}
-	a.side.views = map[string]*sideView{"s1": {kind: sideChanges}}
+	a.side.views = map[string]*sideView{"s1": {open: true}}
 	scope := changesScope(&s1.Panes[0], git.BaseHead)
 	a.side.changes.base = git.BaseHead
 	sf := &sideFile{pane: "a", scope: scope, root: "/tmp/demo", f: proto.GitFile{Path: "diff.go"}}
@@ -491,7 +579,7 @@ func TestBackupMultiSessionEditorsAndChangesViews(t *testing.T) {
 
 	// Reload in a fresh App instance.
 	b := newApp()
-	if len(b.side.views) != 1 || b.side.views["s1"] == nil || b.side.views["s1"].kind != sideChanges {
+	if len(b.side.views) != 1 || b.side.views["s1"] == nil || !b.side.views["s1"].open {
 		t.Fatalf("restored views = %+v, want only s1 sideChanges", b.side.views)
 	}
 	if len(b.side.backup.unsaved) != 3 {

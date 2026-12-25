@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -296,6 +297,256 @@ func TestEditorSessionCloseGuardMultiEditorsDiffViewerAndConfirmations(t *testin
 			t.Fatal("session still open after worktree choice")
 		}
 	})
+}
+
+// Don't Save discards the edits as the session closes, not before: a
+// question after it, of the worktree or of the program the session runs,
+// may still cancel the close, and the edits stay.
+func TestDontSaveKeepsEditsUntilTheCloseIsCertain(t *testing.T) {
+	const edited = "// keep\npackage auth\n\nfunc SignIn() {}\n"
+	backed := func(a *App, path string) bool {
+		for _, u := range a.backupNow().Unsaved {
+			if u.Path == path {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("cancel at the worktree question", func(t *testing.T) {
+		a := testApp(t)
+		drain := pumpUpdates(a)
+		a.set.ConfirmClose = false
+		s, fv := withEditorPane(a, "e1", "/tmp/wt/auth.go", "auth.go", false)
+		s.Worktree = &proto.Worktree{Path: "/tmp/wt", Branch: "feat", Main: "/tmp/repo"}
+		cl, stop := projectClient(t, func(method string, _ json.RawMessage) (any, error) {
+			if method == "worktree.check" {
+				return proto.WorktreeCheck{Path: "/tmp/wt", Branch: "feat", Merged: true}, nil
+			}
+			return true, nil
+		})
+		defer stop()
+		a.local().cl = cl
+
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.Frame()
+		fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// keep\n"})
+		a.closeSession(s.ID, true)
+		tt.Frame()
+		if err := tt.Click(locales.ViewerDontSave()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		drain(t, func() bool { return a.confirm != nil })
+		tt.Frame()
+		if a.confirm == nil || a.confirm.title != locales.WorktreeRemoveTitle("demo") {
+			t.Fatalf("confirm = %+v, want the worktree question", a.confirm)
+		}
+		if !fv.st.Buffer.Modified() {
+			t.Fatal("Don't Save discarded the edits before the worktree question was answered")
+		}
+		if err := tt.Click(locales.CommonCancel()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.session("s1") == nil {
+			t.Fatal("Cancel at the worktree question closed the session")
+		}
+		if got := bufferText(fv.st.Buffer); got != edited || !fv.st.Buffer.Modified() {
+			t.Fatalf("Cancel at the worktree question lost the edits: %q (modified %v)", got, fv.st.Buffer.Modified())
+		}
+		if !backed(a, "/tmp/wt/auth.go") {
+			t.Fatal("the edits kept are not backed up")
+		}
+		// Closing again asks to save again.
+		a.closeSession(s.ID, true)
+		if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("auth.go") {
+			t.Fatalf("closing again asked %+v", a.confirm)
+		}
+	})
+
+	t.Run("cancel, then confirm, at the busy question", func(t *testing.T) {
+		a := testApp(t)
+		a.set.ConfirmClose = true
+		s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+		s.Process, s.Status = "claude", proto.Working
+		closed := make(chan string, 2)
+		cl, stop := projectClient(t, func(method string, raw json.RawMessage) (any, error) {
+			if method == "close" {
+				var p proto.CloseParams
+				_ = json.Unmarshal(raw, &p)
+				closed <- p.ID
+			}
+			return true, nil
+		})
+		defer stop()
+		a.local().cl = cl
+
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.Frame()
+		fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// keep\n"})
+		dontSave := func() {
+			t.Helper()
+			a.run("session.close", nil)
+			tt.Frame()
+			if err := tt.Click(locales.ViewerDontSave()); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.confirm == nil || a.confirm.title != locales.ConfirmCloseTitle("demo") {
+				t.Fatalf("confirm = %+v, want the busy question", a.confirm)
+			}
+		}
+
+		dontSave()
+		if err := tt.Click(locales.CommonCancel()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.session("s1") == nil || bufferText(fv.st.Buffer) != edited || !fv.st.Buffer.Modified() {
+			t.Fatalf("Cancel at the busy question lost the session or its edits: %q", bufferText(fv.st.Buffer))
+		}
+
+		dontSave()
+		if err := tt.Click(locales.ActionCloseSession()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got := recv(t, closed, "close"); got != "s1" {
+			t.Fatalf("closed %q, want s1", got)
+		}
+		if a.session("s1") != nil {
+			t.Fatal("the session stayed open")
+		}
+		// Discarded, not kept as a pane closed without asking keeps its edits.
+		if backed(a, "/tmp/demo/internal/auth.go") {
+			t.Fatalf("the edits the user said not to save stayed backed up: %+v", a.side.backup.unsaved)
+		}
+	})
+}
+
+// An Editor Pane whose text has not loaded, as its file can't be read,
+// still has the edit backed up of its file to save: it shows the unsaved
+// dot and closing it asks first. Saving it with its host away says so.
+func TestUnloadedEditorPaneGuardsItsBackedUpEdit(t *testing.T) {
+	a := testApp(t)
+	a.set.ConfirmClose = false
+	const file = "/tmp/demo/locked.go"
+	s := a.session("s1")
+	s.Panes[1] = proto.Pane{ID: "e1", File: file, Rel: "locked.go", Dir: "/tmp/demo", Status: proto.Idle}
+	var l *proto.Layout
+	s.Layout = l.Split("a", "e1", "right", 0.5)
+	fv := a.ensureEditor(&s.Panes[1]).file
+	fv.fetched, fv.err = time.Now(), "permission denied"
+	u := unsavedText{Kind: editorFiles, Pane: "e1", Path: file, Hash: "h", Text: "// backed up\n"}
+	a.side.backup.unsaved = map[string]unsavedText{u.key(): u}
+
+	if a.editors["e1"] == nil || fv.st != nil {
+		t.Fatal("precondition: the pane's editor exists with no text loaded")
+	}
+	if !a.paneUnsaved("e1") {
+		t.Fatal("an unloaded pane with an edit backed up shows no unsaved dot")
+	}
+	if ts := a.editorTargets("e1"); len(ts) != 1 || !ts[0].dirty() {
+		t.Fatalf("editorTargets = %+v, want the edit backed up", ts)
+	}
+	n := 0
+	for _, b := range a.backupNow().Unsaved {
+		if b.Path == file {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("backed up %d copies of the edit, want 1", n)
+	}
+
+	tt := ui.NewTester(a.view, 1280, 720)
+	tt.Frame()
+	// Save with the host away: said, and the pane stays.
+	a.closePane(s, "e1", true)
+	tt.Frame()
+	if a.confirm == nil || a.confirm.title != locales.ViewerSaveOne("locked.go") {
+		t.Fatalf("closing asked %+v", a.confirm)
+	}
+	if err := tt.Click(locales.ViewerSave()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	want := locales.ViewerSaveFailed("locked.go", locales.HostNotConnected(a.local().label()))
+	if !tt.HasText(want) && !strings.Contains(a.pendingToast, want) {
+		t.Fatalf("no toast %q; texts %q", want, tt.Texts())
+	}
+	if s.PaneByID("e1") == nil || !a.paneUnsaved("e1") {
+		t.Fatal("a Save that could not write closed the pane or dropped its edit")
+	}
+
+	// Don't Save: the pane closes, its edit with it.
+	a.closePane(s, "e1", true)
+	tt.Frame()
+	if err := tt.Click(locales.ViewerDontSave()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if s.PaneByID("e1") != nil {
+		t.Fatal("Don't Save did not close the pane")
+	}
+	if len(a.side.backup.unsaved) != 0 {
+		t.Fatalf("Don't Save kept the edit: %+v", a.side.backup.unsaved)
+	}
+}
+
+// Close never takes the place of a question that shows: not the user's
+// keys, nor a program's through kero do.
+func TestCloseDoesNotReplaceAnOpenQuestion(t *testing.T) {
+	a := testApp(t)
+	s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// dirty\n"})
+	a.setFocus(s, "e1")
+	other := &confirmation{open: true, title: "another question", action: "OK", run: func() {}}
+	a.confirm = other
+
+	for _, id := range []string{"pane.close", "session.close"} {
+		a.run(id, nil)
+		if a.confirm != other {
+			t.Fatalf("%s replaced the question with %+v", id, a.confirm)
+		}
+	}
+	a.from = a.local()
+	a.run("pane.close", nil)
+	a.from = nil
+	if a.confirm != other {
+		t.Fatalf("kero do's pane.close replaced the question with %+v", a.confirm)
+	}
+	if s.PaneByID("e1") == nil || !fv.st.Buffer.Modified() {
+		t.Fatal("Close behind a question closed the pane or dropped its edits")
+	}
+}
+
+// Pin Pane is an action: it pins the focused Preview Editor Pane, and
+// leaves any other pane be.
+func TestPinPaneAction(t *testing.T) {
+	cl, pins := pinRecorder(t)
+	a := testApp(t)
+	a.local().cl = cl
+	s, _ := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", true)
+
+	a.setFocus(s, "a")
+	a.run("pane.pin", nil)
+	if !s.PaneByID("e1").Preview {
+		t.Fatal("pane.pin in a terminal pinned another pane")
+	}
+	a.setFocus(s, "e1")
+	a.run("pane.pin", nil)
+	if s.PaneByID("e1").Preview {
+		t.Fatal("pane.pin left the focused Preview Editor Pane a Preview one")
+	}
+	if got := recv(t, pins, "pane.pin"); got.ID != "e1" {
+		t.Fatalf("pane.pin pinned %q, want e1", got.ID)
+	}
+	if actionTitle("pane.pin") != locales.PanePin() {
+		t.Errorf("pane.pin's title = %q, want %q", actionTitle("pane.pin"), locales.PanePin())
+	}
 }
 
 func TestEditorOnlySessionAndLastPaneClose(t *testing.T) {

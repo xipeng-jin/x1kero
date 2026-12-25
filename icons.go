@@ -31,7 +31,6 @@ func icon(shapes string) *ui.SVG {
 var (
 	sidebarIcon      = glyph("f7-sidebar-left")
 	sidebarRightIcon = glyph("f7-sidebar-right")
-	fileIcon         = glyph("f7-doc")
 	newFileIcon      = glyph("f7-doc-badge-plus")
 	newFolderIcon    = glyph("f7-folder-badge-plus")
 	plusIcon         = glyph("f7-plus")
@@ -92,9 +91,6 @@ func programIcon(p *proto.Pane) *ui.SVG {
 	if p.Browser() {
 		return globeIcon
 	}
-	if p.Editor() {
-		return fileIcon
-	}
 	for _, name := range []string{p.Agent, p.Process, p.Runtime} {
 		if i := programIcons[name]; i != nil {
 			return i
@@ -123,7 +119,7 @@ func programColor(pal *palette, p *proto.Pane) ui.Color {
 			return col
 		}
 		return pal.text
-	case p.Process != "", p.Browser(), p.Editor():
+	case p.Process != "", p.Browser():
 		return pal.textMuted
 	}
 	return pal.textFaint

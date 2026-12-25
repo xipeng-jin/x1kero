@@ -22,7 +22,7 @@ import (
 // The Files tab is the tree of the worktree of the pane the user is in,
 // else of its directory, as kerod lists it (fs.list), a folder at a time
 // as the user unfolds it: what git ignores shows faded, and .git not at
-// all. A click on a file opens it in the viewer, as text the user edits
+// all. A click on a file opens it in an Editor Pane, as text the user edits
 // (edits.go), which follows the file as it changes.
 
 // filesState is the Files tab's.
@@ -86,8 +86,8 @@ type fileItem struct {
 // types its path there (insertPath).
 type fileDrag struct{ host, path string }
 
-// fileView is an Editor Pane's file state and text buffer.
-type fileView struct {
+// editorFile is an Editor Pane's file state and text buffer.
+type editorFile struct {
 	pane  string // the Editor Pane's ID
 	path  string // on the host
 	rel   string // in the Files' root, which its header shows
@@ -103,7 +103,7 @@ type fileView struct {
 	fetched             time.Time
 }
 
-// maxView bounds the files the viewer shows as text.
+// maxView bounds the files an Editor Pane shows as text.
 const maxView = 4 << 20
 
 // filesKey keys a path of a host.
@@ -457,7 +457,7 @@ func (a *App) fetchDir(h *host, dir string, ignored bool, stamp string) *dirList
 // refreshFile reads fv's file again as its worktree changes, and every
 // few seconds while an agent works, unless the user has edits of it to
 // save, which it reports.
-func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *fileView) (editing bool) {
+func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *editorFile) (editing bool) {
 	h := a.hostOf(fv.pane)
 	stamp := ""
 	if p := withGit(s, s.PaneByID(fv.pane)); p != nil {
@@ -477,7 +477,7 @@ func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *fileView) (editin
 // fileBody is a file's text in its editor, or what says why it shows
 // none. With ref, an Editor Pane's handle, what shows takes the pane's
 // keyboard: the editor, or the column around what it says.
-func (a *App) fileBody(c *ui.Context, pal *palette, fv *fileView, theme *editor.Theme, ref *ui.Handle) {
+func (a *App) fileBody(c *ui.Context, pal *palette, fv *editorFile, theme *editor.Theme, ref *ui.Handle) {
 	h := a.hostOf(fv.pane)
 	say := func(fn func()) {
 		box := ui.Column(c.Key("msg")).Grow(1).MinHeight(0).AlignSelf(ui.Stretch)
@@ -512,9 +512,9 @@ func (a *App) fileBody(c *ui.Context, pal *palette, fv *fileView, theme *editor.
 	}
 }
 
-// loadFile reads a file of the viewer: its text into its editor, anew for
+// loadFile reads an Editor Pane's file: its text into its editor, anew for
 // its first, else as an edit, so that it stays scrolled where it was.
-func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
+func (a *App) loadFile(cl *client.Client, fv *editorFile, stamp string) {
 	fv.busy = true
 	filePath := fv.path
 	go func() {
@@ -527,7 +527,7 @@ func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
 			data = r.Data
 		}
 		a.update(func() {
-			if !a.fileViewLive(fv) {
+			if !a.editorFileLive(fv) {
 				fv.busy = false
 				return
 			}
@@ -554,12 +554,12 @@ func (a *App) loadFile(cl *client.Client, fv *fileView, stamp string) {
 
 // showFile puts a file as read in its Editor Pane, and with its first
 // text the user's edit of it backed up as the app last quit, if any.
-func (a *App) showFile(fv *fileView, data []byte) {
+func (a *App) showFile(fv *editorFile, data []byte) {
 	first := fv.st == nil
 	fv.hash = git.Hash(data)
 	showFileText(fv, string(data))
 	if first {
-		a.restoreEdit(editorFiles, a.hostOf(fv.pane), "", fv.path, fv.st.Buffer, &fv.hash)
+		a.restoreEditorEdit(a.hostOf(fv.pane), fv)
 	}
 	// The text as loaded, edits restored and all, is no edit of the user's
 	// (pinOnEdit).
@@ -569,10 +569,10 @@ func (a *App) showFile(fv *fileView, data []byte) {
 }
 
 // editorPane is the app's side of an Editor Pane: its file's text, which
-// it reads and saves as the viewer does its file, the host it was opened
-// on, and whether its editor had the keyboard as last built.
+// it reads and saves, the host it was opened on, and whether its editor
+// had the keyboard as last built.
 type editorPane struct {
-	file    *fileView
+	file    *editorFile
 	host    string
 	focused bool
 	// version is its text's Buffer.Version as last built, or as it loaded
@@ -636,7 +636,7 @@ func (a *App) ensureEditor(p *proto.Pane) *editorPane {
 		ep = nil
 	}
 	if ep == nil {
-		ep = &editorPane{file: &fileView{pane: p.ID, path: p.File}, host: a.hostOf(p.ID).name}
+		ep = &editorPane{file: &editorFile{pane: p.ID, path: p.File}, host: a.hostOf(p.ID).name}
 		a.editors[p.ID] = ep
 	}
 	if ep.file.path == p.File {
@@ -680,22 +680,30 @@ func (a *App) focusedEditor(s *proto.Session) *editorPane {
 	return nil
 }
 
-// paneUnsaved tells that a pane has edits to save: an Editor Pane's text
-// (including an un-restored hot-exit backup in an unselected session).
-func (a *App) paneUnsaved(id string) bool {
-	if ep := a.editors[id]; ep != nil {
-		return a.editorTarget(ep).dirty()
+// loadedEditor returns an Editor Pane's state once its text has loaded,
+// nil before: until then, as in a session not yet shown since launch, or
+// while its file can't be read, what it has to save is the edit backed up
+// of its file, if any (backupEditFor).
+func (a *App) loadedEditor(id string) *editorPane {
+	if ep := a.editors[id]; ep != nil && ep.file.st != nil {
+		return ep
 	}
-	if p := a.paneOf(id); p != nil && p.Editor() {
-		_, _, ok := a.backupEditFor(p)
-		return ok
-	}
-	return false
+	return nil
 }
 
-// fileViewLive reports whether fv is still an open Editor Pane's, so that
+// paneUnsaved tells that a pane has edits to save: an Editor Pane's text,
+// or the edit backed up of its file while no text of it has loaded.
+func (a *App) paneUnsaved(id string) bool {
+	if ep := a.loadedEditor(id); ep != nil {
+		return a.editorTarget(ep).dirty()
+	}
+	_, _, ok := a.backupEditFor(a.paneOf(id))
+	return ok
+}
+
+// editorFileLive reports whether fv is still an open Editor Pane's, so that
 // a read of it that comes after it went is dropped.
-func (a *App) fileViewLive(fv *fileView) bool {
+func (a *App) editorFileLive(fv *editorFile) bool {
 	ep := a.editors[fv.pane]
 	return ep != nil && ep.file == fv
 }
@@ -734,7 +742,7 @@ func (a *App) pinOnEdit(c *ui.Context, p *proto.Pane, ep *editorPane) {
 }
 
 // paneEditor is an Editor Pane: its header over its file's text, which it
-// reads again as the viewer does; it reports whether the pane is being
+// reads again as it changes; it reports whether the pane is being
 // dragged by its title.
 func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
 	ep := a.ensureEditor(p)
@@ -760,7 +768,7 @@ func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto
 // editorHeader is an Editor Pane's header, as a terminal's is: its file's
 // icon and name, italic while the pane is a Preview one, which a double
 // click pins, and its folder; then the file's buttons by the pane's.
-func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, fv *fileView, f paneFrame) (dragging bool) {
+func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, fv *editorFile, f paneFrame) (dragging bool) {
 	dir, name := path.Split(p.Rel)
 	if name == "" {
 		name = p.PaneName()
@@ -801,7 +809,7 @@ func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *pro
 }
 
 // refreshFileLanguage updates fv's syntax language from its current filename.
-func refreshFileLanguage(fv *fileView) {
+func refreshFileLanguage(fv *editorFile) {
 	if fv == nil || fv.st == nil || fv.st.Buffer == nil {
 		return
 	}
@@ -812,8 +820,8 @@ func refreshFileLanguage(fv *fileView) {
 	fv.st.Buffer.SetLanguage(editor.LanguageFor(name))
 }
 
-// showFileText puts a file's text in its viewer's editor, as saved.
-func showFileText(fv *fileView, text string) {
+// showFileText puts a file's text in its Editor Pane's editor, as saved.
+func showFileText(fv *editorFile, text string) {
 	if fv.st == nil {
 		fv.st = &editor.State{Buffer: editor.NewBuffer(text)}
 		refreshFileLanguage(fv)
