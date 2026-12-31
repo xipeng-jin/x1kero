@@ -32,6 +32,7 @@ type treeItem struct {
 	*treeNode
 	depth int
 	open  bool
+	git   proto.GitFile
 }
 
 // fileTree makes the tree of a list's files, in their order.
@@ -74,7 +75,7 @@ func treeItems(nodes []*treeNode, closed func(dir string) bool) []treeItem {
 	walk = func(nodes []*treeNode, depth int) {
 		for _, n := range nodes {
 			open := n.file < 0 && !closed(n.path)
-			items = append(items, treeItem{n, depth, open})
+			items = append(items, treeItem{treeNode: n, depth: depth, open: open})
 			if open {
 				walk(n.kids, depth+1)
 			}
@@ -85,13 +86,29 @@ func treeItems(nodes []*treeNode, closed func(dir string) bool) []treeItem {
 }
 
 // changesTree is the tree of the files the Changes tab lists.
-func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
+func (a *App) changesTree(scope string, frameFn func() *changesFrame) {
 	ch := &a.side.changes
-	res, scope := cf.list, cf.scope
-	if ch.treeOf != res {
-		ch.tree, ch.treeOf = fileTree(res.Files), res
-	}
-	items := treeItems(ch.tree, func(dir string) bool { return ch.treeClosed[scope+"|"+dir] })
+	var cachedOf *proto.GitChanges
+	var cachedTree []*treeNode
+
+	itemsMemo := ui.NewMemoFunc(func() []treeItem {
+		closed := ch.treeClosedSignal().Get()
+		cf := frameFn()
+		if cf == nil || cf.list == nil {
+			return nil
+		}
+		res := cf.list
+		if cachedOf != res {
+			cachedTree, cachedOf = fileTree(res.Files), res
+		}
+		items := treeItems(cachedTree, func(dir string) bool { return closed[scope+"|"+dir] })
+		for i := range items {
+			if idx := items[i].file; idx >= 0 && idx < len(res.Files) {
+				items[i].git = res.Files[idx]
+			}
+		}
+		return items
+	}, nil)
 
 	// The file there, while the viewer shows the diffs: the one whose diff
 	// is at the top; at the end of the list, where the file chosen last
@@ -99,14 +116,15 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 	currentFile := func() string {
 		ch.scrollSignal().Get()
 		ch.listSignal().Get()
+		cf := frameFn()
 		cur := ""
 		if ch.diffScope == scope && ch.diffList != nil {
 			first, last := ch.diffList.Visible()
 			if first >= 0 && first < len(ch.diffRows) {
 				cur = ch.diffRows[first].f.Path
 			}
-			if ch.picked != "" && ch.diffList.AtEnd() {
-				for i, f := range res.Files {
+			if ch.picked != "" && ch.diffList.AtEnd() && cf != nil && cf.list != nil {
+				for i, f := range cf.list.Files {
 					if f.Path == ch.picked && i < len(ch.diffHeads) && ch.diffHeads[i] >= first && ch.diffHeads[i] <= last {
 						cur = f.Path
 					}
@@ -116,18 +134,18 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 		return cur
 	}
 
-	h := a.hostOf(cf.pane.ID)
 	drag := func(row ui.Element, rel string) {
-		if res.Root == "" {
+		cf := ui.Untrack(frameFn)
+		if cf == nil || cf.list == nil || cf.list.Root == "" || cf.pane == nil {
 			return
 		}
+		h := a.hostOf(cf.pane.ID)
 		if h.windows() {
 			rel = strings.ReplaceAll(rel, "/", `\`)
 		}
-		row.Drag(fileDrag{host: h.name, path: h.joinPath(res.Root, rel)})
+		row.Drag(fileDrag{host: h.name, path: h.joinPath(cf.list.Root, rel)})
 	}
-	sid := s.ID
-	tl := ui.List(items, func(it treeItem) treeKey {
+	tl := ui.List(itemsMemo, func(it treeItem) treeKey {
 		return treeKey{it.path, it.file < 0}
 	}, func(it treeItem, _ ui.ListRow) {
 		if it.file < 0 {
@@ -145,7 +163,7 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 			drag(row, it.path)
 			return
 		}
-		f := res.Files[it.file]
+		f := it.git
 		row := a.treeFile(it, f, func() bool { return f.Path == currentFile() }, func() {
 			ch.picked = f.Path
 			a.focusViewer()
@@ -155,7 +173,7 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 				return
 			}
 			ch.reveal = f.Path
-			if curSess := a.session(sid); curSess != nil {
+			if curSess := a.workSession(); curSess != nil {
 				a.openView(curSess)
 			}
 		})
@@ -166,7 +184,7 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 	ui.Watch(currentFile, func(cur, _ string) {
 		if cur != ch.current {
 			ch.current = cur
-			for i, it := range items {
+			for i, it := range itemsMemo.Peek() {
 				if it.file >= 0 && it.path == cur {
 					tl.ScrollTo(i, 0)
 				}

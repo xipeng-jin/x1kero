@@ -437,12 +437,12 @@ func (a *App) browserBar(sid, pid string, e *webEntry, f paneFrame) ui.Element {
 		// as one row of buttons.
 		ui.Row().Key("buttons").Style(style.Align(style.Center)).Children(func() {
 			a.paneControls(sid, pid, f.showControls, f.multi)
-			if f.top && f.right {
-				a.showRightButton()
+			if f.top && f.right != nil {
+				ui.Show(f.right, a.showRightButton)
 			}
 		})
-		if f.top && f.right {
-			a.controlsRoom(2)
+		if f.top && f.right != nil {
+			ui.Show(f.right, func() { a.controlsRoom(2) })
 		}
 	})
 	return h

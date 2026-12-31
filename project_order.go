@@ -104,16 +104,16 @@ func insertionIndex(from, place int) int {
 // its host: over it, the place the project would go to is before the group
 // or after it, by which half of the group the pointer is in; let go, it
 // moves there.
-func (a *App) projectTarget(grp ui.Element, g group) {
-	if g.project.ID == "" {
+func (a *App) projectTarget(grp ui.Element, h *host, projectID string) {
+	if projectID == "" {
 		return
 	}
 	updatePlace := func(d projectDrag, y float32) {
-		if d.host != g.host {
+		if d.host != h {
 			return
 		}
-		ids := a.hostProjects(g.host)
-		here := slices.Index(ids, g.project.ID)
+		ids := a.hostProjects(h)
+		here := slices.Index(ids, projectID)
 		if here < 0 {
 			return
 		}
@@ -131,7 +131,7 @@ func (a *App) projectTarget(grp ui.Element, g group) {
 		}
 	}
 	grp.OnDragOver(func(d projectDrag, over bool) {
-		if d.host != g.host {
+		if d.host != h {
 			return
 		}
 		if !over {
@@ -143,11 +143,11 @@ func (a *App) projectTarget(grp ui.Element, g group) {
 		updatePlace(d, at.Y-grp.Bounds().Y)
 	})
 	grp.OnDrop(func(d projectDrag, at ui.Point) {
-		if d.host != g.host {
+		if d.host != h {
 			return
 		}
-		ids := a.hostProjects(g.host)
-		here := slices.Index(ids, g.project.ID)
+		ids := a.hostProjects(h)
+		here := slices.Index(ids, projectID)
 		from := slices.Index(ids, d.id)
 		b := grp.Bounds()
 		place := here
@@ -155,7 +155,7 @@ func (a *App) projectTarget(grp ui.Element, g group) {
 			place++
 		}
 		a.projMove.at = -1
-		a.projMove.atSig.Set(0)
+		a.projMove.atSignal().Set(0)
 		if from >= 0 && here >= 0 && place != from && place != from+1 {
 			a.moveProject(d.id, insertionIndex(from, place))
 		}
@@ -191,34 +191,47 @@ func (a *App) projectMenu(m *ui.Menu, g group) {
 // insertionLine shows, in a group of the host whose project is dragged,
 // the place the project would go to: a line in the gap above the group, or
 // below the host's last.
-func (a *App) insertionLine(g group, gi int) {
-	if g.project.ID == "" {
+func (a *App) insertionLine(h *host, projectID string, firstFn func() bool) {
+	if projectID == "" {
 		return
 	}
-	ui.Dynamic(func() {
+	place := func() int {
 		at := a.projMove.atSignal().Get() - 1
-		if at < 0 || a.projMove.host != g.host {
-			return
+		if at < 0 || a.projMove.host != h {
+			return 0
 		}
-		ids := a.hostProjects(g.host)
-		here := slices.Index(ids, g.project.ID)
+		ids := a.hostProjects(h)
+		here := slices.Index(ids, projectID)
 		if here < 0 {
-			return
+			return 0
 		}
 		switch {
 		case at == here:
-			// In the middle of the margin above the header.
-			top := float32(18)
-			if gi == 0 {
-				top = 2
-			}
-			ui.Box().Key("insertion").Style(
-				s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(top/2-1), s.Height(2), s.Radius(1), s.Background(cAccent),
-			).PassThrough(true)
+			return 1
 		case at == len(ids) && here == len(ids)-1:
-			ui.Box().Key("insertion").Style(
-				s.Position(s.Absolute), s.Left(4), s.Right(4), s.Bottom(-10), s.Height(2), s.Radius(1), s.Background(cAccent),
-			).PassThrough(true)
+			return 2
 		}
+		return 0
+	}
+	ui.Show(func() bool { return place() == 1 }, func() {
+		ui.Box().Key("insertion-top").Style(
+			s.Position(s.Absolute),
+			s.Left(4),
+			s.Right(4),
+			s.Top(func() s.Length {
+				if firstFn() {
+					return s.Px(0)
+				}
+				return s.Px(8)
+			}),
+			s.Height(2),
+			s.Radius(1),
+			s.Background(cAccent),
+		).PassThrough(true)
+	})
+	ui.Show(func() bool { return place() == 2 }, func() {
+		ui.Box().Key("insertion-bottom").Style(
+			s.Position(s.Absolute), s.Left(4), s.Right(4), s.Bottom(-10), s.Height(2), s.Radius(1), s.Background(cAccent),
+		).PassThrough(true)
 	})
 }

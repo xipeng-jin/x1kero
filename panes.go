@@ -274,9 +274,9 @@ func layoutAtPath(l *proto.Layout, path string) *proto.Layout {
 }
 
 // panes shows a session's panes in their layout: the zoomed one alone.
-// right tells that they reach the window's right edge, which the side
+// right reports whether they reach the window's right edge, which the side
 // panel takes while it shows.
-func (a *App) panes(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid string, right bool) {
+func (a *App) panes(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid string, right func() bool) {
 	ui.DynamicOn(func() string {
 		a.stateSt().Get()
 		return layoutShapeKey(a.session(sid))
@@ -300,7 +300,7 @@ func (a *App) panes(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, si
 	})
 }
 
-func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid string, l *proto.Layout, path string, top, left, right bool) {
+func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid string, l *proto.Layout, path string, top, left bool, right func() bool) {
 	if l.Leaf() {
 		a.paneCard(barReader, chromeFn, sid, l.Pane, top, left, right, true)
 		return
@@ -328,6 +328,10 @@ func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrom
 	box.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
 	a.bindRef(key, box)
 	box.Children(func() {
+		var rightA func() bool
+		if !l.Row {
+			rightA = right
+		}
 		ui.Column().Key("a").Style(
 			style.Grow(ratioOf),
 			style.Basis(0),
@@ -335,7 +339,7 @@ func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrom
 			style.MinHeight(0),
 			style.Align(style.Stretch),
 		).Children(func() {
-			a.layoutNode(barReader, chromeFn, sid, l.A, path+"a", top, left, right && !l.Row)
+			a.layoutNode(barReader, chromeFn, sid, l.A, path+"a", top, left, rightA)
 		})
 		a.divider(sid, path, l.Row, key)
 		ui.Column().Key("b").Style(
@@ -460,7 +464,7 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 // right tell that it touches the window's edges, where the header drags
 // the window, keeps clear of the traffic lights on macOS, and keeps room
 // for the window controls elsewhere (controlsRoom).
-func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid, pid string, top, left, right, multi bool) {
+func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid, pid string, top, left bool, right func() bool, multi bool) {
 	s := a.session(sid)
 	if s == nil {
 		return
@@ -815,7 +819,8 @@ func (a *App) movePane(sid, pane, target string, zone dropZone) {
 type paneFrame struct {
 	barReader        ui.Reader[ui.TitleBar]
 	chromeFn         func() chrome
-	top, left, right bool
+	top, left        bool
+	right            func() bool
 	multi            bool
 	focused, hovered func() bool
 	dragging         *ui.Signal[bool]
@@ -859,9 +864,8 @@ func (a *App) paneTop(sid, pid string, f paneFrame, parts headerParts) {
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Gap(8),
-		style.Dynamic(func() style.Attr {
-			return style.Padding(0, 10, 0, a.headerStart(f))
-		}),
+		style.PaddingRight(10),
+		style.PaddingLeft(func() float32 { return a.headerStart(f) }),
 	)
 	focusThis := func() {
 		if cur := a.session(sid); cur != nil && (a.focusOf(cur) != pid || a.side.focused) {
@@ -931,12 +935,12 @@ func (a *App) paneTop(sid, pid string, f paneFrame, parts headerParts) {
 				parts.tools(f.showControls)
 			}
 			a.paneControls(sid, pid, f.showControls, f.multi)
-			if f.top && f.right {
-				a.showRightButton()
+			if f.top && f.right != nil {
+				ui.Show(f.right, a.showRightButton)
 			}
 		})
-		if f.top && f.right {
-			a.controlsRoom(8)
+		if f.top && f.right != nil {
+			ui.Show(f.right, func() { a.controlsRoom(8) })
 		}
 	})
 }
@@ -1069,13 +1073,8 @@ func (a *App) sidebarButtons(barReader ui.Reader[ui.TitleBar], chromeFn func() c
 			style.Bottom(0),
 			style.Align(style.Center),
 			style.Gap(2),
-			style.Dynamic(func() style.Attr {
-				ch := chromeFn()
-				return style.Of(
-					style.Left(ch.buttonsLeft(barReader.Get())),
-					style.Opacity(1-2*ch.shown),
-				)
-			}),
+			style.Left(func() style.Length { return style.Px(chromeFn().buttonsLeft(barReader.Get())) }),
+			style.Opacity(func() float32 { return 1 - 2*chromeFn().shown }),
 		).Children(func() {
 			iconButtonFunc("show-sidebar", func() *ui.SVG { return sidebarIcon }, func() string {
 				return a.tipLive(locales.SidebarShow(), "sidebar.toggle")
@@ -1140,74 +1139,165 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 // already leads with the status icon, so the chips go without (icon false).
 func (a *App) paneChips(pid string, icon bool) {
 	c := ui.Current()
-	ui.Dynamic(func() {
+	agoTick := ui.NewSignal[int64](0)
+	var cancelTick func()
+	ui.Watch(func() bool {
+		a.stateSt().Get()
+		agoTick.Get()
+		p := a.paneOf(pid)
+		return p != nil && p.Status == proto.Working && p.Progress < 0
+	}, func(tick, _ bool) {
+		if cancelTick != nil {
+			cancelTick()
+			cancelTick = nil
+		}
+		if tick {
+			cancelTick = c.After(30*time.Second, func() { agoTick.Set(c.Now().UnixNano()) })
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancelTick != nil {
+			cancelTick()
+		}
+	})
+
+	paneState := func() (proto.Status, bool, int) {
+		a.stateSt().Get()
+		if p := a.paneOf(pid); p != nil {
+			return p.Status, p.Unread, p.Progress
+		}
+		return "", false, -1
+	}
+
+	ui.DynamicOn(func() string {
 		a.stateSt().Get()
 		p := a.paneOf(pid)
 		if p == nil {
-			return
+			return ""
 		}
 		switch p.Status {
 		case proto.Waiting:
-			msg := p.Message
-			if msg == "" {
-				msg = map[string]string{"permission": locales.PaneNeedsPermission(), "question": locales.PaneHasQuestion(), "auth": locales.PaneNeedsSignIn()}[p.Kind]
+			return "waiting"
+		case proto.Working:
+			return "working"
+		case proto.Failed:
+			return "failed"
+		case proto.Exited:
+			return "exited"
+		case proto.Idle:
+			if p.Message != "" {
+				return "idle-msg"
 			}
-			if msg == "" {
-				msg = locales.StatusNeedsYou()
-			}
+		}
+		return ""
+	}, func(kind string) {
+		switch kind {
+		case "waiting":
 			chip(palColor(func(pal *palette) style.Color { return pal.attnSoft }), cAttention, func() {
 				if icon {
-					statusIcon(p.Status, p.Unread, 11)
+					statusIconFunc(paneState, 11)
 				}
-				ui.Text(msg).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
+				ui.Text(func() string {
+					a.stateSt().Get()
+					p := a.paneOf(pid)
+					if p == nil {
+						return ""
+					}
+					if p.Message != "" {
+						return p.Message
+					}
+					if m := map[string]string{"permission": locales.PaneNeedsPermission(), "question": locales.PaneHasQuestion(), "auth": locales.PaneNeedsSignIn()}[p.Kind]; m != "" {
+						return m
+					}
+					return locales.StatusNeedsYou()
+				}).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
 			})
-		case proto.Working:
+		case "working":
 			chip(cChip, cTextMuted, func() {
 				if icon {
-					statusIconP(p.Status, false, p.Progress, 11)
+					statusIconFunc(func() (proto.Status, bool, int) {
+						st, _, prog := paneState()
+						return st, false, prog
+					}, 11)
 				}
-				label := ago(p.Since, c.Now())
-				if p.Progress >= 0 {
-					label = itoa(p.Progress) + "%"
-				}
-				if p.Message != "" {
-					label = p.Message + " · " + label
-				}
-				ui.Text(label).Style(style.FontSize(12), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
+				ui.Text(func() string {
+					a.stateSt().Get()
+					agoTick.Get()
+					p := a.paneOf(pid)
+					if p == nil {
+						return ""
+					}
+					label := ago(p.Since, c.Now())
+					if p.Progress >= 0 {
+						label = itoa(p.Progress) + "%"
+					}
+					if p.Message != "" {
+						label = p.Message + " · " + label
+					}
+					return label
+				}).Style(style.FontSize(12), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
 			})
-		case proto.Failed:
+		case "failed":
 			chip(palColor(func(pal *palette) style.Color { return pal.danger.Alpha(0.1) }), cDanger, func() {
 				if icon {
-					statusIcon(p.Status, true, 11)
+					statusIconFunc(func() (proto.Status, bool, int) {
+						st, _, _ := paneState()
+						return st, true, -1
+					}, 11)
 				}
-				msg := p.Message
-				if msg == "" {
-					msg = locales.StatusFailed()
-				}
-				ui.Text(msg).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
+				ui.Text(func() string {
+					a.stateSt().Get()
+					p := a.paneOf(pid)
+					if p == nil || p.Message == "" {
+						return locales.StatusFailed()
+					}
+					return p.Message
+				}).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
 			})
-		case proto.Exited:
+		case "exited":
 			chip(palColor(func(pal *palette) style.Color { return pal.danger.Alpha(0.1) }), cDanger, func() {
-				ui.Text(locales.PaneExited(itoa(p.ExitCode))).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true))
+				ui.Text(func() string {
+					a.stateSt().Get()
+					code := 0
+					if p := a.paneOf(pid); p != nil {
+						code = p.ExitCode
+					}
+					return locales.PaneExited(itoa(code))
+				}).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true))
 			})
 			button("restart-"+pid, locales.CommonRestart(), "", false, func() {
 				a.restartSession(pid)
 			})
-		case proto.Idle:
-			if p.Message != "" {
-				chip(cChip, cTextMuted, func() {
-					if icon {
-						statusIcon(p.Status, p.Unread, 11)
-					}
-					ui.Text(p.Message).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
-				})
-			}
-		}
-		if p.Process != "" && p.Status != proto.Exited {
+		case "idle-msg":
 			chip(cChip, cTextMuted, func() {
-				ui.Text(p.Process).Style(style.FontSize(12), style.SingleLine(true))
-			}).Tooltip(locales.PaneForegroundTip())
+				if icon {
+					statusIconFunc(paneState, 11)
+				}
+				ui.Text(func() string {
+					a.stateSt().Get()
+					if p := a.paneOf(pid); p != nil {
+						return p.Message
+					}
+					return ""
+				}).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(320))
+			})
 		}
+	})
+
+	ui.Show(func() bool {
+		a.stateSt().Get()
+		p := a.paneOf(pid)
+		return p != nil && p.Process != "" && p.Status != proto.Exited
+	}, func() {
+		chip(cChip, cTextMuted, func() {
+			ui.Text(func() string {
+				a.stateSt().Get()
+				if p := a.paneOf(pid); p != nil {
+					return p.Process
+				}
+				return ""
+			}).Style(style.FontSize(12), style.SingleLine(true))
+		}).Tooltip(locales.PaneForegroundTip())
 	})
 }
 

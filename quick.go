@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"math"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -389,8 +390,20 @@ func quickActionAllowed(id string) bool {
 // bindings. Disabling a native menu alone can pass a Control key through
 // to the shell (for example Ctrl+D, which would end it).
 func (a *App) quickShortcuts() {
-	ui.Dynamic(func() {
+	ui.DynamicOn(func() string {
 		a.setSt().Get()
+		var b strings.Builder
+		for _, act := range actions.All {
+			if quickActionAllowed(act.ID) {
+				continue
+			}
+			b.WriteString(act.ID)
+			b.WriteByte('=')
+			b.WriteString(a.accelerator(act))
+			b.WriteByte(';')
+		}
+		return b.String()
+	}, func(_ string) {
 		for _, act := range actions.All {
 			if quickActionAllowed(act.ID) {
 				continue

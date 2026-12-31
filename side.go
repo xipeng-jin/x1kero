@@ -806,12 +806,12 @@ func (a *App) changesNone(cf *changesFrame) bool {
 // which opens the diffs in the viewer, scrolled to it.
 func (a *App) changesSide() {
 	c := ui.Current()
+	ch := &a.side.changes
 	var cancelPoll func()
 	ui.WatchFunc(func() struct{} {
 		a.stateSt().Get()
 		a.selectedSignal().Get()
 		a.loadedSignal().Get()
-		ch := &a.side.changes
 		ch.baseSignal().Get()
 		ch.listSignal().Get()
 		ch.pollSignal().Get()
@@ -827,7 +827,6 @@ func (a *App) changesSide() {
 			return
 		}
 		cf := a.syncChanges(s, c.Now())
-		ch := &a.side.changes
 		if cf.title == "" && cf.list == nil && !(ch.err != "" && !ch.busy && ch.scope == cf.scope) && c.Now().Sub(ch.switched) <= 250*time.Millisecond {
 			cancelPoll = c.After(260*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		} else if cf.held {
@@ -842,66 +841,189 @@ func (a *App) changesSide() {
 		}
 	})
 
-	ui.Dynamic(func() {
+	frameMemo := ui.NewMemoFunc(func() *changesFrame {
 		a.stateSt().Get()
 		a.selectedSignal().Get()
 		a.loadedSignal().Get()
-		ch := &a.side.changes
 		ch.baseSignal().Get()
 		ch.listSignal().Get()
 		ch.pollSignal().Get()
-		ch.treeClosedSignal().Get()
-		a.side.viewsSignal().Get()
 		a.setSt().Get()
 		s := a.workSession()
 		if s == nil {
+			return nil
+		}
+		return a.changesFrameOf(s, c.Now())
+	}, nil)
+
+	type sideHeaderKey struct {
+		hasSession bool
+		title      string
+		detail     string
+	}
+	ui.DynamicOn(func() sideHeaderKey {
+		cf := frameMemo.Get()
+		if cf == nil {
+			return sideHeaderKey{}
+		}
+		return sideHeaderKey{hasSession: true, title: cf.title, detail: cf.detail}
+	}, func(k sideHeaderKey) {
+		if !k.hasSession {
 			return
 		}
-		cf := a.changesFrameOf(s, c.Now())
-		if cf.title != "" {
-			a.sideMessage(cf.title, cf.detail)
+		if k.title != "" {
+			a.sideMessage(k.title, k.detail)
 			return
 		}
-		list := cf.list
 		ui.Column().Key("bases").Style(style.NoShrink(true), style.Padding(0, 12, 6, 12), style.Gap(6), style.Align(style.Stretch)).Children(func() {
-			if len(cf.bases) > 1 {
-				segmentedField("base", ch.baseSignal().Get, cf.bases, cf.labels, true, func(v string) {
+			ui.DynamicOn(func() string {
+				cf := frameMemo.Get()
+				if cf == nil || len(cf.bases) <= 1 {
+					return ""
+				}
+				return strings.Join(cf.bases, "|")
+			}, func(basesKey string) {
+				if basesKey == "" {
+					return
+				}
+				cf := ui.Untrack(frameMemo.Get)
+				if cf == nil || len(cf.bases) <= 1 {
+					return
+				}
+				segmentedField("base", ch.baseSignal().Get, slices.Clone(cf.bases), slices.Clone(cf.labels), true, func(v string) {
 					ch.base = v
 					a.syncSide()
 				})
+			})
+			hasFiles := func() bool {
+				cf := frameMemo.Get()
+				return cf != nil && cf.list != nil && len(cf.list.Files) > 0
 			}
-			i := max(slices.Index(cf.bases, cf.base), 0)
 			ui.Row().Style(style.Height(28), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if list == nil || len(list.Files) == 0 {
-					ui.Text(cf.tips[i]).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(cf.tips[i])
-					return
-				}
-				added, removed := 0, 0
-				for _, f := range list.Files {
-					added, removed = added+f.Added, removed+f.Removed
-				}
-				ui.Text(locales.ChangesFiles(len(list.Files))).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.NoShrink(true))
-				a.lineCounts(added, removed, 12.5)
-				if cf.base == git.BaseBranch && list.BaseName != "" {
-					ui.Text(locales.ChangesSince(list.BaseName)).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-				}
-				ui.Spacer()
-				if a.viewOf(s) == nil {
-					sid := s.ID
-					iconButton("show-diffs", diffIcon, locales.ChangesShowDiffs(), func() {
-						if cur := a.session(sid); cur != nil {
-							a.openView(cur)
-							a.focusViewer()
+				ui.Show(func() bool { return !hasFiles() }, func() {
+					tipFn := func() string {
+						cf := frameMemo.Get()
+						if cf == nil || len(cf.tips) == 0 {
+							return ""
 						}
+						i := max(slices.Index(cf.bases, cf.base), 0)
+						if i >= len(cf.tips) {
+							return ""
+						}
+						return cf.tips[i]
+					}
+					ui.Text(tipFn).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(tipFn)
+				}, func() {
+					ui.Text(func() string {
+						cf := frameMemo.Get()
+						if cf == nil || cf.list == nil {
+							return ""
+						}
+						return locales.ChangesFiles(len(cf.list.Files))
+					}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.NoShrink(true))
+					a.lineCountsFunc(func() (int, int) {
+						cf := frameMemo.Get()
+						if cf == nil || cf.list == nil {
+							return 0, 0
+						}
+						added, removed := 0, 0
+						for _, f := range cf.list.Files {
+							added, removed = added+f.Added, removed+f.Removed
+						}
+						return added, removed
+					}, 12.5)
+					ui.Show(func() bool {
+						cf := frameMemo.Get()
+						return cf != nil && cf.base == git.BaseBranch && cf.list != nil && cf.list.BaseName != ""
+					}, func() {
+						ui.Text(func() string {
+							cf := frameMemo.Get()
+							if cf == nil || cf.list == nil {
+								return ""
+							}
+							return locales.ChangesSince(cf.list.BaseName)
+						}).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 					})
-				}
+					ui.Spacer()
+					ui.Show(func() bool {
+						views := a.side.viewsSignal().Get()
+						sid := a.selectedSignal().Get()
+						return sid != "" && !views[sid]
+					}, func() {
+						iconButton("show-diffs", diffIcon, locales.ChangesShowDiffs(), func() {
+							if cur := a.workSession(); cur != nil {
+								a.openView(cur)
+								a.focusViewer()
+							}
+						})
+					})
+				})
 			})
 		})
-		if a.changesNone(cf) {
-			return
+
+		type treeModeKey struct {
+			scope    string
+			hasFiles bool
+			noneKind string
+			err      string
+			base     string
+			baseName string
 		}
-		ui.Column().Key("tree-"+cf.scope).Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch), style.Opacity(1-0.45*b2f(cf.held))).Children(func() {
-			a.changesTree(s, cf)
+		ui.DynamicOn(func() treeModeKey {
+			cf := frameMemo.Get()
+			if cf == nil {
+				return treeModeKey{}
+			}
+			res := cf.list
+			switch {
+			case res == nil:
+				if ch.err != "" && !ch.busy && ch.scope == cf.scope {
+					return treeModeKey{noneKind: "err", err: ch.err}
+				}
+				if c.Now().Sub(ch.switched) > 250*time.Millisecond {
+					return treeModeKey{noneKind: "spinner"}
+				}
+				return treeModeKey{noneKind: "blank"}
+			case len(res.Files) == 0 && cf.held:
+				return treeModeKey{noneKind: "blank"}
+			case len(res.Files) == 0:
+				return treeModeKey{noneKind: "empty", base: cf.base, baseName: res.BaseName}
+			default:
+				// While holding the previous base's list during a switch, keep
+				// its scope key stable so the tree fades without remounting.
+				shownScope := cf.scope
+				if cf.held && ch.scope != "" {
+					shownScope = ch.scope
+				}
+				return treeModeKey{scope: shownScope, hasFiles: true}
+			}
+		}, func(tk treeModeKey) {
+			if !tk.hasFiles {
+				switch tk.noneKind {
+				case "err":
+					a.sideMessage(locales.ChangesCantRead(), tk.err)
+				case "spinner":
+					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+				case "empty":
+					detail := map[string]string{git.BaseTurn: locales.ChangesNoneTurn(), git.BaseHead: locales.ChangesNoneUncommitted()}[tk.base]
+					if tk.base == git.BaseBranch {
+						detail = locales.ChangesNoneBranch(tk.baseName)
+					}
+					a.sideMessage(locales.ChangesNone(), detail)
+				}
+				return
+			}
+			ui.Column().Key("tree-"+tk.scope).Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Align(style.Stretch),
+				style.Opacity(func() float32 {
+					cf := frameMemo.Get()
+					return 1 - 0.45*b2f(cf != nil && cf.held)
+				}),
+			).Children(func() {
+				a.changesTree(tk.scope, frameMemo.Get)
+			})
 		})
 	})
 }
@@ -997,22 +1119,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		})
 	}, func() {
 		a.wrapButton()
-		ui.Dynamic(func() {
-			a.stateSt().Get()
-			ch.baseSignal().Get()
-			ch.listSignal().Get()
-			ch.pollSignal().Get()
-			ch.collapsedSignal().Get()
-			a.setSt().Get()
-			s := a.session(sid)
-			if s == nil {
-				return
-			}
-			cf := a.changesFrameOf(s, c.Now())
-			if cf.list != nil && len(cf.list.Files) > 0 {
-				a.foldAllButton(cf.scope, cf.list.Files)
-			}
-		})
+		a.foldAllButton(sid)
 		splitFn := func() bool {
 			a.setSt().Get()
 			return a.diffSplit(widthFn())
@@ -1300,38 +1407,79 @@ func (a *App) wrapButton() {
 
 // foldAllButton folds every file's diff while any shows, else unfolds
 // them all, keeping the file at the top of the list there.
-func (a *App) foldAllButton(scope string, files []proto.GitFile) {
+func (a *App) foldAllButton(sid string) {
+	c := ui.Current()
 	ch := &a.side.changes
-	fold := slices.ContainsFunc(files, func(f proto.GitFile) bool { return !a.fileCollapsed(scope, f) })
-	svg, label := collapseIcon, locales.ChangesCollapseFiles()
-	if !fold {
-		svg, label = expandIcon, locales.ChangesExpandFiles()
+	frameOf := func() *changesFrame {
+		a.stateSt().Get()
+		ch.baseSignal().Get()
+		ch.listSignal().Get()
+		ch.pollSignal().Get()
+		a.setSt().Get()
+		s := a.session(sid)
+		if s == nil {
+			return nil
+		}
+		return a.changesFrameOf(s, c.Now())
 	}
-	iconButton("fold-all", svg, label, func() {
-		// The file at the top, whose header stays there: folded, each
-		// file is a row, its header.
-		top := -1
-		if ch.diffScope == scope && ch.diffList != nil && fold {
-			if first, _ := ch.diffList.Visible(); first >= 0 {
-				for i, n := 0, 0; i < len(files) && n <= first; i++ {
-					top = i
-					n++
-					if ch.files[scope+"|"+files[i].Path] != nil && !a.fileCollapsed(scope, files[i]) {
+	shouldFold := func() bool {
+		ch.collapsedSignal().Get()
+		cf := frameOf()
+		if cf == nil || cf.list == nil {
+			return true
+		}
+		return slices.ContainsFunc(cf.list.Files, func(f proto.GitFile) bool { return !a.fileCollapsed(cf.scope, f) })
+	}
+	ui.Show(func() bool {
+		cf := frameOf()
+		return cf != nil && cf.list != nil && len(cf.list.Files) > 0
+	}, func() {
+		iconButtonFunc("fold-all", func() *ui.SVG {
+			if shouldFold() {
+				return collapseIcon
+			}
+			return expandIcon
+		}, func() string {
+			if shouldFold() {
+				return locales.ChangesCollapseFiles()
+			}
+			return locales.ChangesExpandFiles()
+		}, func() {
+			s := a.session(sid)
+			if s == nil {
+				return
+			}
+			cf := a.changesFrameOf(s, c.Now())
+			if cf.list == nil || len(cf.list.Files) == 0 {
+				return
+			}
+			scope, files := cf.scope, cf.list.Files
+			fold := slices.ContainsFunc(files, func(f proto.GitFile) bool { return !a.fileCollapsed(scope, f) })
+			// The file at the top, whose header stays there: folded, each
+			// file is a row, its header.
+			top := -1
+			if ch.diffScope == scope && ch.diffList != nil && fold {
+				if first, _ := ch.diffList.Visible(); first >= 0 {
+					for i, n := 0, 0; i < len(files) && n <= first; i++ {
+						top = i
 						n++
+						if ch.files[scope+"|"+files[i].Path] != nil && !a.fileCollapsed(scope, files[i]) {
+							n++
+						}
 					}
 				}
 			}
-		}
-		if ch.collapsed == nil {
-			ch.collapsed = map[string]bool{}
-		}
-		for _, f := range files {
-			ch.collapsed[scope+"|"+f.Path] = fold
-		}
-		a.syncSide()
-		if top >= 0 && ch.diffScope == scope && ch.diffList != nil {
-			ch.diffList.ScrollTo(top, style.Start)
-		}
+			if ch.collapsed == nil {
+				ch.collapsed = map[string]bool{}
+			}
+			for _, f := range files {
+				ch.collapsed[scope+"|"+f.Path] = fold
+			}
+			a.syncSide()
+			if top >= 0 && ch.diffScope == scope && ch.diffList != nil {
+				ch.diffList.ScrollTo(top, style.Start)
+			}
+		})
 	})
 }
 

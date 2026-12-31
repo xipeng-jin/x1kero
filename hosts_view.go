@@ -39,23 +39,39 @@ func (a *App) hostNeedsRow(h *host) bool {
 // hostLine is a host in the sidebar while it needs a row of its own: its
 // header, which tells how the app stands with it, then what keeps its
 // sessions from showing, and what to do about it.
-func (a *App) hostLine(h *host, top float32) {
-	a.hostHeader(h, top)
+func (a *App) hostLine(h *host, isFirst func() bool) {
+	a.hostHeader(h, isFirst)
 	a.hostNote(h)
 }
 
 // hostHeader is a remote host's name, with how the app stands with it: a
 // dot while it connects or failed to, a chip when Kero there wants
 // updating.
-func (a *App) hostHeader(h *host, top float32) {
+func (a *App) hostHeader(h *host, isFirst func() bool) {
 	hovered := ui.NewSignal(false)
-	hdr := ui.Row().Key("host-"+h.name).Style(style.Height(30), style.Margin(top, 0, 2, 0), style.Padding(0, 6, 0, 8), style.Gap(7), style.Align(style.Center), style.Radius(6))
+	hdr := ui.Row().Key("host-"+h.name).Style(
+		style.Height(30),
+		style.MarginTop(func() float32 {
+			if isFirst() {
+				return 2
+			}
+			return 18
+		}),
+		style.MarginBottom(2),
+		style.Padding(0, 6, 0, 8),
+		style.Gap(7),
+		style.Align(style.Center),
+		style.Radius(6),
+	)
 	hdr.OnHover(func(in bool) { hovered.Set(in) })
-	pointerTooltip(hdr, a.hostTip(h))
+	pointerTooltip(hdr, func() string {
+		h.statusSignal().Get()
+		return a.hostTip(h)
+	})
 	hdr.ContextMenu(func(m *ui.Menu) { a.hostMenu(m, h) })
 	hdr.Children(func() {
 		ui.Icon(hostIcon).Style(style.Width(14), style.Height(14), style.TextColor(palColor(func(pal *palette) style.Color { return pal.hostColor(h) })), style.NoShrink(true))
-		ui.Text(h.name).Style(style.FontSize(13), style.FontWeight(650), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Text(func() string { return h.statusSignal().Get().name }).Style(style.FontSize(13), style.FontWeight(650), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		ui.Spacer()
 		a.hostState(h)
 		ui.Show(func() bool {
@@ -73,7 +89,7 @@ func (a *App) hostHeader(h *host, top float32) {
 						style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
 					)
 				}),
-			).Label(locales.NewSessionIn(h.name)).Tooltip(locales.ActionNewSession())
+			).Label(func() string { return locales.NewSessionIn(h.statusSignal().Get().name) }).Tooltip(locales.ActionNewSession())
 			b.Children(func() { ui.Icon(plusIcon).Style(style.Width(13), style.Height(13)) })
 			b.OnClick(func() {
 				a.newSessionOn(h, "")
@@ -211,43 +227,55 @@ func (a *App) hostProblem(h *host) string {
 // hostNote says, under a host's header, what keeps its sessions from
 // showing, and what to do about it.
 func (a *App) hostNote(h *host) {
+	type hostNoteKey struct {
+		name    string
+		busy    string
+		conn    connState
+		err     string
+		errKind string
+	}
 	ui.Column().Key("note-"+h.name).Style(style.Margin(0, 0, 6, 0), style.Padding(8, 10), style.Gap(6), style.Radius(8), style.Background(cChip)).Children(func() {
-		var title, detail string
-		switch {
-		case h.busy == "install":
-			title = locales.HostInstalling(h.name)
-		case h.busy == "update":
-			title = locales.HostUpdating(h.name)
-		case h.busy == "restart":
-			title = locales.HostRestarting(h.name)
-		case h.conn == connVersion:
-			title, detail = locales.HostVersionTitle(h.name), a.hostVersionDetail(h)
-		case errors.Is(h.errKind, remote.ErrNotInstalled):
-			// What the host said says it again.
-			title = a.hostProblem(h)
-		default:
-			title, detail = a.hostProblem(h), h.err
-			if errors.Is(h.errKind, remote.ErrAuth) && h.addr.Scheme == "ssh" {
-				detail += "\n" + locales.HostAuthHint(h.addr.String())
-			}
-		}
-		ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cText))
-		if detail != "" {
-			ui.Text(detail).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35)).Selectable()
-		}
-		if h.busy != "" {
-			return
-		}
-		ui.Row().Style(style.Gap(6), style.Margin(2, 0, 0, 0)).Children(func() {
+		ui.DynamicOn(func() hostNoteKey {
+			st := h.statusSignal().Get()
+			return hostNoteKey{name: st.name, busy: st.busy, conn: st.conn, err: st.err, errKind: fmt.Sprint(h.errKind)}
+		}, func(_ hostNoteKey) {
+			var title, detail string
 			switch {
+			case h.busy == "install":
+				title = locales.HostInstalling(h.name)
+			case h.busy == "update":
+				title = locales.HostUpdating(h.name)
+			case h.busy == "restart":
+				title = locales.HostRestarting(h.name)
 			case h.conn == connVersion:
-				smallButton("update", locales.CommonUpdate(), true, func() { a.offerHostUpdate(h) })
+				title, detail = locales.HostVersionTitle(h.name), a.hostVersionDetail(h)
 			case errors.Is(h.errKind, remote.ErrNotInstalled):
-				smallButton("install", locales.HostInstall(), true, func() { a.installOnHost(h) })
+				// What the host said says it again.
+				title = a.hostProblem(h)
+			default:
+				title, detail = a.hostProblem(h), h.err
+				if errors.Is(h.errKind, remote.ErrAuth) && h.addr.Scheme == "ssh" {
+					detail += "\n" + locales.HostAuthHint(h.addr.String())
+				}
 			}
-			if h.conn == connFailed {
-				smallButton("retry", locales.CommonTryAgain(), !errors.Is(h.errKind, remote.ErrNotInstalled), func() { a.reconnectHost(h) })
+			ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cText))
+			if detail != "" {
+				ui.Text(detail).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35)).Selectable()
 			}
+			if h.busy != "" {
+				return
+			}
+			ui.Row().Style(style.Gap(6), style.Margin(2, 0, 0, 0)).Children(func() {
+				switch {
+				case h.conn == connVersion:
+					smallButton("update", locales.CommonUpdate(), true, func() { a.offerHostUpdate(h) })
+				case errors.Is(h.errKind, remote.ErrNotInstalled):
+					smallButton("install", locales.HostInstall(), true, func() { a.installOnHost(h) })
+				}
+				if h.conn == connFailed {
+					smallButton("retry", locales.CommonTryAgain(), !errors.Is(h.errKind, remote.ErrNotInstalled), func() { a.reconnectHost(h) })
+				}
+			})
 		})
 	})
 }
