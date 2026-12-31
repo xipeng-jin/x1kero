@@ -746,7 +746,7 @@ func (a *App) dropPreview(zoneSig *ui.Signal[dropZone]) {
 				style.Radius(15),
 				style.Align(style.Center),
 				style.Background(cAccent),
-				style.TextColor(style.Hex("#ffffff")),
+				style.TextColor(palColor(func(pal *palette) style.Color { return pal.onAccent })),
 				style.Enter(style.Scale(0.9)),
 				ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}),
 			)

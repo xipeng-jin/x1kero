@@ -247,8 +247,8 @@ func controlButtons(w *mygo.Window) {
 		palAttr(func(pal *palette) s.Attr {
 			return s.Of(
 				s.TextColor(pal.textMuted),
-				s.Hover(s.Background(pal.danger), s.TextColor(s.RGB(255, 255, 255))),
-				s.Pressed(s.Background(pal.danger), s.TextColor(s.RGB(255, 255, 255))),
+				s.Hover(s.Background(pal.danger), s.TextColor(pal.onDanger)),
+				s.Pressed(s.Background(pal.danger), s.TextColor(pal.onDanger)),
 			)
 		}),
 	).Label(locales.CommonClose()).Tooltip(locales.CommonClose())

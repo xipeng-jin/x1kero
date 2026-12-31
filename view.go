@@ -379,42 +379,74 @@ func (a *App) resizeHandle() {
 		if keep {
 			h.KeepFocus()
 		}
-		var dragging bool
-		var startX, startW float32
-		h.OnPointer(func(ev ui.PointerEvent) {
-			switch ev.Kind {
-			case ui.PointerPress:
-				if ev.Button != 0 {
-					return
-				}
-				a.handlePressDown("resize")
-				if ev.Clicks == 2 {
-					a.prefs.SidebarWidth = defaultSidebar
-					a.savePrefs()
-					a.markLayout()
-					return
-				}
-				dragging = true
-				startX = ev.Window.X
-				startW = a.prefs.SidebarWidth
-				a.sideDrag = startW
-			case ui.PointerMove:
-				if !dragging {
-					return
-				}
-				a.sideDrag = startW + (ev.Window.X - startX)
-				a.prefs.SidebarWidth = min(max(a.sideDrag, minSidebar), maxSidebar)
-				a.markLayout()
-			case ui.PointerRelease, ui.PointerCancel:
-				if dragging {
-					dragging = false
-					a.sideDrag = 0
-					a.savePrefs()
-					a.markLayout()
-				}
-				a.handlePressUp("resize")
-			}
+		a.onWidthDrag(h, widthDrag{
+			handle: "resize",
+			grow:   1,
+			reset:  func() { a.prefs.SidebarWidth = defaultSidebar },
+			start:  func() float32 { return a.prefs.SidebarWidth },
+			live:   &a.sideDrag,
+			set:    func(w float32) { a.prefs.SidebarWidth = min(max(w, minSidebar), maxSidebar) },
 		})
+	})
+}
+
+// widthDrag is how a sidebar's edge moves its width (onWidthDrag).
+type widthDrag struct {
+	handle  string           // for handlePressDown/Up; "" for an edge that takes no keyboard
+	grow    float32          // 1 where a drag rightward widens, -1 where it narrows
+	reset   func()           // a double click's: the default width
+	start   func() float32   // the width as a drag begins
+	live    *float32         // the width the pointer puts, past its bounds, while dragged; 0 after
+	set     func(w float32)  // stores w, within its bounds
+	pressed *ui.Signal[bool] // true while the button is down, if not nil
+}
+
+// onWidthDrag has h move a width as d says: a double click resets it, a
+// drag moves it with the pointer, and letting go saves it.
+func (a *App) onWidthDrag(h ui.Element, d widthDrag) {
+	var dragging bool
+	var startX, startW float32
+	h.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			if d.handle != "" {
+				a.handlePressDown(d.handle)
+			}
+			if d.pressed != nil {
+				d.pressed.Set(true)
+			}
+			if ev.Clicks == 2 {
+				d.reset()
+				a.savePrefs()
+				a.markLayout()
+				return
+			}
+			dragging, startX, startW = true, ev.Window.X, d.start()
+			*d.live = startW
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			*d.live = startW + d.grow*(ev.Window.X-startX)
+			d.set(*d.live)
+			a.markLayout()
+		case ui.PointerRelease, ui.PointerCancel:
+			if d.pressed != nil {
+				d.pressed.Set(false)
+			}
+			if dragging {
+				dragging = false
+				*d.live = 0
+				a.savePrefs()
+				a.markLayout()
+			}
+			if d.handle != "" {
+				a.handlePressUp(d.handle)
+			}
+		}
 	})
 }
 
@@ -444,9 +476,16 @@ func iconButtonFunc(key string, svg func() *ui.SVG, label func() string, fn func
 	}
 }
 
-// pointerTooltip shows s as el's tooltip at the pointer and accessible description.
-func pointerTooltip(el ui.Element, _ string, s string) {
-	el.Description(s).Tooltip(s).TooltipAtPointer().TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 16})
+// pointerTooltip shows s as el's tooltip, as Element.Tooltip does, but
+// where macOS shows its tooltips: below the pointer where it came to rest,
+// clear of the arrow, rather than centered above el, which a long row
+// puts far from where the user looks.
+func pointerTooltip(el ui.Element, s string) {
+	const below = 18 // the arrow's height, from its tip
+	el.Description(s)
+	// Making nothing in the tip keeps the theme's look; only its padding is kero's.
+	ui.TooltipBase(el, s, func(tip ui.Element) { tip.Style(style.Padding(5, 8)) })
+	el.TooltipAtPointer().TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: below})
 }
 
 func kbd(keys string) {
@@ -603,7 +642,7 @@ func (a *App) groupBody(g group, gi int, moving *ui.Signal[bool], n *int, agoTic
 			a.toggleProject(key)
 		}
 	})
-	pointerTooltip(hdr, "tip-project-"+key, g.host.shortDir(g.project.Dir))
+	pointerTooltip(hdr, g.host.shortDir(g.project.Dir))
 	hdr.ContextMenu(func(m *ui.Menu) {
 		m.Item(locales.ActionNewSession()).OnClick(func() {
 			a.newSessionOn(g.host, id)
@@ -815,7 +854,7 @@ func (a *App) sessionRow(s *proto.Session, n *int, agoTick *ui.Signal[int]) {
 	if g != nil {
 		tip += "\n" + gitSummary(g)
 	}
-	pointerTooltip(row, "tip-"+sid, tip)
+	pointerTooltip(row, tip)
 	row.ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
 	row.Children(func() {
 		if a.renaming == sid {
@@ -1073,7 +1112,7 @@ func (a *App) paneRow(s *proto.Session, p *proto.Pane, detailed bool) {
 		a.focusPane(pid)
 	})
 	where, tip := paneRowDetails(h, s, p)
-	pointerTooltip(row, "tip-"+sid+"/"+pid, tip)
+	pointerTooltip(row, tip)
 	row.ContextMenu(func(m *ui.Menu) {
 		if p.Editor() && p.Preview {
 			m.Item(locales.PanePin()).OnClick(func() {
@@ -1353,7 +1392,7 @@ func statusIconFunc(state func() (proto.Status, bool, int), size float32) ui.Ele
 		}
 		return ""
 	})
-	var curPal *palette
+	curPal := &lightPalette
 	var curSt proto.Status
 	var curUnread bool
 	var curProgress int
@@ -1364,9 +1403,6 @@ func statusIconFunc(state func() (proto.Status, bool, int), size float32) ui.Ele
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		pal := curPal
-		if pal == nil {
-			pal = &lightPalette
-		}
 		st, unread, progress := curSt, curUnread, curProgress
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		rad := min(r.W, r.H)/2 - 1

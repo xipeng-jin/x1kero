@@ -290,41 +290,13 @@ func (a *App) rightHandle(rightFn func() float32) {
 		if keep {
 			h.KeepFocus()
 		}
-		var dragging bool
-		var startX, startW float32
-		h.OnPointer(func(ev ui.PointerEvent) {
-			switch ev.Kind {
-			case ui.PointerPress:
-				if ev.Button != 0 {
-					return
-				}
-				a.handlePressDown("resize-right")
-				if ev.Clicks == 2 {
-					a.prefs.RightWidth = 0
-					a.savePrefs()
-					a.markLayout()
-					return
-				}
-				dragging = true
-				startX = ev.Window.X
-				startW = a.rightWidth()
-				a.side.barDrag = startW
-			case ui.PointerMove:
-				if !dragging {
-					return
-				}
-				a.side.barDrag = startW - (ev.Window.X - startX)
-				a.prefs.RightWidth = min(max(a.side.barDrag, minSidebar), maxSidebar)
-				a.markLayout()
-			case ui.PointerRelease, ui.PointerCancel:
-				if dragging {
-					dragging = false
-					a.side.barDrag = 0
-					a.savePrefs()
-					a.markLayout()
-				}
-				a.handlePressUp("resize-right")
-			}
+		a.onWidthDrag(h, widthDrag{
+			handle: "resize-right",
+			grow:   -1,
+			reset:  func() { a.prefs.RightWidth = 0 },
+			start:  a.rightWidth,
+			live:   &a.side.barDrag,
+			set:    func(w float32) { a.prefs.RightWidth = min(max(w, minSidebar), maxSidebar) },
 		})
 	})
 }
@@ -485,42 +457,13 @@ func (a *App) sideEdge(rowWFn func() float32) {
 		}
 	})
 
-	var dragging bool
-	var startX, startW float32
-	d.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			pressed.Set(true)
-			if ev.Clicks == 2 {
-				a.prefs.SideWidth = defaultSide
-				a.savePrefs()
-				a.markLayout()
-				return
-			}
-			dragging = true
-			startX = ev.Window.X
-			startW = a.sideWidth(rowWFn())
-			a.side.drag = startW
-		case ui.PointerMove:
-			if !dragging {
-				return
-			}
-			row := rowWFn()
-			a.side.drag = startW - (ev.Window.X - startX)
-			a.prefs.SideWidth = min(max(a.side.drag, minSide), max(row-minPanes, minSide))
-			a.markLayout()
-		case ui.PointerRelease, ui.PointerCancel:
-			pressed.Set(false)
-			if dragging {
-				dragging = false
-				a.side.drag = 0
-				a.savePrefs()
-				a.markLayout()
-			}
-		}
+	a.onWidthDrag(d, widthDrag{
+		grow:    -1,
+		reset:   func() { a.prefs.SideWidth = defaultSide },
+		start:   func() float32 { return a.sideWidth(rowWFn()) },
+		live:    &a.side.drag,
+		set:     func(w float32) { a.prefs.SideWidth = min(max(w, minSide), max(rowWFn()-minPanes, minSide)) },
+		pressed: pressed,
 	})
 }
 
@@ -725,15 +668,17 @@ func sessionWorking(s *proto.Session) bool {
 type changesFrame struct {
 	title, detail       string // why it lists nothing: git is off, no repository
 	bases, labels, tips []string
+	base                string      // the one of bases shown: the chosen, else the first
 	pane                *proto.Pane // whose worktree, or turn, it lists
-	scope               string
+	scope, stamp        string
 	remote              bool              // the worktree is another machine's
 	list                *proto.GitChanges // nil until one comes
 	held                bool              // list is another base's, faded for a moment
 }
 
 // changesFrameOf resolves the Changes tab's bases, scope, and cached list
-// for s, kicking off a fetch when stale.
+// for s. It only reads, so memos, keys and bindings may call it;
+// syncChanges commits what it resolved and fetches a stale list.
 func (a *App) changesFrameOf(s *proto.Session, now time.Time) *changesFrame {
 	cf := &changesFrame{}
 	ch := &a.side.changes
@@ -761,34 +706,56 @@ func (a *App) changesFrameOf(s *proto.Session, now time.Time) *changesFrame {
 			cf.bases, cf.labels, cf.tips = append(cf.bases, git.BaseBranch), append(cf.labels, locales.ChangesBranch()), append(cf.tips, locales.ChangesBranchTip(d))
 		}
 	}
-	if !slices.Contains(cf.bases, ch.base) {
-		ch.base = cf.bases[0]
+	base := ch.base
+	if !slices.Contains(cf.bases, base) {
+		base = cf.bases[0]
 	}
-	pane := changesPane(here, turn, ch.base)
-	scope := changesScopeOn(a.hostOf(pane.ID).name, pane, ch.base)
+	pane := changesPane(here, turn, base)
+	scope := changesScopeOn(a.hostOf(pane.ID).name, pane, base)
 	stamp := gitStamp(pane.Git)
-	if pane.Turn != nil && ch.base == git.BaseTurn {
+	if pane.Turn != nil && base == git.BaseTurn {
 		stamp += "|" + pane.Turn.Tree
 	}
-	working := sessionWorking(s)
-	stale := scope != ch.scope || stamp != ch.stamp || working && time.Since(ch.fetched) > 5*time.Second
-	if stale && !ch.busy && a.hostOf(pane.ID).cl != nil {
-		a.fetchChanges(scope, stamp, pane.ID, ch.base)
-	}
 
+	// A scope not shown yet is switched to now, as syncChanges records.
+	switched := ch.switched
 	if scope != ch.shown {
-		ch.shown, ch.switched = scope, now
+		switched = now
 	}
 	list, current := ch.res, ch.res != nil && ch.scope == scope
 	if !current && ch.lists[scope] != nil {
 		list, current = ch.lists[scope], true
 	}
-	held := !current && list != nil && now.Sub(ch.switched) < 400*time.Millisecond
+	held := !current && list != nil && now.Sub(switched) < 400*time.Millisecond
 	if !current && !held {
 		list = nil
 	}
-	cf.pane, cf.scope, cf.list, cf.held = pane, scope, list, held
-	cf.remote = pane != nil && a.hostOf(pane.ID).remote()
+	cf.base, cf.pane, cf.scope, cf.stamp, cf.list, cf.held = base, pane, scope, stamp, list, held
+	cf.remote = a.hostOf(pane.ID).remote()
+	return cf
+}
+
+// syncChanges resolves the Changes tab for s as changesFrameOf does, then
+// commits the base and scope shown and fetches the list when stale. It
+// writes app state, so call it only from handlers or ui.Watch's apply.
+func (a *App) syncChanges(s *proto.Session, now time.Time) *changesFrame {
+	cf := a.changesFrameOf(s, now)
+	if cf.pane == nil {
+		return cf
+	}
+	ch := &a.side.changes
+	if cf.scope != ch.shown {
+		ch.shown, ch.switched = cf.scope, now
+	}
+	stale := cf.scope != ch.scope || cf.stamp != ch.stamp || sessionWorking(s) && time.Since(ch.fetched) > 5*time.Second
+	if stale && !ch.busy && a.hostOf(cf.pane.ID).cl != nil {
+		a.fetchChanges(cf.scope, cf.stamp, cf.pane.ID, cf.base)
+	}
+	if ch.base != cf.base {
+		// What reads ch.base itself, as the bases' control, follows.
+		ch.base = cf.base
+		a.markSide()
+	}
 	return cf
 }
 
@@ -813,8 +780,8 @@ func (a *App) changesNone(cf *changesFrame) bool {
 	case len(res.Files) == 0 && cf.held:
 		// Another base's "no changes" would say the wrong thing.
 	case len(res.Files) == 0:
-		detail := map[string]string{git.BaseTurn: locales.ChangesNoneTurn(), git.BaseHead: locales.ChangesNoneUncommitted()}[a.side.changes.base]
-		if a.side.changes.base == git.BaseBranch {
+		detail := map[string]string{git.BaseTurn: locales.ChangesNoneTurn(), git.BaseHead: locales.ChangesNoneUncommitted()}[cf.base]
+		if cf.base == git.BaseBranch {
 			detail = locales.ChangesNoneBranch(res.BaseName)
 		}
 		a.sideMessage(locales.ChangesNone(), detail)
@@ -841,7 +808,7 @@ func (a *App) changesSide() {
 		if s == nil {
 			return
 		}
-		cf := a.changesFrameOf(s, c.Now())
+		cf := a.syncChanges(s, c.Now())
 		if cf.held {
 			cancelPoll = c.After(400*time.Millisecond, func() { a.markSide() })
 		} else if sessionWorking(s) {
@@ -873,10 +840,7 @@ func (a *App) changesSide() {
 			if len(cf.bases) > 1 {
 				segmentedBound("base", &ch.base, &a.sideRev, cf.bases, cf.labels, true, func() { a.markSide() })
 			}
-			i := slices.Index(cf.bases, ch.base)
-			if i < 0 {
-				i = 0
-			}
+			i := max(slices.Index(cf.bases, cf.base), 0)
 			ui.Row().Style(style.Height(28), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if list == nil || len(list.Files) == 0 {
 					ui.Text(cf.tips[i]).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(cf.tips[i])
@@ -888,7 +852,7 @@ func (a *App) changesSide() {
 				}
 				ui.Text(locales.ChangesFiles(len(list.Files))).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.NoShrink(true))
 				a.lineCounts(added, removed, 12.5)
-				if ch.base == git.BaseBranch && list.BaseName != "" {
+				if cf.base == git.BaseBranch && list.BaseName != "" {
 					ui.Text(locales.ChangesSince(list.BaseName)).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				}
 				ui.Spacer()
@@ -938,7 +902,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		if s == nil {
 			return
 		}
-		cf := a.changesFrameOf(s, c.Now())
+		cf := a.syncChanges(s, c.Now())
 		if cf.held {
 			cancelSync = c.After(400*time.Millisecond, func() { a.markSide() })
 		} else if cf.list != nil {
@@ -1077,9 +1041,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 				return nil
 			}
 			var rows []changeRow
-			heads := make([]int, len(f.list.Files))
-			for i, gf := range f.list.Files {
-				heads[i] = len(rows)
+			for _, gf := range f.list.Files {
 				collapsed := a.fileCollapsed(scope, gf)
 				hasDiff := ch.files[scope+"|"+gf.Path] != nil && !collapsed
 				rows = append(rows, changeRow{f: gf, root: f.list.Root, hasDiff: hasDiff})
@@ -1087,10 +1049,18 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 					rows = append(rows, changeRow{f: gf, root: f.list.Root, diff: true})
 				}
 			}
-			ch.diffScope = scope
-			ch.diffRows = rows
-			ch.diffHeads = heads
 			return rows
+		}, nil)
+		// The Changes tree scrolls this list to a file's header by these.
+		ui.WatchFunc(rowsMemo.Get, func(rows, _ []changeRow) {
+			heads := make([]int, 0, len(rows))
+			for i, r := range rows {
+				if !r.diff {
+					heads = append(heads, i)
+				}
+			}
+			ch.diffScope, ch.diffRows, ch.diffHeads = scope, rows, heads
+			a.bump(&ch.scrollRev)
 		}, nil)
 
 		op := ui.AnimateTo(func() float32 {

@@ -207,7 +207,7 @@ func (a *App) endedRow(h *host, cv proto.Conversation, now time.Time) {
 		palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
 	)
 	row.OnHover(func(in bool) { hovered.Set(in) })
-	pointerTooltip(row, "tip-"+key, h.shortDir(cv.Dir))
+	pointerTooltip(row, h.shortDir(cv.Dir))
 	row.OnClick(func() {
 		a.resumeConversation(h, cv)
 	})

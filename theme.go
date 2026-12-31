@@ -52,7 +52,9 @@ type palette struct {
 	done      s.Color // the filled check
 	onDone    s.Color
 	danger    s.Color
+	onDanger  s.Color // text and glyphs on a danger fill
 	accent    s.Color
+	onAccent  s.Color // text and glyphs on an accent fill
 
 	overlay   s.Color // behind dialogs
 	popover   s.Color
@@ -89,7 +91,9 @@ var lightPalette = palette{
 	done:      s.Hex("#1d1d1f"),
 	onDone:    s.Hex("#ffffff"),
 	danger:    s.Hex("#d93a35"),
+	onDanger:  s.Hex("#ffffff"),
 	accent:    s.Hex("#3b6cf6"),
+	onAccent:  s.Hex("#ffffff"),
 
 	overlay:   s.RGBA(10, 10, 30, 0.12),
 	popover:   s.Hex("#ffffff"),
@@ -129,7 +133,9 @@ var darkPalette = palette{
 	done:      s.Hex("#ececf0"),
 	onDone:    s.Hex("#161618"),
 	danger:    s.Hex("#ff6961"),
+	onDanger:  s.Hex("#ffffff"),
 	accent:    s.Hex("#6b93ff"),
+	onAccent:  s.Hex("#ffffff"),
 
 	overlay:   s.RGBA(0, 0, 0, 0.35),
 	popover:   s.Hex("#232327"),
@@ -137,11 +143,13 @@ var darkPalette = palette{
 	kbdBorder: s.RGBA(255, 255, 255, 0.1),
 }
 
-// paletteFor is the colors of the window c draws, from its theme.
-// Reading it inside a binding or effect follows appearance and theme changes.
+// paletteFor is the colors of the current window (ui.Current), from its
+// theme. Reading it inside a binding or effect follows appearance and
+// theme changes.
 func paletteFor() *palette { return lookFor().pal }
 
-// Reactive color getters for style attributes (follow light/dark and theme changes).
+// Reactive color getters for style attributes (follow light/dark and theme
+// changes): cX is paletteFor().x, to pass where a style takes a func.
 func cText() s.Color      { return paletteFor().text }
 func cTextMuted() s.Color { return paletteFor().textMuted }
 func cTextFaint() s.Color { return paletteFor().textFaint }
@@ -258,24 +266,28 @@ var (
 // looks returns the window's looks, as the settings choose them: the
 // theme of each appearance, kero's (the background's) or a Ghostty one.
 func (a *App) looks() *looks {
+	l, _ := a.loadLooks()
+	return l
+}
+
+// loadLooks is looks, telling too whether it made them anew, as the
+// themes the settings choose changed.
+func (a *App) loadLooks() (*looks, bool) {
 	key := a.set.LightTheme + "\x00" + a.set.DarkTheme
 	if l := currentLooks.Load(); l != nil && l.key == key {
-		return l
+		return l, false
 	}
 	l := &looks{key: key, light: lookNamed(a.set.LightTheme, false), dark: lookNamed(a.set.DarkTheme, true)}
 	currentLooks.Store(l)
-	return l
+	return l, true
 }
 
 // syncLooks updates currentLooks and notifies theme readers when the
 // configured themes changed. Call from init, handlers, or Watch apply.
 func (a *App) syncLooks() {
-	key := a.set.LightTheme + "\x00" + a.set.DarkTheme
-	if l := currentLooks.Load(); l != nil && l.key == key {
-		return
+	if _, changed := a.loadLooks(); changed {
+		looksRev.Set(looksRev.Peek() + 1)
 	}
-	a.looks()
-	looksRev.Set(looksRev.Peek() + 1)
 }
 
 // watchWindowThemes keeps c's light and dark themes synced with a's look.
@@ -292,8 +304,9 @@ func (a *App) watchWindowThemes() {
 	})
 }
 
-// lookFor is the look of the window c draws, by its appearance.
-// Reading it inside a binding or effect follows appearance and theme changes.
+// lookFor is the look of the current window (ui.Current), by its
+// appearance. Reading it inside a binding or effect follows appearance
+// and theme changes.
 func lookFor() *look {
 	c := ui.Current()
 	looksRev.Get()

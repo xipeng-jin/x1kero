@@ -725,9 +725,9 @@ func TestSearchMenuOneHighlight(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %s; texts %q", f, tt.Texts())
 		}
-		// On the line between f and the item above it, which both rows
-		// take for theirs.
-		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y - (menuItemH-r.H)/2})
+		// r is f's row, which its label names. On the line between it and
+		// the item above it, which both rows take for theirs.
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y})
 		for range 3 {
 			tt.Frame()
 		}
@@ -742,7 +742,7 @@ func TestSearchMenuOneHighlight(t *testing.T) {
 		}
 		lit, in := 0, false
 		img := tt.Image()
-		x := int(r.X) - 8
+		x := int(r.X) + 4 // in the rows' padding, left of the check
 		for y := 0; y < img.Bounds().Dy(); y++ {
 			cr, cg, cb, _ := img.At(x, y).RGBA()
 			acc := near(cr, accent.R) && near(cg, accent.G) && near(cb, accent.B)

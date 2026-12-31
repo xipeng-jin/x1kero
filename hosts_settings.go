@@ -147,7 +147,7 @@ func (a *App) listenGroup() {
 			_, detail, _ := listenInfo()
 			return detail
 		}, func() {
-			toggle(onSig).OnChange(func() {
+			toggle(onSig).Key("listen").OnChange(func() {
 				on := onSig.Peek()
 				s := a.set.Clone()
 				s.Listen = slices.DeleteFunc(s.Listen, func(l string) bool {
@@ -165,7 +165,7 @@ func (a *App) listenGroup() {
 		// a package manager's install, can't.
 		if mygo.Updater.Enabled() {
 			a.settingRow(locales.SetRemoteUpdates(), locales.SetRemoteUpdatesDetail(), func() {
-				toggleBound(&a.set.RemoteUpdates, &a.settingsRev, a.commitSettings)
+				toggleBound("remote-updates", &a.set.RemoteUpdates, &a.settingsRev, a.commitSettings)
 			})
 		}
 		ui.Show(func() bool {
@@ -302,7 +302,7 @@ func (a *App) hostRow(h *host, sep bool) {
 				ui.Text(locales.SetHostRemoteControlDetail(h.name)).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
 			})
 			// The switch shows the host's setting, which a click writes back.
-			toggle(onSig).OnChange(func() {
+			toggle(onSig).Key("rc").OnChange(func() {
 				s := a.set.Clone()
 				if cfg := s.Host(name); cfg != nil {
 					cfg.RemoteControl = onSig.Peek()

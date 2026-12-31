@@ -51,7 +51,7 @@ func (a *App) hostHeader(h *host, top float32) {
 	hovered := ui.NewSignal(false)
 	hdr := ui.Row().Key("host-"+h.name).Style(style.Height(30), style.Margin(top, 0, 2, 0), style.Padding(0, 6, 0, 8), style.Gap(7), style.Align(style.Center), style.Radius(6))
 	hdr.OnHover(func(in bool) { hovered.Set(in) })
-	pointerTooltip(hdr, "tip-host-"+h.name, a.hostTip(h))
+	pointerTooltip(hdr, a.hostTip(h))
 	hdr.ContextMenu(func(m *ui.Menu) { a.hostMenu(m, h) })
 	hdr.Children(func() {
 		ui.Icon(hostIcon).Style(style.Width(14), style.Height(14), style.TextColor(palColor(func(pal *palette) style.Color { return pal.hostColor(h) })), style.NoShrink(true))
@@ -243,7 +243,7 @@ func smallButton(key, label string, primary bool, onClick func()) ui.Element {
 		palAttr(func(pal *palette) style.Attr {
 			bg, fg := pal.control, pal.text
 			if primary {
-				bg, fg = pal.accent, style.Hex("#ffffff")
+				bg, fg = pal.accent, pal.onAccent
 			}
 			return style.Of(
 				style.Background(bg),

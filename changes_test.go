@@ -27,6 +27,37 @@ func TestChangesScopeByHost(t *testing.T) {
 	}
 }
 
+// Resolving the Changes tab only reads, as memos and keys call it; syncing
+// commits the base it fell back to and the scope it shows.
+func TestChangesFrameIsPure(t *testing.T) {
+	a := testApp(t)
+	s := &a.st.Sessions[0]
+	s.Panes[0].Git = &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1}
+	ch := &a.side.changes
+	ch.base = "gone" // a base this worktree no longer offers
+	now := time.Now()
+
+	cf := a.changesFrameOf(s, now)
+	if cf.base != git.BaseHead {
+		t.Fatalf("frame base %q, want %q", cf.base, git.BaseHead)
+	}
+	if ch.base != "gone" || ch.shown != "" || !ch.switched.IsZero() || ch.busy {
+		t.Fatalf("changesFrameOf wrote state: base %q shown %q switched %v busy %v", ch.base, ch.shown, ch.switched, ch.busy)
+	}
+
+	rev := a.sideRev.Peek()
+	synced := a.syncChanges(s, now)
+	if ch.base != git.BaseHead || ch.shown != synced.scope || !ch.switched.Equal(now) {
+		t.Fatalf("syncChanges: base %q shown %q switched %v, want %q %q %v", ch.base, ch.shown, ch.switched, git.BaseHead, synced.scope, now)
+	}
+	if a.sideRev.Peek() == rev {
+		t.Fatal("syncChanges changed the base without notifying the Changes tab")
+	}
+	if again := a.changesFrameOf(s, now); again.scope != synced.scope || again.base != synced.base {
+		t.Fatalf("frame after sync %+v differs from the synced one %+v", again, synced)
+	}
+}
+
 // The diff of a file is asked of the pane that is in the worktree now: the
 // one it was asked of before may be gone, with the session it was in.
 func TestChangesPaneRefreshed(t *testing.T) {

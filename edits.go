@@ -385,16 +385,7 @@ func closeButton(key string, label func() string, dirty func() bool, fn func()) 
 		}),
 	).Label(fullLabel).Tooltip(fullLabel)
 	b.OnHover(func(in bool) { hovered.Set(in) })
-	b.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button == 0 {
-				pressed.Set(true)
-			}
-		case ui.PointerRelease, ui.PointerCancel:
-			pressed.Set(false)
-		}
-	})
+	trackPress(b, pressed)
 	b.Children(func() {
 		ui.Show(func() bool {
 			return dirty() && !hovered.Get() && !pressed.Get()

@@ -657,15 +657,7 @@ func (a *App) segmented(key string, value *string, ids, labels []string) ui.Elem
 // segmentedBound binds a *string field (synced via rev) to a segmented
 // control, across the width it has when fill is set.
 func segmentedBound(key string, value *string, rev *ui.Signal[uint64], ids, labels []string, fill bool, onChange func()) ui.Element {
-	idx := ui.NewSignal(max(slices.Index(ids, *value), 0))
-	if rev != nil {
-		ui.Watch(func() int {
-			rev.Get()
-			return max(slices.Index(ids, *value), 0)
-		}, func(v, _ int) {
-			idx.Set(v)
-		})
-	}
+	idx := mirror(rev, func() int { return max(slices.Index(ids, *value), 0) })
 	seg := ui.SegmentedBase(idx)
 	seg.Group.Key(key).Style(
 		style.Height(24),
@@ -790,42 +782,42 @@ func (a *App) generalPage() {
 			a.segmented("sidebar-rows", &s.SidebarRows, []string{"detailed", "compact"}, []string{locales.SetRowsDetailed(), locales.SetRowsCompact()})
 		})
 		a.settingRow(locales.SetSidebarCount(), locales.SetSidebarCountDetail(), func() {
-			toggleBound(&s.SidebarCount, &a.settingsRev, a.commitSettings)
+			toggleBound("sidebar-count", &s.SidebarCount, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetFocusFollowsMouse(), locales.SetFocusFollowsMouseDetail(), func() {
-			toggleBound(&s.FocusFollowsMouse, &a.settingsRev, a.commitSettings)
+			toggleBound("focusmouse", &s.FocusFollowsMouse, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetAskBeforeClosing(), locales.SetAskBeforeClosingDetail(), func() {
-			toggleBound(&s.ConfirmClose, &a.settingsRev, a.commitSettings)
+			toggleBound("confirm", &s.ConfirmClose, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetQuitEndsSessions(), locales.SetQuitEndsSessionsDetail(), func() {
-			toggleBound(&s.QuitEndsSessions, &a.settingsRev, a.commitSettings)
+			toggleBound("quit-ends", &s.QuitEndsSessions, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetRestoreSessions(), locales.SetRestoreSessionsDetail(), func() {
-			toggleBound(&s.RestoreSessions, &a.settingsRev, a.commitSettings)
+			toggleBound("restore", &s.RestoreSessions, &a.settingsRev, a.commitSettings)
 		})
 		ui.Show(func() bool {
 			a.settingsRev.Get()
 			return s.RestoreSessions
 		}, func() {
 			a.settingRowAfter(locales.SetResumeAgents(), locales.SetResumeAgentsDetail(), func() {
-				toggleBound(&s.ResumeAgents, &a.settingsRev, a.commitSettings)
+				toggleBound("resume", &s.ResumeAgents, &a.settingsRev, a.commitSettings)
 			})
 		})
 		a.settingRow(locales.SetSessionHistory(), locales.SetSessionHistoryDetail(), func() {
-			toggleBound(&s.SessionHistory, &a.settingsRev, a.commitSettings)
+			toggleBound("session-history", &s.SessionHistory, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup(locales.SetGit(), locales.SetGitDetail(), func() {
 		a.settingRow(locales.SetGitStatus(), locales.SetGitStatusDetail(), func() {
-			toggleBound(&s.GitStatus, &a.settingsRev, a.commitSettings)
+			toggleBound("git-status", &s.GitStatus, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetDiffLayout(), locales.SetDiffLayoutDetail(), func() {
 			a.segmented("diff-layout", &s.DiffLayout, []string{"auto", "unified", "split"},
 				[]string{locales.SetDiffAuto(), locales.ChangesUnified(), locales.ChangesSplit()})
 		})
 		a.settingRow(locales.SetWrapLines(), locales.SetWrapLinesDetail(), func() {
-			toggleBound(&s.WrapLines, &a.settingsRev, a.commitSettings)
+			toggleBound("wrap-lines", &s.WrapLines, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup("", "", func() {
@@ -837,7 +829,7 @@ func (a *App) generalPage() {
 			return awakeDisplay && s.KeepAwake != awakeOff
 		}, func() {
 			a.settingRowAfter(locales.AwakeDisplay(), locales.AwakeDisplayDetail(), func() {
-				toggleBound(&s.KeepDisplayOn, &a.settingsRev, a.commitSettings)
+				toggleBound("keep-display-on", &s.KeepDisplayOn, &a.settingsRev, a.commitSettings)
 			})
 		})
 	})
@@ -857,7 +849,7 @@ func (a *App) generalPage() {
 	}
 	a.settingsGroup(locales.SetStartup(), "", func() {
 		a.settingRow(locales.SetOpenAtLogin(), "", func() {
-			toggleBound(&a.ss.loginOpen, &a.settingsRev, func() {
+			toggleBound("login", &a.ss.loginOpen, &a.settingsRev, func() {
 				if err := mygo.App.SetOpenAtLogin(a.ss.loginOpen); err != nil {
 					a.ss.loginOpen = !a.ss.loginOpen
 					a.ss.toast = locales.SetLoginFailed(err.Error())
@@ -880,7 +872,7 @@ func (a *App) browserPage() {
 		return ""
 	}, func() {
 		a.settingRow(locales.SetBlockAds(), locales.SetBlockAdsDetail(), func() {
-			toggleBound(&s.BlockAds, &a.settingsRev, a.commitSettings)
+			toggleBound("browser-block-ads", &s.BlockAds, &a.settingsRev, a.commitSettings)
 		})
 		ui.Show(func() bool {
 			a.settingsRev.Get()
@@ -920,7 +912,7 @@ func (a *App) adListRows(s *settings.Settings) {
 				onSig.Set(v)
 			})
 			a.settingRowAfter(src.Name, adListDetail(src), func() {
-				toggle(onSig).OnChange(func() {
+				toggle(onSig).Key("adlist-" + src.ID).OnChange(func() {
 					on := onSig.Peek()
 					// In the order of the rows, whatever order the file had.
 					var lists []string
@@ -983,13 +975,13 @@ func (a *App) updatesGroup() {
 			})
 		})
 		a.settingRow(locales.SetAutoCheck(), locales.SetAutoCheckDetail(), func() {
-			toggleBound(&u.automatic, &a.settingsRev, func() {
+			toggleBound("auto-check", &u.automatic, &a.settingsRev, func() {
 				updater.SetAutomaticChecks(u.automatic)
 				a.markSettings()
 			})
 		})
 		a.settingRow(locales.SetAutoInstall(), locales.SetAutoInstallDetail(), func() {
-			toggleBound(&u.download, &a.settingsRev, func() {
+			toggleBound("auto-download", &u.download, &a.settingsRev, func() {
 				updater.SetAutomaticDownloads(u.download)
 				a.markSettings()
 			})
@@ -1007,7 +999,7 @@ func (a *App) appearancePage() {
 			popupBound("language", &s.Language, &a.settingsRev, append([]string{"system"}, settings.Languages...), languageName, 180, a.commitSettings)
 		})
 		a.settingRow(locales.SetTranslucent(), locales.SetTranslucentDetail(), func() {
-			toggleBound(&s.Vibrancy, &a.settingsRev, a.commitSettings)
+			toggleBound("vibrancy", &s.Vibrancy, &a.settingsRev, a.commitSettings)
 		})
 	})
 	ui.Column().Style(style.Gap(8)).Children(func() {
@@ -1324,18 +1316,18 @@ func (a *App) terminalPage() {
 			}, 140, a.commitSettings)
 		})
 		a.settingRow(locales.SetLigatures(), locales.SetLigaturesDetail(), func() {
-			toggleBound(&s.Ligatures, &a.settingsRev, a.commitSettings)
+			toggleBound("liga", &s.Ligatures, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetFontFeatures(), locales.SetFontFeaturesDetail(), func() {
 			a.fontFeaturesField()
 		})
 		a.settingRow(locales.SetThicken(), locales.SetThickenDetail(), func() {
-			toggleBound(&s.Thicken, &a.settingsRev, a.commitSettings)
+			toggleBound("thicken", &s.Thicken, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup("", "", func() {
 		a.settingRow(locales.SetDimUnfocused(), locales.SetDimUnfocusedDetail(), func() {
-			toggleBound(&s.DimUnfocused, &a.settingsRev, a.commitSettings)
+			toggleBound("dim-unfocused", &s.DimUnfocused, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup(locales.SetCursor(), "", func() {
@@ -1343,15 +1335,15 @@ func (a *App) terminalPage() {
 			a.segmented("cursor", &s.Cursor, []string{"block", "bar", "underline"}, []string{locales.SetCursorBlock(), locales.SetCursorBar(), locales.SetCursorUnderline()})
 		})
 		a.settingRow(locales.SetBlink(), "", func() {
-			toggleBound(&s.CursorBlink, &a.settingsRev, a.commitSettings)
+			toggleBound("blink", &s.CursorBlink, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup(locales.SetInput(), "", func() {
 		a.settingRow(locales.SetOptionMeta(), locales.SetOptionMetaDetail(), func() {
-			toggleBound(&s.OptionAsAlt, &a.settingsRev, a.commitSettings)
+			toggleBound("optalt", &s.OptionAsAlt, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetCopyOnSelect(), locales.SetCopyOnSelectDetail(), func() {
-			toggleBound(&s.CopyOnSelect, &a.settingsRev, a.commitSettings)
+			toggleBound("cos", &s.CopyOnSelect, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetRightClick(), "", func() {
 			popupBound("rc", &s.RightClick, &a.settingsRev, []string{"menu", "paste", "copyOrPaste"}, func(id string) string {
@@ -1719,7 +1711,7 @@ func (a *App) shellPage() {
 						ui.Text(k).Style(style.Font("monospace"), style.FontSize(12.5), style.FontWeight(600), style.TextColor(keyCol))
 						ui.Text(v).Style(style.Font("monospace"), style.FontSize(12.5), style.TextColor(cTextMuted), style.Grow(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 						onSig := ui.NewSignal(enabled)
-						toggle(onSig).Label(label).OnChange(func() {
+						toggle(onSig).Key("enabled").Label(label).OnChange(func() {
 							if enabled {
 								a.set.Env = slices.Delete(slices.Clone(a.set.Env), i, i+1)
 								a.set.DisabledEnv = append(slices.Clone(a.set.DisabledEnv), kv)
@@ -1775,24 +1767,24 @@ func (a *App) notificationsPage() {
 	}
 	a.settingsGroup(locales.SetNotifyWhen(), note, func() {
 		a.settingRow(locales.SetNotifyWaiting(), locales.SetNotifyWaitingDetail(), func() {
-			toggleBound(&s.NotifyWaiting, &a.settingsRev, a.commitSettings)
+			toggleBound("nw", &s.NotifyWaiting, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetNotifyDone(), locales.SetNotifyDoneDetail(), func() {
-			toggleBound(&s.NotifyDone, &a.settingsRev, a.commitSettings)
+			toggleBound("nd", &s.NotifyDone, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetNotifyFailed(), locales.SetNotifyFailedDetail(), func() {
-			toggleBound(&s.NotifyFailed, &a.settingsRev, a.commitSettings)
+			toggleBound("nf", &s.NotifyFailed, &a.settingsRev, a.commitSettings)
 		})
 	})
 	a.settingsGroup(locales.SetHow(), "", func() {
 		a.settingRow(locales.SetPlaySound(), "", func() {
-			toggleBound(&s.NotifySound, &a.settingsRev, a.commitSettings)
+			toggleBound("ns", &s.NotifySound, &a.settingsRev, a.commitSettings)
 		})
 		a.settingRow(locales.SetDockBadge(), locales.SetDockBadgeDetail(), func() {
 			popupBound("dock-badge", &s.DockBadge, &a.settingsRev, settings.DockBadgeModes, dockBadgeName, 180, a.commitSettings)
 		})
 		a.settingRow(locales.SetDockBounce(), locales.SetDockBounceDetail(), func() {
-			toggleBound(&s.BounceDock, &a.settingsRev, a.commitSettings)
+			toggleBound("nbo", &s.BounceDock, &a.settingsRev, a.commitSettings)
 		})
 	})
 	button("test-notif", locales.SetTestNotification(), "", false, func() {
@@ -1812,7 +1804,7 @@ func (a *App) agentsPage() {
 	s := &a.set
 	a.settingsGroup(locales.SetRemoteControl(), "", func() {
 		a.settingRow(locales.SetRemoteControlRow(), locales.SetRemoteControlDetail(), func() {
-			toggleBound(&s.RemoteControl, &a.settingsRev, a.commitSettings)
+			toggleBound("remote", &s.RemoteControl, &a.settingsRev, a.commitSettings)
 		})
 	})
 	codeBlock("kero do pane.split.down\nkero do session.attention\nkero actions        # what kero do runs")

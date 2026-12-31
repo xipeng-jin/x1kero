@@ -156,8 +156,8 @@ func sizedButtonAt(key, label, keys string, primary bool, height, radius float32
 			bg, fg := pal.control, pal.text
 			hoverBg := pal.controlHover
 			if primary {
-				bg, fg = pal.accent, s.Hex("#ffffff")
-				hoverBg = bg.Mix(s.Hex("#ffffff"), 0.08)
+				bg, fg = pal.accent, pal.onAccent
+				hoverBg = bg.Mix(fg, 0.08)
 			}
 			pressBg := bg.Mix(s.Hex("#000000"), 0.08)
 			return s.Of(
@@ -178,7 +178,7 @@ func sizedButtonAt(key, label, keys string, primary bool, height, radius float32
 			ui.Text(keys).Style(s.FontSize(12), s.TextColor(palColor(func(pal *palette) s.Color {
 				fg := pal.text
 				if primary {
-					fg = s.Hex("#ffffff")
+					fg = pal.onAccent
 				}
 				return fg.Alpha(0.55)
 			})), s.SingleLine(true))
@@ -250,19 +250,11 @@ func toggle(on *ui.Signal[bool]) ui.Element {
 	return sw
 }
 
-// toggleBound binds a *bool field (synced via rev) to toggle, invoking onChange
-// when the user flips it.
-func toggleBound(ptr *bool, rev *ui.Signal[uint64], onChange func()) ui.Element {
-	sig := ui.NewSignal(*ptr)
-	if rev != nil {
-		ui.Watch(func() bool {
-			rev.Get()
-			return *ptr
-		}, func(v, _ bool) {
-			sig.Set(v)
-		})
-	}
-	return toggle(sig).OnChange(func() {
+// toggleBound binds a *bool field (synced via rev) to a toggle keyed key,
+// invoking onChange when the user flips it.
+func toggleBound(key string, ptr *bool, rev *ui.Signal[uint64], onChange func()) ui.Element {
+	sig := mirror(rev, func() bool { return *ptr })
+	return toggle(sig).Key(key).OnChange(func() {
 		*ptr = sig.Peek()
 		if onChange != nil {
 			onChange()

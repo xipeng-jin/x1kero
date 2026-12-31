@@ -32,14 +32,10 @@ const (
 	menuPad, menuItemH, menuTextX = 5, 24, 22
 )
 
-// popupFace draws a pop-up button on trig: its text, and the chevrons in
-// a disc, which the button's own tint takes the place of as the pointer
-// comes, deepening while its menu is open.
-func popupFace(trig ui.Element, text func() string, open func() bool) {
-	hovered := ui.NewSignal(false)
-	pressed := ui.NewSignal(false)
-	trig.OnHover(func(in bool) { hovered.Set(in) })
-	trig.OnPointer(func(ev ui.PointerEvent) {
+// trackPress holds pressed true while the primary button is down on el,
+// for a look that a style's s.Pressed cannot give, as a Draw's.
+func trackPress(el ui.Element, pressed *ui.Signal[bool]) {
+	el.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button == 0 {
@@ -49,6 +45,16 @@ func popupFace(trig ui.Element, text func() string, open func() bool) {
 			pressed.Set(false)
 		}
 	})
+}
+
+// popupFace draws a pop-up button on trig: its text, and the chevrons in
+// a disc, which the button's own tint takes the place of as the pointer
+// comes, deepening while its menu is open.
+func popupFace(trig ui.Element, text func() string, open func() bool) {
+	hovered := ui.NewSignal(false)
+	pressed := ui.NewSignal(false)
+	trig.OnHover(func(in bool) { hovered.Set(in) })
+	trackPress(trig, pressed)
 	anim := ui.Animation{Duration: 120 * time.Millisecond}
 	tintOf := func(pal *palette) s.Color {
 		if pal.dark {
@@ -146,8 +152,8 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 					palAttr(func(pal *palette) s.Attr {
 						return s.Of(
 							s.TextColor(pal.text),
-							s.Focused(s.Background(pal.accent), s.TextColor(s.Hex("#ffffff"))),
-							s.Hover(s.Background(pal.accent), s.TextColor(s.Hex("#ffffff"))),
+							s.Focused(s.Background(pal.accent), s.TextColor(pal.onAccent)),
+							s.Hover(s.Background(pal.accent), s.TextColor(pal.onAccent)),
 						)
 					}),
 				).Children(func() {
@@ -168,21 +174,29 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 // popupBound binds a *T field (synced via rev) to popup, invoking onChange
 // when the user picks a new option.
 func popupBound[T comparable](key string, ptr *T, rev *ui.Signal[uint64], options []T, label func(T) string, width float32, onChange func()) ui.Element {
-	sig := ui.NewSignal(*ptr)
-	if rev != nil {
-		ui.Watch(func() T {
-			rev.Get()
-			return *ptr
-		}, func(v, _ T) {
-			sig.Set(v)
-		})
-	}
+	sig := mirror(rev, func() T { return *ptr })
 	return popup(key, sig, options, label, width).OnChange(func() {
 		*ptr = sig.Peek()
 		if onChange != nil {
 			onChange()
 		}
 	})
+}
+
+// mirror is a signal of what read returns from plain app fields, for a
+// control to bind: read again whenever rev, which announces those fields'
+// changes, is bumped. With a nil rev it keeps its first value.
+func mirror[T comparable](rev *ui.Signal[uint64], read func() T) *ui.Signal[T] {
+	sig := ui.NewSignal(read())
+	if rev != nil {
+		ui.Watch(func() T {
+			rev.Get()
+			return read()
+		}, func(v, _ T) {
+			sig.Set(v)
+		})
+	}
+	return sig
 }
 
 // menuPanel styles a menu: rounded, lifted off the window.
@@ -200,7 +214,7 @@ func menuRow(item ui.Element, label string, current func() bool, highlighted fun
 		s.Dynamic(func() s.Attr {
 			pal := paletteFor()
 			if highlighted() {
-				return s.Of(s.Background(pal.accent), s.TextColor(s.Hex("#ffffff")))
+				return s.Of(s.Background(pal.accent), s.TextColor(pal.onAccent))
 			}
 			return s.TextColor(pal.text)
 		}),
@@ -346,7 +360,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 			})).Children(func() {
 				for i, o := range shown {
 					idx, opt, lbl := i, o, labels[i]
-					row := ui.Row().Key(opt)
+					row := ui.Row().Key(opt).Label(lbl)
 					row.OnHover(func(in bool) {
 						if in && m.hovered != opt {
 							m.hovered = opt
@@ -448,18 +462,9 @@ func slider(key string, value *ui.Signal[float64], lo, hi float64, width float32
 	}, ui.Animation{Duration: 150 * time.Millisecond})
 
 	sl := ui.SliderBase(value, lo, hi).Key(key).Style(s.Width(width), s.Height(controlH), s.Padding(0, knobW/2)).FocusRing(false)
-	sl.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button == 0 {
-				pressed.Set(true)
-			}
-		case ui.PointerRelease, ui.PointerCancel:
-			pressed.Set(false)
-		}
-	})
+	trackPress(sl, pressed)
 
-	var drawPal *palette
+	drawPal := &lightPalette
 	var drawFocus bool
 	ui.Effect(func() {
 		value.Get()
@@ -471,9 +476,6 @@ func slider(key string, value *ui.Signal[float64], lo, hi float64, width float32
 
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		pal := drawPal
-		if pal == nil {
-			pal = &lightPalette
-		}
 		track := pal.text.Alpha(0.14)
 		if pal.dark {
 			track = s.RGBA(255, 255, 255, 0.18)

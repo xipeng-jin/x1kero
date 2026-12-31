@@ -1290,7 +1290,7 @@ func TestReactivityDiagnostics(t *testing.T) {
 		tt.Frame()
 		for _, p := range settingsPages {
 			if p.id == "notifications" {
-				continue
+				continue // asks the system whether it can notify: needs the app (as in TestSettingsPages)
 			}
 			a.ss.page = p.id
 			a.syncUI()

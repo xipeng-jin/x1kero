@@ -98,8 +98,11 @@ type App struct {
 	// quit asked while it runs asks nothing.
 	ending bool
 
-	// Reactive revision signals for retained MyGo 1.0 views. Each domain
-	// bumps its own signal so unrelated updates avoid remounting panes.
+	// Reactive revision signals for retained MyGo 1.0 views, which read
+	// the plain fields below through them. A handler that knows what it
+	// changed bumps that domain's alone (markSide, markLayout, …), so
+	// unrelated views keep still; syncUI, which background results
+	// (update) and actions (run) go through, bumps them all.
 	stateRev     ui.Signal[uint64]
 	prefsRev     ui.Signal[uint64]
 	layoutRev    ui.Signal[uint64]
@@ -156,8 +159,7 @@ type App struct {
 	renameBuf       string
 	projMove        projectMove // the project dragged in the sidebar
 
-	renameFrames int
-	chrome       chrome // where the sidebar's animation puts things
+	chrome chrome // where the sidebar's animation puts things
 
 	pal     paletteState
 	find    findState
@@ -170,25 +172,18 @@ type App struct {
 	skillsAt     time.Time
 	sideDrag     float32 // the width as a drag of the sidebar's edge began
 	pendingToast string
-	// later are actions that change what the view is building, run once
-	// it is built.
-	later []func()
 
 	// Focus follows the mouse: the pane the pointer went into, and where
 	// the pointer was last over a pane, in the window.
 	hoverPane string
 	hoverAt   [2]float32
 
-	// Panes dragged: the zone last under the pointer, the pane whose
-	// drop preview shows and since when, and the panes just moved, which
-	// spring in.
-	lastZone     dropZone
-	previewKey   string
-	previewSince time.Time
-	previewShown bool
-	arrived      map[string]bool
-	copyText     string
-	peek         peek // the image a path Command hovers shows
+	// Panes dragged: the zone last under the pointer, and the panes just
+	// moved, which spring in.
+	lastZone dropZone
+	arrived  map[string]bool
+	copyText string
+	peek     peek // the image a path Command hovers shows
 	// from is the host whose program asked for the action being run (kero
 	// do), nil for the user's.
 	from   *host
@@ -1658,7 +1653,7 @@ func (a *App) startRename(id string) {
 	if s == nil {
 		return
 	}
-	a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = id, "", s.DisplayName(a.set.SessionName), 0
+	a.renaming, a.renamingProject, a.renameBuf = id, "", s.DisplayName(a.set.SessionName)
 	a.markState()
 }
 
@@ -1681,7 +1676,7 @@ func (a *App) commitRename() {
 func (a *App) startProjectRename(id string) {
 	for _, p := range a.st.Projects {
 		if p.ID == id {
-			a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = "", id, p.Name, 0
+			a.renaming, a.renamingProject, a.renameBuf = "", id, p.Name
 		}
 	}
 	a.markState()

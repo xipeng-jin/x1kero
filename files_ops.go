@@ -38,7 +38,6 @@ type nameEdit struct {
 	oldRel  string
 	dirEnt  bool // the entry renamed is a folder
 	name    string
-	frames  int
 }
 
 const (
