@@ -116,7 +116,9 @@ jobs:
       - name: Run full test suite with race detector
         env:
           GIT_CONFIG_GLOBAL: /dev/null
-        run: go test -race -count=1 -timeout 20m ./...
+        run: |
+          mkdir -p /private/tmp/kero-ci
+          TMPDIR=/private/tmp/kero-ci go test -race -count=1 -timeout 20m ./...
       - name: Build macOS desktop packages
         run: go tool mygo build -platform "darwin/arm64,darwin/amd64" -sign - -skip-notarize -skip-dmg
 
