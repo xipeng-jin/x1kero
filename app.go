@@ -98,6 +98,19 @@ type App struct {
 	// quit asked while it runs asks nothing.
 	ending bool
 
+	// Reactive revision signals for retained MyGo 1.0 views. Each domain
+	// bumps its own signal so unrelated updates avoid remounting panes.
+	stateRev     ui.Signal[uint64]
+	prefsRev     ui.Signal[uint64]
+	layoutRev    ui.Signal[uint64]
+	sideRev      ui.Signal[uint64]
+	overlayRev   ui.Signal[uint64]
+	settingsRev  ui.Signal[uint64]
+	quickRev     ui.Signal[uint64]
+	peekRev      ui.Signal[uint64]
+	toastRev     ui.Signal[uint64]
+	pendingFocus string
+
 	// hosts are the kerods the app shows, this machine's first; st is
 	// what they hold, each host's sessions and projects after the one's
 	// before, and owner the host of each session, pane and project.
@@ -118,7 +131,7 @@ type App struct {
 	ads        adBlock                // what their pages block
 	icons      favicons               // and the icons they show
 	lru        []string
-	refs       map[string]*ui.Handle // panes' terminals, and splits, by id
+	refs       map[string]ui.Element // panes' terminals, editors, and splits, by id
 	focus      map[string]string     // the pane the user is in, by session
 	keyPane    string                // the pane that has the keyboard
 	layoutDrag struct {              // the split whose divider is dragged
@@ -201,7 +214,7 @@ type confirmation struct {
 
 func newApp() *App {
 	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, editors: map[string]*editorPane{}, statuses: map[string]proto.Status{}, active: true, focused: true,
-		refs: map[string]*ui.Handle{}, focus: map[string]string{}, arrived: map[string]bool{}}
+		refs: map[string]ui.Element{}, focus: map[string]string{}, arrived: map[string]bool{}}
 	a.loadPrefs()
 	a.loadBackup()
 	a.set = settings.Load()
@@ -209,7 +222,45 @@ func newApp() *App {
 	a.applied = a.set.Clone()
 	a.selected = a.prefs.Selected
 	a.hosts = []*host{{conn: connConnecting}}
+	a.syncLooks()
 	return a
+}
+
+func (a *App) bump(sig *ui.Signal[uint64]) { sig.Set(sig.Peek() + 1) }
+
+func (a *App) markState()    { a.bump(&a.stateRev) }
+func (a *App) markPrefs()    { a.syncLooks(); a.bump(&a.prefsRev) }
+func (a *App) markLayout()   { a.bump(&a.layoutRev) }
+func (a *App) markSide()     { a.bump(&a.sideRev) }
+func (a *App) markOverlay()  { a.bump(&a.overlayRev) }
+func (a *App) markSettings() { a.bump(&a.settingsRev) }
+func (a *App) markQuick()    { a.bump(&a.quickRev) }
+func (a *App) markPeek()     { a.bump(&a.peekRev) }
+
+// syncUI notifies all retained views that app state may have changed.
+func (a *App) syncUI() {
+	a.syncLooks()
+	a.bump(&a.stateRev)
+	a.bump(&a.prefsRev)
+	a.bump(&a.layoutRev)
+	a.bump(&a.sideRev)
+	a.bump(&a.overlayRev)
+	a.bump(&a.settingsRev)
+	a.bump(&a.quickRev)
+	a.bump(&a.peekRev)
+	if a.pendingToast != "" {
+		a.bump(&a.toastRev)
+	}
+}
+
+func (a *App) setConfirm(cf *confirmation) {
+	a.confirm = cf
+	a.markOverlay()
+}
+
+func (a *App) copyToClipboard(text string) {
+	a.copyText = text
+	a.markOverlay()
 }
 
 func prefsPath() string { return filepath.Join(proto.Dir(), "app.json") }
@@ -269,12 +320,16 @@ func writePrefs(p prefs) error {
 
 // update runs fn on the main thread, and draws.
 func (a *App) update(fn func()) {
+	wrapped := func() {
+		fn()
+		a.syncUI()
+	}
 	if a.onUpdate != nil {
-		a.onUpdate(fn)
+		a.onUpdate(wrapped)
 		return
 	}
 	if a.win != nil {
-		a.win.Update(fn)
+		a.win.Update(wrapped)
 	}
 }
 
@@ -371,6 +426,7 @@ func (a *App) setState(h *host, st proto.State) {
 	}
 	a.notify(first)
 	a.updateTitle()
+	a.markState()
 }
 
 // prunePanes drops app-side resources for panes that closed or whose
@@ -607,6 +663,7 @@ func (a *App) selectSession(id string) {
 	if changed {
 		a.savePrefs()
 	}
+	a.markState()
 }
 
 // watching tells whether the user looks at the session: it's selected,
@@ -932,9 +989,6 @@ func (a *App) termOptions(id string, conn *gated) terminal.Options {
 		OnCopy: func(_ string, by terminal.CopySource) {
 			if by == terminal.CopySelect {
 				a.toast(locales.ToastCopiedToClipboard())
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 			}
 		},
 	}
@@ -1067,15 +1121,11 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	if !slices.Equal(old.Hosts, s.Hosts) && a.win != nil {
 		a.syncHosts()
 	}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
-	if a.setWin != nil {
-		a.setWin.Invalidate()
-	}
-	if a.quick.win != nil {
-		a.quick.win.Invalidate()
-	}
+	a.markPrefs()
+	a.markSettings()
+	a.markQuick()
+	a.markSide()
+	a.markState()
 	return saveErr
 }
 
@@ -1148,9 +1198,7 @@ func (a *App) reloadConfig() {
 		if changed && len(problems) > 0 {
 			a.toast(locales.ToastConfigProblems(len(problems)))
 		}
-		if a.setWin != nil {
-			a.setWin.Invalidate()
-		}
+		a.markSettings()
 	})
 }
 
@@ -1290,14 +1338,17 @@ func (a *App) callOn(h *host, method string, params any, done func(err error)) {
 	})
 }
 
-func (a *App) toast(msg string) { a.pendingToast = msg }
+func (a *App) toast(msg string) {
+	a.pendingToast = msg
+	a.bump(&a.toastRev)
+}
 
 // cliInstallResult reports the result in the window that started the install.
 func (a *App) cliInstallResult(fromSettings bool, msg string) {
 	if fromSettings && a.setWin != nil {
 		a.refreshAgents()
 		a.ss.toast = msg
-		a.setWin.Invalidate()
+		a.markSettings()
 		return
 	}
 	a.toast(msg)
@@ -1538,14 +1589,14 @@ func (a *App) closeSessionThen(id string, ask, dontSave bool) {
 	}
 	if ask && a.set.ConfirmClose && busy(s) {
 		name := s.DisplayName(a.set.SessionName)
-		a.confirm = &confirmation{
+		a.setConfirm(&confirmation{
 			open:    true,
 			title:   locales.ConfirmCloseTitle(name),
 			detail:  locales.ConfirmCloseSessionDetail(s.Process),
 			action:  locales.ActionCloseSession(),
 			destroy: true,
 			run:     func() { end(proto.CloseParams{ID: id}) },
-		}
+		})
 		return
 	}
 	end(proto.CloseParams{ID: id})
@@ -1581,6 +1632,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 	}
 	a.st.Sessions = slices.DeleteFunc(a.st.Sessions, func(x proto.Session) bool { return x.ID == id })
 	a.callOn(h, "close", p, nil)
+	a.markState()
 }
 
 // closeAllSessions closes every session of a group, leaving its
@@ -1607,6 +1659,7 @@ func (a *App) startRename(id string) {
 		return
 	}
 	a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = id, "", s.DisplayName(a.set.SessionName), 0
+	a.markState()
 }
 
 func (a *App) commitRename() {
@@ -1614,11 +1667,13 @@ func (a *App) commitRename() {
 	a.renaming = ""
 	s := a.session(id)
 	if s == nil || name == s.DisplayName(a.set.SessionName) {
+		a.markState()
 		a.focusTerminal()
 		return
 	}
 	s.Name = name // at once; the daemon's state follows
 	a.call(id, "rename", proto.RenameParams{ID: id, Name: name}, nil)
+	a.markState()
 	a.focusTerminal()
 	a.updateTitle()
 }
@@ -1629,6 +1684,7 @@ func (a *App) startProjectRename(id string) {
 			a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = "", id, p.Name, 0
 		}
 	}
+	a.markState()
 }
 
 func (a *App) commitProjectRename() {
@@ -1640,6 +1696,7 @@ func (a *App) commitProjectRename() {
 			a.call(id, "project.rename", proto.ProjectParams{ID: id, Name: name}, nil)
 		}
 	}
+	a.markState()
 	a.focusTerminal()
 }
 
@@ -1648,6 +1705,7 @@ func (a *App) moveSession(id, project string) {
 		s.Project = project
 	}
 	a.call(id, "move", proto.MoveParams{ID: id, Project: project, Index: -1}, nil)
+	a.markState()
 }
 
 func (a *App) selectOffset(d int) {
@@ -1713,6 +1771,7 @@ func (a *App) jumpToAttention() {
 func (a *App) toggleSidebar() {
 	a.prefs.SidebarHidden = !a.prefs.SidebarHidden
 	a.savePrefs()
+	a.markPrefs()
 }
 
 // toggleSessionPanes shows or hides the panes of a split session under
@@ -1732,6 +1791,7 @@ func (a *App) toggleSessionPanes(id string) {
 		a.prefs.Expanded[id] = true
 	}
 	a.savePrefs()
+	a.markState()
 }
 
 func (a *App) toggleProject(id string) {
@@ -1740,6 +1800,7 @@ func (a *App) toggleProject(id string) {
 		delete(a.prefs.Collapsed, id)
 	}
 	a.savePrefs()
+	a.markState()
 }
 
 // quitApp quits the app; tests set it.

@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -14,10 +15,11 @@ import (
 // worktree of its own (plans/git.md, Phase 3), to start it on a host
 // with p.
 type worktreeAsk struct {
-	open   bool
-	branch string
-	host   *host
-	p      proto.CreateParams
+	open      bool
+	branch    string
+	branchSig ui.Signal[string]
+	host      *host
+	p         proto.CreateParams
 }
 
 // newWorktreeSession asks a branch's name for a session in a worktree of
@@ -38,48 +40,77 @@ func (a *App) newWorktreeSession() {
 		p.Base = "HEAD"
 	}
 	a.wtAsk = &worktreeAsk{open: true, host: h, p: p}
+	a.markOverlay()
 }
 
-func (a *App) worktreeView(c *ui.Context, pal *palette) {
-	w := a.wtAsk
-	if w == nil {
-		return
-	}
-	create := false
-	ui.DialogBase(c.Key("worktree"), &w.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.overlay)
-		floating(panel.Width(420).Padding(22).Gap(8).Radius(14).Background(pal.popover), pal).Label(locales.WorktreeTitle())
-		ui.Text(c, locales.WorktreeTitle()).FontSize(15).FontWeight(650).TextColor(pal.text)
+func (a *App) worktreeView() {
+	openSig := ui.NewSignal(false)
+	ui.Watch(func() bool {
+		a.overlayRev.Get()
+		return a.wtAsk != nil && a.wtAsk.open
+	}, func(v, _ bool) {
+		openSig.Set(v)
+	})
+	ui.Watch(openSig.Get, func(open, prev bool) {
+		if prev && !open && a.wtAsk != nil {
+			a.wtAsk.open = false
+			a.wtAsk = nil
+			a.markOverlay()
+			a.focusTerminal()
+		}
+	})
+
+	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+		w := a.wtAsk
+		if w == nil {
+			return
+		}
+		branchSig := ui.NewSignal(w.branch)
+		submit := func() {
+			w.branch = branchSig.Peek()
+			if branch := strings.TrimSpace(w.branch); branch != "" {
+				w.open = false
+				openSig.Set(false)
+				w.p.Worktree = branch
+				host, p := w.host, w.p
+				a.wtAsk = nil
+				a.markOverlay()
+				a.create(host, p, p.Project)
+				a.focusTerminal()
+			}
+		}
+		cancel := func() {
+			w.open = false
+			openSig.Set(false)
+		}
+
+		backdrop.Style(style.Background(cOverlay))
+		panel.Key("worktree").Style(
+			style.Width(420),
+			style.Padding(22),
+			style.Gap(8),
+			style.Radius(14),
+			style.Background(cPopover),
+		).Label(locales.WorktreeTitle())
+		floating(panel)
+
+		ui.Text(locales.WorktreeTitle()).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
 		detail := locales.WorktreeDetailDefault()
 		if w.p.Base == "HEAD" {
 			detail = locales.WorktreeDetailCurrent()
 		}
-		ui.Text(c, detail).FontSize(13).TextColor(pal.textMuted).LineHeight(1.4)
-		ui.Row(c).Margin(8, 0, 0, 0).Children(func() {
-			in := textField(c, "branch", &w.branch, locales.WorktreeBranch(), 0, pal)
+		ui.Text(detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
+		ui.Row().Style(style.Margin(8, 0, 0, 0)).Children(func() {
+			in := textField("branch", branchSig, locales.WorktreeBranch(), 0)
+			in.OnChange(func() { w.branch = branchSig.Peek() })
+			in.OnSubmit(submit)
 			in.AutoFocus()
-			if in.Submitted() {
-				create = true
-			}
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Margin(14, 0, 0, 0).Children(func() {
-			if button(c, "cancel", locales.CommonCancel(), "esc", false, pal) {
-				w.open = false
-			}
-			if button(c, "ok", locales.WorktreeCreate(), "↩", true, pal) {
-				create = true
-			}
+		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
+			button("cancel", locales.CommonCancel(), "esc", false, cancel)
+			button("ok", locales.WorktreeCreate(), "↩", true, submit)
 		})
 	})
-	if branch := strings.TrimSpace(w.branch); create && branch != "" {
-		w.open = false
-		w.p.Worktree = branch
-		a.create(w.host, w.p, w.p.Project)
-	}
-	if !w.open {
-		a.wtAsk = nil
-		a.focusTerminal()
-	}
 }
 
 // askCloseWorktree closes a session in a worktree of its own once the
@@ -122,7 +153,7 @@ func (a *App) askCloseWorktree(id string, end func(proto.CloseParams)) {
 			default:
 				cf.detail = locales.WorktreeRemoveUnmerged(path, wc.Branch)
 			}
-			a.confirm = cf
+			a.setConfirm(cf)
 		})
 	}()
 }

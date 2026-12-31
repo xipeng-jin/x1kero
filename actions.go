@@ -139,9 +139,7 @@ func (a *App) run(id string, args map[string]string) {
 	case quickAction:
 		a.toggleQuick()
 	}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.syncUI()
 }
 
 // toggleDark turns the window to the other appearance than the one it
@@ -352,17 +350,17 @@ func (a *App) tip(title, id string) string {
 	return title
 }
 
-// onEditorKeys has ref, an editor's handle, take the keys an action takes
+// onEditorKeys has el, an editor's element, take the keys an action takes
 // in editors (actions.EditorKeys), running it. Its own shortcut is the
 // menus', which get keys before any view: none while the user types a
 // new one in Settings, as the menus have none then.
-func (a *App) onEditorKeys(c *ui.Context, ref *ui.Handle, id string) {
+func (a *App) onEditorKeys(el ui.Element, id string) {
 	if a.ss.recording != "" {
 		return
 	}
 	act, _ := actions.Find(id)
 	if mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts)); key != ui.KeyUnknown {
-		ref.OnShortcut(c, mods, key, func() { a.run(id, nil) })
+		el.OnShortcut(mods, key, func() { a.run(id, nil) })
 	}
 }
 

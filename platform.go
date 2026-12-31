@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/locales"
@@ -65,7 +66,10 @@ var ownControls = runtime.GOOS != "darwin"
 // managers on X11 do; nor under KWin on Wayland, whose own title bar has
 // them. KERO_WINDOW_CONTROLS=1 or 0 shows or hides them all the same.
 // followWindowButtons keeps it in step. Main thread only.
-var showControls = ownControls
+var (
+	showControls    = ownControls
+	showControlsRev ui.Signal[uint64]
+)
 
 // followWindowButtons sets showControls, and again as the desktop's button
 // layout changes. Once the app is ready.
@@ -73,7 +77,10 @@ func followWindowButtons() {
 	if !ownControls {
 		return
 	}
-	update := func() { showControls = controlsWanted(os.Getenv, mygo.Theme.WindowButtons()) }
+	update := func() {
+		showControls = controlsWanted(os.Getenv, mygo.Theme.WindowButtons())
+		showControlsRev.Set(showControlsRev.Peek() + 1)
+	}
 	update()
 	mygo.Theme.OnUpdated(update)
 }
@@ -124,12 +131,17 @@ const controlsW = 3*28 + 2*2
 // windowControls are a window's minimize, maximize and close buttons, as
 // Kero draws them (ownControls), at the right of a header: the Settings
 // window's. The main window's are over its corner (mainControls).
-func windowControls(c *ui.Context, pal *palette, w *mygo.Window) {
-	if !showControls || w == nil {
+func windowControls(w *mygo.Window) {
+	if w == nil {
 		return
 	}
-	ui.Row(c.Key("window-controls")).Gap(2).AlignItems(ui.Center).Shrink(0).Margin(0, 0, 0, 6).Children(func() {
-		controlButtons(c, pal, w)
+	ui.Show(func() bool {
+		showControlsRev.Get()
+		return showControls
+	}, func() {
+		ui.Row().Key("window-controls").Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 6)).Children(func() {
+			controlButtons(w)
+		})
 	})
 }
 
@@ -139,12 +151,23 @@ func windowControls(c *ui.Context, pal *palette, w *mygo.Window) {
 // window. edge is the right padding of the cards' column, which comes to
 // nothing as the sidebar shows, the controls moving with it; the headers
 // under them keep room for them (controlsRoom, rightSidebar).
-func (a *App) mainControls(c *ui.Context, pal *palette, edge float32) {
-	if !showControls || a.win == nil {
+func (a *App) mainControls(edge func() float32) {
+	if a.win == nil {
 		return
 	}
-	ui.Row(c.Key("main-controls")).Absolute().Right(edge + 10).Top(barMid - 13).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
-		controlButtons(c, pal, a.win)
+	ui.Show(func() bool {
+		showControlsRev.Get()
+		return showControls
+	}, func() {
+		ui.Row().Key("main-controls").Style(
+			s.Position(s.Absolute),
+			s.Right(func() s.Length { return s.Px(edge() + 10) }),
+			s.Top(barMid-13),
+			s.Gap(2),
+			s.Align(s.Center),
+		).DragWindow().Children(func() {
+			controlButtons(a.win)
+		})
 	})
 }
 
@@ -152,56 +175,85 @@ func (a *App) mainControls(c *ui.Context, pal *palette, edge float32) {
 // right, whose gap is gap, for the window controls over it (mainControls),
 // as far as they come over the header: less as the right sidebar comes
 // in beside the card, and none once the sidebar is wider than they are.
-func (a *App) controlsRoom(c *ui.Context, gap float32) {
-	if !showControls || a.win == nil {
+func (a *App) controlsRoom(gap float32) {
+	if a.win == nil {
 		return
 	}
-	// The gap before the room is in it: it narrows to nothing too.
-	w := max(controlsW+6+gap-a.side.barW, 0)
-	ui.Box(c.Key("controls-room")).Width(w).Shrink(0).Margin(0, 0, 0, -gap)
-}
-
-// underControls tells that the pointer is over the window controls, over
-// the header of card, w wide, at the window's top right: as they were the
-// header's own, they keep its pane hovered, its buttons shown.
-func underControls(card ui.Element, w float32) bool {
-	if !showControls {
-		return false
-	}
-	x, y, in := card.PointerPosition()
-	return in && y < headerH && x >= w-(controlsW+10)
+	ui.Show(func() bool {
+		showControlsRev.Get()
+		return showControls
+	}, func() {
+		// The gap before the room is in it: it narrows to nothing too.
+		ui.Box().Key("controls-room").Style(
+			s.Width(func() s.Length { return s.Px(max(controlsW+6+gap-a.side.barWSig.Get(), 0)) }),
+			s.NoShrink(true),
+			s.Margin(0, 0, 0, -gap),
+		)
+	})
 }
 
 // controlButtons are the window controls' buttons.
-func controlButtons(c *ui.Context, pal *palette, w *mygo.Window) {
-	iconButton(c, "minimize", minimizeIcon, locales.WindowMinimize(), pal, w.Minimize)
+func controlButtons(w *mygo.Window) {
+	c := ui.Current()
+	size := c.Size()
+	iconButton("minimize", minimizeIcon, locales.WindowMinimize(), w.Minimize)
 	// The system's maximize button for the pointer, which brings
 	// Windows 11's snap layouts as it rests there: no tooltip over them.
-	maximized := w.IsMaximized()
-	label, svg := locales.WindowMaximize(), maximizeIcon
-	if maximized {
-		label, svg = locales.WindowRestore(), restoreIcon
-	}
-	m := ui.ButtonBase(c.Key("maximize")).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).MaximizeButton()
-	if m.Pressed() {
-		m.Background(pal.rowHover.Alpha(0.12))
-	} else if m.Hovered() {
-		m.Background(pal.rowHover).TextColor(pal.text)
-	}
-	m.Children(func() { ui.Icon(c, svg).Size(16, 16) })
-	if m.Clicked() {
-		if maximized {
+	maximized := ui.NewMemo(func() bool {
+		size.Get() // re-check when window resizes/maximizes
+		return w.IsMaximized()
+	})
+	m := ui.ButtonBase().Key("maximize").Style(
+		s.Width(28),
+		s.Height(26),
+		s.Radius(6),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		palAttr(func(pal *palette) s.Attr {
+			return s.Of(
+				s.TextColor(pal.textMuted),
+				s.Hover(s.Background(pal.rowHover), s.TextColor(pal.text)),
+				s.Pressed(s.Background(pal.rowHover.Alpha(0.12))),
+			)
+		}),
+	).Label(func() string {
+		if maximized.Get() {
+			return locales.WindowRestore()
+		}
+		return locales.WindowMaximize()
+	}).MaximizeButton()
+	m.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if maximized.Get() {
+				return restoreIcon
+			}
+			return maximizeIcon
+		}).Style(s.Width(16), s.Height(16))
+	})
+	m.OnClick(func() {
+		if w.IsMaximized() {
 			w.Unmaximize()
 		} else {
 			w.Maximize()
 		}
-	}
-	b := ui.ButtonBase(c.Key("close-window")).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(locales.CommonClose()).Tooltip(locales.CommonClose())
-	if b.Hovered() || b.Pressed() {
-		b.Background(pal.danger).TextColor(ui.RGB(255, 255, 255))
-	}
-	b.Children(func() { ui.Icon(c, closeIcon).Size(16, 16) })
-	if b.Clicked() {
+	})
+
+	b := ui.ButtonBase().Key("close-window").Style(
+		s.Width(28),
+		s.Height(26),
+		s.Radius(6),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		palAttr(func(pal *palette) s.Attr {
+			return s.Of(
+				s.TextColor(pal.textMuted),
+				s.Hover(s.Background(pal.danger), s.TextColor(s.RGB(255, 255, 255))),
+				s.Pressed(s.Background(pal.danger), s.TextColor(s.RGB(255, 255, 255))),
+			)
+		}),
+	).Label(locales.CommonClose()).Tooltip(locales.CommonClose())
+	b.Children(func() { ui.Icon(closeIcon).Style(s.Width(16), s.Height(16)) })
+	b.OnClick(func() {
 		w.Close()
-	}
+	})
 }

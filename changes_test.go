@@ -52,6 +52,7 @@ func TestChangesPaneRefreshed(t *testing.T) {
 	}
 	// The session is closed and opened again: the pane is another.
 	s.Panes[0].ID, s.Focus = "c", "c"
+	a.syncUI()
 	tt.Frame()
 	tt.Frame()
 	if sf.pane != "c" {

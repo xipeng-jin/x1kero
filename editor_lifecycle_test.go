@@ -362,7 +362,7 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	showFileText(ep1.file, "package internal\n")
 
 	// Single-click main.go -> replaces Preview e1 in place and resets editor buffer state.
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.ClickAt(ui.Point{X: mainRow.X + mainRow.W/2, Y: mainRow.Y + mainRow.H/2})
 	tt.Frame()
 	waitCall()
 	drain(t, func() bool { p := a.session("s1").PaneByID("e1"); return p != nil && p.File == "/tmp/demo/main.go" })
@@ -384,7 +384,7 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	s.Focus = "a"
 	tt.Advance(time.Second)
 	tt.Frame()
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.ClickAt(ui.Point{X: mainRow.X + mainRow.W/2, Y: mainRow.Y + mainRow.H/2})
 	tt.Frame()
 	waitCall()
 	drain(t, func() bool { return a.focusOf(a.session("s1")) == "e1" })
@@ -399,11 +399,11 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	// must NOT fire a redundant third call. Wait on click 1 before click 2 (within
 	// the double-click window) so RPC ordering is deterministic under -race.
 	tt.Advance(time.Second)
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.ClickAt(ui.Point{X: mainRow.X + mainRow.W/2, Y: mainRow.Y + mainRow.H/2})
 	if c1 := waitCall(); c1.Pin || c1.File != "/tmp/demo/main.go" {
 		t.Fatalf("double-click click 1 sent %+v, want Pin:false for main.go", c1)
 	}
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.ClickCount(ui.Point{X: mainRow.X + mainRow.W/2, Y: mainRow.Y + mainRow.H/2}, 2)
 	tt.Frame()
 	last := waitCall()
 	drain(t, func() bool { p := a.session("s1").PaneByID("e1"); return p != nil && !p.Preview })
@@ -428,7 +428,7 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 	drain(t, func() bool { return a.session("s1").PaneByID("e2") != nil })
 	tt.Frame()
 	tt.Advance(time.Second)
-	tt.ClickAt(mainRow.X+mainRow.W/2, mainRow.Y+mainRow.H/2)
+	tt.ClickAt(ui.Point{X: mainRow.X + mainRow.W/2, Y: mainRow.Y + mainRow.H/2})
 	tt.Frame()
 	waitCall()
 	drain(t, func() bool { return a.focusOf(a.session("s1")) == "e1" })
@@ -439,9 +439,9 @@ func TestFilesClickDoubleClickAndNewFileOpenEditorPane(t *testing.T) {
 
 	// Double-click unopened notes.md in Files tree -> replaces/opens and pins e2 with no third call.
 	tt.Advance(time.Second)
-	tt.ClickAt(notesRow.X+notesRow.W/2, notesRow.Y+notesRow.H/2)
+	tt.ClickAt(ui.Point{X: notesRow.X + notesRow.W/2, Y: notesRow.Y + notesRow.H/2})
 	_ = waitCall() // click 1 (Pin: false)
-	tt.ClickAt(notesRow.X+notesRow.W/2, notesRow.Y+notesRow.H/2)
+	tt.ClickCount(ui.Point{X: notesRow.X + notesRow.W/2, Y: notesRow.Y + notesRow.H/2}, 2)
 	tt.Frame()
 	last = waitCall()
 	drain(t, func() bool {

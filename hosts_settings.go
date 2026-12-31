@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/remote"
@@ -30,32 +31,72 @@ type hostDraft struct {
 // hostsPage is Settings › Hosts: the machines whose sessions the app
 // shows beside this one's, which the configuration's host keys keep, as
 // `kero hosts` does.
-func (a *App) hostsPage(c *ui.Context, pal *palette) {
-	settingsGroup(c, pal, locales.SetHosts(), locales.SetHostsDetail(), func() {
-		if len(a.hosts) == 1 {
-			settingRow(c, pal, locales.SetHostsNone(), locales.SetHostsNoneDetail(), func() {})
-		}
-		for _, h := range a.hosts[1:] {
-			a.hostRow(c, pal, h)
-		}
-	})
-	docLink(c, pal, "hosts-docs", locales.SetHostsDocs(), "https://kero.sh/docs/remote")
-	settingsGroup(c, pal, locales.SetHostAdd(), locales.SetHostAddDetail(), func() {
-		d := &a.ss.host
-		ui.Row(c).Padding(10, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-			add := func() { a.addHost() }
-			textField(c, "host-addr", &d.addr, locales.SetHostAddressPlaceholder(), 0, pal).Font("monospace").OnSubmit(add)
-			textField(c, "host-name", &d.name, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130, pal).OnSubmit(add)
-			if fieldButton(c, "host-add", locales.CommonAdd(), true, pal) {
-				add()
+func (a *App) hostsPage() {
+	a.settingsGroup(locales.SetHosts(), locales.SetHostsDetail(), func() {
+		ui.DynamicOn(func() string {
+			a.stateRev.Get()
+			a.settingsRev.Get()
+			var b strings.Builder
+			b.WriteString(a.ss.hostEdit.editing)
+			for _, h := range a.hosts[1:] {
+				b.WriteByte(0)
+				b.WriteString(h.name)
+			}
+			return b.String()
+		}, func(string) {
+			if len(a.hosts) == 1 {
+				a.settingRow(locales.SetHostsNone(), locales.SetHostsNoneDetail(), func() {})
+				return
+			}
+			for i, h := range a.hosts[1:] {
+				a.hostRow(h, i > 0)
 			}
 		})
-		if d.err != "" {
-			ui.Text(c, d.err).FontSize(12).TextColor(pal.danger).Padding(0, 0, 10, 0)
-		}
 	})
-	a.listenGroup(c, pal)
-	settingsGroup(c, pal, locales.SetHostSettingsSplit(), locales.SetHostSettingsSplitDetail(), nil)
+	docLink("hosts-docs", locales.SetHostsDocs(), "https://kero.sh/docs/remote")
+	a.settingsGroup(locales.SetHostAdd(), locales.SetHostAddDetail(), func() {
+		d := &a.ss.host
+		addrSig := ui.NewSignal(d.addr)
+		nameSig := ui.NewSignal(d.name)
+		ui.Watch(func() [2]string {
+			a.settingsRev.Get()
+			return [2]string{d.addr, d.name}
+		}, func(v, _ [2]string) {
+			addrSig.Set(v[0])
+			nameSig.Set(v[1])
+		})
+		ui.Row().Style(style.Padding(10, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			add := func() {
+				d.addr = addrSig.Peek()
+				d.name = nameSig.Peek()
+				a.addHost()
+			}
+			inAddr := textField("host-addr", addrSig, locales.SetHostAddressPlaceholder(), 0)
+			inAddr.OnChange(func() { d.addr = addrSig.Peek() })
+			inAddr.OnSubmit(add)
+			inAddr.Style(style.Font("monospace"))
+
+			inName := textField("host-name", nameSig, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130)
+			ui.Effect(func() {
+				inName.Placeholder(locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get())))
+			})
+			inName.OnChange(func() { d.name = nameSig.Peek() })
+			inName.OnSubmit(add)
+
+			fieldButton("host-add", locales.CommonAdd(), true, add)
+		})
+		ui.Show(func() bool {
+			a.settingsRev.Get()
+			return d.err != ""
+		}, func() {
+			ui.Text(func() string {
+				a.settingsRev.Get()
+				return d.err
+			}).Style(style.FontSize(12), style.TextColor(cDanger), style.Padding(0, 0, 10, 0))
+		})
+	})
+	a.listenGroup()
+	a.settingsGroup(locales.SetHostSettingsSplit(), locales.SetHostSettingsSplitDetail(), nil)
 }
 
 // tailnetLook is this machine on the tailnet, as tailscaled last told
@@ -71,20 +112,40 @@ type tailnetLook struct {
 // listenGroup turns this machine into a host for Kero elsewhere: kerod's
 // listener on the tailnet, the configuration's tailnet:// listen, which
 // kerod follows as it changes.
-func (a *App) listenGroup(c *ui.Context, pal *palette) {
-	i := slices.IndexFunc(a.set.Listen, func(l string) bool {
-		spec, err := remote.ParseListen(l)
-		return err == nil && spec.Kind == "tailnet"
-	})
-	on := i >= 0
-	detail, addr := locales.SetListenDetail(), ""
-	if on {
+func (a *App) listenGroup() {
+	listenIdx := func() int {
+		return slices.IndexFunc(a.set.Listen, func(l string) bool {
+			spec, err := remote.ParseListen(l)
+			return err == nil && spec.Kind == "tailnet"
+		})
+	}
+	listenInfo := func() (on bool, detail, addr string) {
+		i := listenIdx()
+		if i < 0 {
+			return false, locales.SetListenDetail(), ""
+		}
 		spec, _ := remote.ParseListen(a.set.Listen[i])
 		detail, addr = a.listenAddress(spec.Port)
+		return true, detail, addr
 	}
-	settingsGroup(c, pal, locales.SetListenTitle(), "", func() {
-		settingRow(c, pal, locales.SetListen(), detail, func() {
-			toggle(c.Key("listen"), &on, pal).OnClick(func() {
+
+	onSig := ui.NewSignal(listenIdx() >= 0)
+	ui.Watch(func() bool {
+		a.settingsRev.Get()
+		return listenIdx() >= 0
+	}, func(v, _ bool) {
+		onSig.Set(v)
+	})
+
+	a.settingsGroup(locales.SetListenTitle(), "", func() {
+		a.settingRowFunc(locales.SetListen(), func() string {
+			a.settingsRev.Get()
+			a.stateRev.Get()
+			_, detail, _ := listenInfo()
+			return detail
+		}, func() {
+			toggle(onSig).OnChange(func() {
+				on := onSig.Peek()
 				s := a.set.Clone()
 				s.Listen = slices.DeleteFunc(s.Listen, func(l string) bool {
 					spec, err := remote.ParseListen(l)
@@ -94,33 +155,54 @@ func (a *App) listenGroup(c *ui.Context, pal *palette) {
 					s.Listen = append(s.Listen, "tailnet://:"+remote.ListenPort())
 				}
 				a.set = s
+				a.commitSettings()
 			})
 		})
 		// Only the desktop app updates itself so: a development build, or
 		// a package manager's install, can't.
 		if mygo.Updater.Enabled() {
-			settingRow(c, pal, locales.SetRemoteUpdates(), locales.SetRemoteUpdatesDetail(), func() {
-				toggle(c.Key("remote-updates"), &a.set.RemoteUpdates, pal)
+			a.settingRow(locales.SetRemoteUpdates(), locales.SetRemoteUpdatesDetail(), func() {
+				toggleBound(&a.set.RemoteUpdates, &a.settingsRev, a.commitSettings)
 			})
 		}
-		if addr == "" {
-			return
-		}
-		// The address to add elsewhere, in a field of its own to copy.
-		copied := time.Since(a.ss.tailnet.copied) < 1500*time.Millisecond
-		ui.Row(c).Margin(0, 0, 12, 0).Height(controlH+6).Padding(0, 3, 0, 10).Gap(8).AlignItems(ui.Center).Radius(7).Background(pal.control).Children(func() {
-			ui.Text(c, addr).Font("monospace").FontSize(12.5).TextColor(pal.text).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Selectable()
-			icon, label := copyIcon, locales.HostCopyAddress()
-			if copied {
-				icon, label = checkIcon, locales.ToastCopied()
-			}
-			iconButton(c, "copy-listen", icon, label, pal, func() {
-				c.WriteClipboard(addr)
-				a.ss.tailnet.copied = time.Now()
-				go func() {
-					time.Sleep(1500 * time.Millisecond)
-					a.update(func() {}) // the check mark goes
-				}()
+		ui.Show(func() bool {
+			a.settingsRev.Get()
+			a.stateRev.Get()
+			_, _, addr := listenInfo()
+			return addr != ""
+		}, func() {
+			// The address to add elsewhere, in a field of its own to copy.
+			ui.Row().Style(style.Margin(0, 0, 12, 0), style.Height(controlH+6), style.Padding(0, 3, 0, 10), style.Gap(8), style.Align(style.Center), style.Radius(7), style.Background(cControl)).Children(func() {
+				ui.Text(func() string {
+					a.settingsRev.Get()
+					a.stateRev.Get()
+					_, _, addr := listenInfo()
+					return addr
+				}).Style(style.Font("monospace"), style.FontSize(12.5), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1)).Selectable()
+				iconButtonFunc("copy-listen", func() *ui.SVG {
+					a.settingsRev.Get()
+					a.stateRev.Get()
+					if time.Since(a.ss.tailnet.copied) < 1500*time.Millisecond {
+						return checkIcon
+					}
+					return copyIcon
+				}, func() string {
+					a.settingsRev.Get()
+					a.stateRev.Get()
+					if time.Since(a.ss.tailnet.copied) < 1500*time.Millisecond {
+						return locales.ToastCopied()
+					}
+					return locales.HostCopyAddress()
+				}, func() {
+					_, _, addr := listenInfo()
+					a.copyToClipboard(addr)
+					a.ss.tailnet.copied = time.Now()
+					a.markSettings()
+					go func() {
+						time.Sleep(1500 * time.Millisecond)
+						a.update(func() {}) // the check mark goes
+					}()
+				})
 			})
 		})
 	})
@@ -151,85 +233,147 @@ func (a *App) listenAddress(port string) (detail, addr string) {
 
 // hostRow is a host in Settings › Hosts: how the app stands with it, and
 // what the user may do about it.
-func (a *App) hostRow(c *ui.Context, pal *palette, h *host) {
-	status := a.hostStatus(h)
-	if groupRows++; groupRows > 1 {
-		ui.Box(c).Height(1).Shrink(0).Background(pal.text.Alpha(0.07))
+func (a *App) hostRow(h *host, sep bool) {
+	if sep {
+		ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(palColor(func(pal *palette) style.Color {
+			return pal.text.Alpha(0.07)
+		})))
 	}
 	if d := &a.ss.hostEdit; d.editing == h.name {
-		a.hostEditor(c, pal, h)
+		a.hostEditor(h)
 		return
 	}
-	ui.Column(c.Key("host-"+h.name)).Padding(11, 0).Gap(8).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, hostIcon).Size(16, 16).TextColor(pal.textMuted).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, h.name).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine()
-					ui.Text(c, h.addr.String()).Font("monospace").FontSize(12).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0).Selectable()
+	name := h.name
+	onSig := ui.NewSignal(h.cfg.RemoteControl)
+	ui.Watch(func() bool {
+		a.settingsRev.Get()
+		a.stateRev.Get()
+		return h.cfg.RemoteControl
+	}, func(v, _ bool) {
+		onSig.Set(v)
+	})
+	ui.Column().Key("host-"+h.name).Style(style.Padding(11, 0), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Icon(hostIcon).Style(style.Width(16), style.Height(16), style.TextColor(cTextMuted), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(func() string {
+						a.stateRev.Get()
+						return h.name
+					}).Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(cText), style.SingleLine(true))
+					ui.Text(func() string {
+						a.stateRev.Get()
+						return h.addr.String()
+					}).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Selectable()
 				})
-				col := pal.textMuted
-				if h.conn == connFailed {
-					col = pal.danger
-				}
-				ui.Text(c, status).FontSize(12).TextColor(col).LineHeight(1.35).Selectable()
+				ui.Text(func() string {
+					a.stateRev.Get()
+					return a.hostStatus(h)
+				}).Style(style.FontSize(12), style.TextColor(func() style.Color {
+					a.stateRev.Get()
+					pal := paletteFor()
+					if h.conn == connFailed {
+						return pal.danger
+					}
+					return pal.textMuted
+				}), style.LineHeight(1.35)).Selectable()
 			})
-			iconButton(c, "edit", editIcon, locales.HostEdit(), pal, func() {
+			iconButton("edit", editIcon, locales.HostEdit(), func() {
 				a.ss.hostEdit = hostDraft{name: h.name, addr: h.cfg.Addr, editing: h.name}
+				a.markSettings()
 			})
-			iconButton(c, "reconnect", reloadIcon, locales.HostReconnect(), pal, func() { a.reconnectHost(h) })
-			iconButton(c, "remove", closeIcon, locales.HostRemove(), pal, func() { a.ss.confirm = a.removeHostConfirmation(h) })
+			iconButton("reconnect", reloadIcon, locales.HostReconnect(), func() { a.reconnectHost(h) })
+			iconButton("remove", closeIcon, locales.HostRemove(), func() {
+				a.ss.confirm = a.removeHostConfirmation(h)
+				a.markSettings()
+			})
 		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(0, 0, 0, 26).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, locales.SetHostRemoteControl()).FontSize(12.5).TextColor(pal.text)
-				ui.Text(c, locales.SetHostRemoteControlDetail(h.name)).FontSize(12).TextColor(pal.textMuted).LineHeight(1.35)
+		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(0, 0, 0, 26)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(locales.SetHostRemoteControl()).Style(style.FontSize(12.5), style.TextColor(cText))
+				ui.Text(locales.SetHostRemoteControlDetail(h.name)).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
 			})
 			// The switch shows the host's setting, which a click writes back.
-			on, name := h.cfg.RemoteControl, h.name
-			toggle(c.Key("rc"), &on, pal).OnClick(func() {
+			toggle(onSig).OnChange(func() {
 				s := a.set.Clone()
 				if cfg := s.Host(name); cfg != nil {
-					cfg.RemoteControl = on
+					cfg.RemoteControl = onSig.Peek()
 				}
 				a.set = s
+				a.commitSettings()
 			})
 		})
 		// What fixes it, a button of its own size, under the host.
-		ui.Row(c).Padding(0, 0, 0, 26).Children(func() {
-			switch {
-			case h.busy != "":
-			case errorsIsNotInstalled(h):
-				if button(c, "install", locales.HostInstall(), "", true, pal) {
-					a.installOnHost(h)
+		ui.Row().Style(style.Padding(0, 0, 0, 26)).Children(func() {
+			ui.DynamicOn(func() string {
+				a.stateRev.Get()
+				switch {
+				case h.busy != "":
+					return ""
+				case errorsIsNotInstalled(h):
+					return "install"
+				case h.conn == connVersion || h.behind():
+					return "update"
 				}
-			case h.conn == connVersion || h.behind():
-				if button(c, "update", locales.HostUpdateAction(h.name), "", true, pal) {
-					a.offerHostUpdate(h)
+				return ""
+			}, func(kind string) {
+				switch kind {
+				case "install":
+					button("install", locales.HostInstall(), "", true, func() { a.installOnHost(h) })
+				case "update":
+					button("update", locales.HostUpdateAction(h.name), "", true, func() { a.offerHostUpdate(h) })
 				}
-			}
+			})
 		})
 	})
 }
 
 // hostEditor is a host's row as the user edits its address and name.
-func (a *App) hostEditor(c *ui.Context, pal *palette, h *host) {
+func (a *App) hostEditor(h *host) {
 	d := &a.ss.hostEdit
-	ui.Column(c.Key("edit-"+h.name)).Padding(10, 0).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			save := func() { a.saveHost(h) }
-			textField(c, "edit-addr", &d.addr, locales.SetHostAddressPlaceholder(), 0, pal).Font("monospace").OnSubmit(save)
-			textField(c, "edit-name", &d.name, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130, pal).OnSubmit(save)
-			if fieldButton(c, "edit-cancel", locales.CommonCancel(), false, pal) {
+	addrSig := ui.NewSignal(d.addr)
+	nameSig := ui.NewSignal(d.name)
+	ui.Watch(func() [2]string {
+		a.settingsRev.Get()
+		return [2]string{d.addr, d.name}
+	}, func(v, _ [2]string) {
+		addrSig.Set(v[0])
+		nameSig.Set(v[1])
+	})
+	ui.Column().Key("edit-"+h.name).Style(style.Padding(10, 0), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			save := func() {
+				d.addr = addrSig.Peek()
+				d.name = nameSig.Peek()
+				a.saveHost(h)
+			}
+			inAddr := textField("edit-addr", addrSig, locales.SetHostAddressPlaceholder(), 0)
+			inAddr.OnChange(func() { d.addr = addrSig.Peek() })
+			inAddr.OnSubmit(save)
+			inAddr.Style(style.Font("monospace"))
+
+			inName := textField("edit-name", nameSig, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130)
+			ui.Effect(func() {
+				inName.Placeholder(locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get())))
+			})
+			inName.OnChange(func() { d.name = nameSig.Peek() })
+			inName.OnSubmit(save)
+
+			fieldButton("edit-cancel", locales.CommonCancel(), false, func() {
 				*d = hostDraft{}
-			}
-			if fieldButton(c, "edit-save", locales.CommonSave(), true, pal) {
-				save()
-			}
+				a.markSettings()
+			})
+			fieldButton("edit-save", locales.CommonSave(), true, save)
 		})
-		if d.err != "" {
-			ui.Text(c, d.err).FontSize(12).TextColor(pal.danger)
-		}
+		ui.Show(func() bool {
+			a.settingsRev.Get()
+			return d.err != ""
+		}, func() {
+			ui.Text(func() string {
+				a.settingsRev.Get()
+				return d.err
+			}).Style(style.FontSize(12), style.TextColor(cDanger))
+		})
 	})
 }
 
@@ -241,6 +385,7 @@ func (a *App) saveHost(h *host) {
 	name := strings.TrimSpace(d.name)
 	if addr == "" {
 		d.err = locales.SetHostNeedsAddress()
+		a.markSettings()
 		return
 	}
 	if name == "" {
@@ -249,16 +394,19 @@ func (a *App) saveHost(h *host) {
 	parsed, err := settings.ParseHost(name + "=" + addr)
 	if err != nil {
 		d.err = err.Error()
+		a.markSettings()
 		return
 	}
 	if o := a.set.Host(parsed.Name); o != nil && !strings.EqualFold(o.Name, h.name) {
 		d.err = locales.SetHostNameTaken(parsed.Name)
+		a.markSettings()
 		return
 	}
 	s := a.set.Clone()
 	cfg := s.Host(h.name)
 	if cfg == nil { // removed meanwhile
 		*d = hostDraft{}
+		a.markSettings()
 		return
 	}
 	cfg.Name, cfg.Addr = parsed.Name, parsed.Addr
@@ -267,6 +415,7 @@ func (a *App) saveHost(h *host) {
 	h.name = parsed.Name
 	a.set = s
 	*d = hostDraft{}
+	a.commitSettings()
 }
 
 func errorsIsNotInstalled(h *host) bool { return errors.Is(h.errKind, remote.ErrNotInstalled) }
@@ -316,6 +465,7 @@ func (a *App) addHost() {
 	name := strings.TrimSpace(d.name)
 	if addr == "" {
 		d.err = locales.SetHostNeedsAddress()
+		a.markSettings()
 		return
 	}
 	if name == "" {
@@ -324,14 +474,17 @@ func (a *App) addHost() {
 	h, err := settings.ParseHost(name + "=" + addr)
 	if err != nil {
 		d.err = err.Error()
+		a.markSettings()
 		return
 	}
 	if a.set.Host(h.Name) != nil {
 		d.err = locales.SetHostNameTaken(h.Name)
+		a.markSettings()
 		return
 	}
 	s := a.set.Clone()
 	s.Hosts = append(s.Hosts, h)
 	a.set = s
 	*d = hostDraft{}
+	a.commitSettings()
 }

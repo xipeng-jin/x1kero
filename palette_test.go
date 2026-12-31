@@ -24,6 +24,7 @@ func TestPaletteKeywords(t *testing.T) {
 		"maximize": locales.In("zh-Hans").ActionZoomPane(),
 	} {
 		a.pal.query = ""
+		a.syncUI()
 		tt.Frame()
 		tt.Type(query)
 		tt.Frame()
@@ -83,10 +84,10 @@ func TestPaletteScrolls(t *testing.T) {
 	if !ok {
 		t.Fatalf("no commands shown; texts %q", tt.Texts())
 	}
-	tt.Scroll(r.X+20, r.Y, 0, 300)
+	tt.Scroll(ui.Point{X: r.X + 20, Y: r.Y}, 0, 300)
 	tt.Frame()
 	tt.Frame()
-	if y := a.pal.scroll.Y; y < 100 {
+	if y := a.pal.scroll.Y(); y < 100 {
 		t.Errorf("the wheel scrolled the palette to %g, want 300", y)
 	}
 }
@@ -96,13 +97,13 @@ func TestConfirmReturnRunsAction(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1100, 640)
 	ran := false
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:   true,
 		title:  "Close this pane?",
 		detail: "claude is still running in it.",
 		action: "Close Pane",
 		run:    func() { ran = true },
-	}
+	})
 	tt.Frame()
 	if !tt.Focused("Close Pane") {
 		t.Fatal("the action button does not have the focus")
@@ -118,13 +119,13 @@ func TestConfirmEscapeCancels(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1100, 640)
 	ran := false
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:   true,
 		title:  "Close this pane?",
 		detail: "claude is still running in it.",
 		action: "Close Pane",
 		run:    func() { ran = true },
-	}
+	})
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if ran || a.confirm != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -28,15 +29,12 @@ import (
 // filesState is the Files tab's.
 type filesState struct {
 	// dirs are the folders listed, open the folders unfolded, by host and
-	// path (filesKey); places the trees' places, by host and root.
-	dirs   map[string]*dirList
-	open   map[string]bool
-	places map[string]*ui.ListState
+	// path (filesKey).
+	dirs map[string]*dirList
+	open map[string]bool
 	// gen counts the times the tab came to show, each of which lists its
-	// folders anew; shown tells it shows this frame, and showed that it
-	// did the frame before.
-	gen           int
-	shown, showed bool
+	// folders anew.
+	gen int
 	// edit is the name the user types in the tree (files_ops.go).
 	edit *nameEdit
 	// opens are the sessions' latest pane.editor calls (openEditorFile),
@@ -126,195 +124,238 @@ func (a *App) filesRoot(s *proto.Session) (*proto.Pane, string) {
 
 // filesSide is the Files tab: the root's tree, a folder listed as it
 // unfolds, and again as the worktree changes.
-func (a *App) filesSide(c *ui.Context, pal *palette, s *proto.Session) {
+func (a *App) filesSide() {
+	c := ui.Current()
 	fs := &a.side.files
-	if !fs.showed {
-		fs.gen++
-		fs.swallowRelease = ""
-	}
-	fs.shown, fs.showed = true, true
-	p, root := a.filesRoot(s)
-	if root == "" {
-		a.sideMessage(c, pal, locales.FilesNoFolder(), "")
-		return
-	}
-	h := a.hostOf(p.ID)
-	if fs.dirs == nil || len(fs.dirs) > 2000 {
-		fs.dirs = map[string]*dirList{}
-	}
-	if fs.open == nil {
-		fs.open = map[string]bool{}
-	}
-	stamp := gitStamp(p.Git)
-	working := sessionWorking(s)
-	if working {
-		c.After(5 * time.Second)
-	}
-	asking := 0
-	for _, l := range fs.dirs {
-		if l.busy {
-			asking++
-		}
-	}
-	// The folders shown, listed again as the worktree's status changes,
-	// as the tab shows anew, and every few seconds while an agent works,
-	// a few at a time.
-	list := func(dir string) *dirList {
-		l := fs.dirs[filesKey(h, dir)]
-		stale := l == nil || !l.busy && (l.stamp != stamp || l.gen != fs.gen || working && time.Since(l.fetched) > 5*time.Second)
-		if stale && asking < 4 && h.cl != nil {
-			asking++
-			l = a.fetchDir(h, dir, p.Git != nil, stamp)
-		}
-		return l
-	}
-	var items []fileItem
-	var walk func(dir, rel string, depth int)
-	walk = func(dir, rel string, depth int) {
-		l := list(dir)
-		if l == nil || l.entries == nil && l.err == "" {
-			return
-		}
-		if l.err != "" && l.entries == nil {
-			items = append(items, fileItem{path: dir, rel: rel + "/!", depth: depth, err: l.err})
-			return
-		}
-		// A new entry's name, at the top of its folder.
-		if e := fs.edit; e != nil && e.op != editRename && e.host == h.name && e.dir == dir {
-			items = append(items, fileItem{FSEntry: proto.FSEntry{Dir: e.op == editNewFolder}, rel: rel + "/+", parent: dir, parentRel: rel, depth: depth, edit: true})
-		}
-		for _, e := range l.entries {
-			if e.Dir && e.Name == ".git" {
-				continue
-			}
-			it := fileItem{FSEntry: e, path: h.joinPath(dir, e.Name), rel: path.Join(rel, e.Name), parent: dir, parentRel: rel, depth: depth}
-			it.open = e.Dir && fs.open[filesKey(h, it.path)]
-			it.edit = fs.edit != nil && fs.edit.op == editRename && fs.edit.host == h.name && fs.edit.path == it.path
-			items = append(items, it)
-			if it.open {
-				walk(it.path, it.rel, depth+1)
-			}
-		}
-	}
-	walk(root, "", 0)
+	// Mounting the Files tab bumps gen so folders list anew.
+	fs.gen++
+	fs.swallowRelease = ""
 
-	ui.Row(c.Key("root")).Height(28).Shrink(0).Padding(0, 10, 6, 16).Gap(0).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, h.shortDir(root)).FontSize(12.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Tooltip(root)
-		iconButton(c, "new-file", newFileIcon, locales.FilesNewFile(), pal, func() { a.startCreate(s, p.ID, root, "", false) })
-		iconButton(c, "new-folder", newFolderIcon, locales.FilesNewFolder(), pal, func() { a.startCreate(s, p.ID, root, "", true) })
-		iconButton(c, "fold-folders", collapseIcon, locales.FilesCollapseFolders(), pal, func() {
-			prefix := filesKey(h, root)
-			for k := range fs.open {
-				if strings.HasPrefix(k, prefix) {
-					delete(fs.open, k)
-				}
-			}
-		})
+	var cancelPoll func()
+	ui.Watch(func() uint64 {
+		return a.stateRev.Get() + a.sideRev.Get()
+	}, func(_, _ uint64) {
+		if cancelPoll != nil {
+			cancelPoll()
+			cancelPoll = nil
+		}
+		if s := a.workSession(); s != nil && sessionWorking(s) {
+			cancelPoll = c.After(5*time.Second, func() { a.markSide() })
+		}
 	})
-	if l := fs.dirs[filesKey(h, root)]; l == nil || l.entries == nil {
-		switch {
-		case l != nil && l.err != "" && !l.busy:
-			a.sideMessage(c, pal, locales.FilesCantReadFolder(), l.err)
-		case h.cl != nil:
-			ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+	ui.OnCleanup(func() {
+		if cancelPoll != nil {
+			cancelPoll()
 		}
-		return
-	}
+	})
 
-	if fs.places == nil {
-		fs.places = map[string]*ui.ListState{}
-	}
-	ls := fs.places[filesKey(h, root)]
-	if ls == nil {
-		ls = &ui.ListState{}
-		fs.places[filesKey(h, root)] = ls
-	}
-	if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
-		fs.swallowRelease = ""
-	}
-	ls.Key = func(i int) any { return treeKey{items[i].rel, items[i].Dir} }
-	var shown string
-	if p := a.focusedEditorPane(s); p != nil {
-		shown = p.File
-	}
-	sid, pid := s.ID, p.ID
-	tree := ui.List(c.Key("files"), ls, len(items), func(i int) {
-		it := items[i]
-		switch {
-		case it.edit:
-			a.nameRow(c, pal, it)
-		case it.err != "":
-			ui.Text(c, it.err).FontSize(12).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Padding(4, 8, 4, 6+12*float32(it.depth)+28).Tooltip(it.err)
-		case it.Dir:
-			key := filesKey(h, it.path)
-			row := a.treeFolder(c, pal, it.Name, it.rel, it.depth, it.open, it.Ignored, func() {
-				if it.open {
-					delete(fs.open, key)
-				} else {
-					fs.open[key] = true
-				}
-			})
-			row.ContextMenu(func(m *ui.Menu) { a.entryMenu(m, s, pid, it) })
-			row.Drag(fileDrag{host: h.name, path: it.path})
-			a.dropTarget(row, pal, pid, it.path)
-		default:
-			row := a.treeEntry(c, pal, it, shown != "" && h.samePath(it.path, shown), func(pin bool) {
-				if s := a.session(sid); s != nil {
-					a.openEditorFile(s, it.path, it.rel, pin)
-				}
-			})
-			row.ContextMenu(func(m *ui.Menu) { a.entryMenu(m, s, pid, it) })
-			row.Drag(fileDrag{host: h.name, path: it.path})
-			a.dropTarget(row, pal, pid, it.parent)
+	ui.Dynamic(func() {
+		a.stateRev.Get()
+		a.sideRev.Get()
+		s := a.workSession()
+		if s == nil {
+			return
 		}
-	}).Grow(1).MinHeight(0).Padding(0, 10, 16, 10)
-	// Dropped below the rows, files go into the root.
-	a.dropTarget(tree, pal, pid, root)
+		p, root := a.filesRoot(s)
+		if root == "" {
+			a.sideMessage(locales.FilesNoFolder(), "")
+			return
+		}
+		h := a.hostOf(p.ID)
+		if fs.dirs == nil || len(fs.dirs) > 2000 {
+			fs.dirs = map[string]*dirList{}
+		}
+		if fs.open == nil {
+			fs.open = map[string]bool{}
+		}
+		stamp := gitStamp(p.Git)
+		working := sessionWorking(s)
+		asking := 0
+		for _, l := range fs.dirs {
+			if l.busy {
+				asking++
+			}
+		}
+		// The folders shown, listed again as the worktree's status changes,
+		// as the tab shows anew, and every few seconds while an agent works,
+		// a few at a time.
+		list := func(dir string) *dirList {
+			l := fs.dirs[filesKey(h, dir)]
+			stale := l == nil || !l.busy && (l.stamp != stamp || l.gen != fs.gen || working && time.Since(l.fetched) > 5*time.Second)
+			if stale && asking < 4 && h.cl != nil {
+				asking++
+				l = a.fetchDir(h, dir, p.Git != nil, stamp)
+			}
+			return l
+		}
+		var items []fileItem
+		var walk func(dir, rel string, depth int)
+		walk = func(dir, rel string, depth int) {
+			l := list(dir)
+			if l == nil || l.entries == nil && l.err == "" {
+				return
+			}
+			if l.err != "" && l.entries == nil {
+				items = append(items, fileItem{path: dir, rel: rel + "/!", depth: depth, err: l.err})
+				return
+			}
+			// A new entry's name, at the top of its folder.
+			if e := fs.edit; e != nil && e.op != editRename && e.host == h.name && e.dir == dir {
+				items = append(items, fileItem{FSEntry: proto.FSEntry{Dir: e.op == editNewFolder}, rel: rel + "/+", parent: dir, parentRel: rel, depth: depth, edit: true})
+			}
+			for _, e := range l.entries {
+				if e.Dir && e.Name == ".git" {
+					continue
+				}
+				it := fileItem{FSEntry: e, path: h.joinPath(dir, e.Name), rel: path.Join(rel, e.Name), parent: dir, parentRel: rel, depth: depth}
+				it.open = e.Dir && fs.open[filesKey(h, it.path)]
+				it.edit = fs.edit != nil && fs.edit.op == editRename && fs.edit.host == h.name && fs.edit.path == it.path
+				items = append(items, it)
+				if it.open {
+					walk(it.path, it.rel, depth+1)
+				}
+			}
+		}
+		walk(root, "", 0)
+
+		sid, pid := s.ID, p.ID
+		ui.Row().Key("root").Style(style.Height(28), style.NoShrink(true), style.Padding(0, 10, 6, 16), style.Gap(0), style.Align(style.Center)).Children(func() {
+			ui.Text(h.shortDir(root)).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1)).Tooltip(root)
+			iconButton("new-file", newFileIcon, locales.FilesNewFile(), func() {
+				if cur := a.session(sid); cur != nil {
+					a.startCreate(cur, pid, root, "", false)
+				}
+			})
+			iconButton("new-folder", newFolderIcon, locales.FilesNewFolder(), func() {
+				if cur := a.session(sid); cur != nil {
+					a.startCreate(cur, pid, root, "", true)
+				}
+			})
+			iconButton("fold-folders", collapseIcon, locales.FilesCollapseFolders(), func() {
+				prefix := filesKey(h, root)
+				for k := range fs.open {
+					if strings.HasPrefix(k, prefix) {
+						delete(fs.open, k)
+					}
+				}
+				a.markSide()
+			})
+		})
+		if l := fs.dirs[filesKey(h, root)]; l == nil || l.entries == nil {
+			switch {
+			case l != nil && l.err != "" && !l.busy:
+				a.sideMessage(locales.FilesCantReadFolder(), l.err)
+			case h.cl != nil:
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+			}
+			return
+		}
+
+		if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
+			fs.swallowRelease = ""
+		}
+		var shown string
+		if ep := a.focusedEditorPane(s); ep != nil {
+			shown = ep.File
+		}
+		tree := ui.List(items, func(it fileItem) treeKey {
+			return treeKey{it.rel, it.Dir}
+		}, func(it fileItem, _ ui.ListRow) {
+			switch {
+			case it.edit:
+				a.nameRow(it)
+			case it.err != "":
+				ui.Text(it.err).Style(style.FontSize(12), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Padding(4, 8, 4, 6+12*float32(it.depth)+28)).Tooltip(it.err)
+			case it.Dir:
+				key := filesKey(h, it.path)
+				row := a.treeFolder(it.Name, it.rel, it.depth, it.open, it.Ignored, func() {
+					if it.open {
+						delete(fs.open, key)
+					} else {
+						fs.open[key] = true
+					}
+					a.markSide()
+				})
+				row.ContextMenu(func(m *ui.Menu) {
+					if cur := a.session(sid); cur != nil {
+						a.entryMenu(m, cur, pid, it)
+					}
+				})
+				row.Drag(fileDrag{host: h.name, path: it.path})
+				a.dropTarget(row, pid, it.path)
+			default:
+				row := a.treeEntry(it, shown != "" && h.samePath(it.path, shown), func(pin bool) {
+					if cur := a.session(sid); cur != nil {
+						a.openEditorFile(cur, it.path, it.rel, pin)
+					}
+				})
+				row.ContextMenu(func(m *ui.Menu) {
+					if cur := a.session(sid); cur != nil {
+						a.entryMenu(m, cur, pid, it)
+					}
+				})
+				row.Drag(fileDrag{host: h.name, path: it.path})
+				a.dropTarget(row, pid, it.parent)
+			}
+		}).Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10, 16, 10))
+		tree.Key("files")
+		// Dropped below the rows, files go into the root.
+		a.dropTarget(tree.Element, pid, root)
+	})
 }
 
 // dropTarget makes an element of the Files tab take files dropped from
 // the file manager, which go into dir (dropInto), showing it would while
 // they are over it.
-func (a *App) dropTarget(e ui.Element, pal *palette, pane, dir string) {
-	if a.confirm != nil && a.confirm.open {
-		return
+func (a *App) dropTarget(e ui.Element, pane, dir string) {
+	overSig := ui.NewSignal(false)
+	canDrop := func() bool {
+		return a.confirm == nil || !a.confirm.open
 	}
-	if files := e.DroppedFiles(); len(files) > 0 {
-		files = slices.Clone(files)
-		a.defer_(func() { a.dropInto(pane, dir, files) })
-	}
-	if e.FileDragOver() {
-		e.Background(pal.accent.Alpha(0.12))
-	}
+	e.Style(style.Dynamic(func() style.Attr {
+		if overSig.Get() && canDrop() {
+			return style.Background(paletteFor().accent.Alpha(0.12))
+		}
+		return style.Attr{}
+	}))
+	e.OnFileDragOver(func(over bool) {
+		overSig.Set(over && canDrop())
+	})
+	e.OnFileDrop(func(files []string) {
+		overSig.Set(false)
+		if len(files) == 0 || !canDrop() {
+			return
+		}
+		a.dropInto(pane, dir, slices.Clone(files))
+	})
 }
 
 // treeEntry is a file of the Files tab's tree, which a single click opens
 // as a Preview Editor Pane and a double click opens or pins as a Pinned
 // Editor Pane; faded, it is one git ignores.
-func (a *App) treeEntry(c *ui.Context, pal *palette, it fileItem, current bool, open func(pin bool)) ui.Element {
-	row := treeRow(c, pal, it.depth, current).Tooltip(it.rel)
+func (a *App) treeEntry(it fileItem, current bool, open func(pin bool)) ui.Element {
+	row := treeRow(it.depth, current).Tooltip(it.rel)
 	if it.Ignored {
-		row.Opacity(0.55)
+		row.Style(style.Opacity(0.55))
 	}
 	fs := &a.side.files
-	if row.DoubleClicked() {
-		if row.Pressed() {
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
 			fs.swallowRelease = it.path
+			open(true)
 		}
-		open(true)
-	} else if row.Clicked() {
+	})
+	row.OnClick(func() {
 		if fs.swallowRelease == it.path {
 			fs.swallowRelease = ""
-		} else {
-			open(false)
+			return
 		}
-	} else if !row.Pressed() && fs.swallowRelease == it.path {
-		fs.swallowRelease = ""
-	}
+		open(false)
+	})
 	row.Children(func() {
-		ui.Box(c).Size(9, 9).Shrink(0)
-		fileIconImage(c, pal, it.Name, false, false)
-		ui.Text(c, it.Name).FontSize(12.5).TextColor(pal.text).SingleLine().Ellipsis("…").MinWidth(0)
+		ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true))
+		fileIconImage(it.Name, false, false)
+		ui.Text(it.Name).Style(style.FontSize(12.5), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 	})
 	return row
 }
@@ -457,16 +498,16 @@ func (a *App) fetchDir(h *host, dir string, ignored bool, stamp string) *dirList
 // refreshFile reads fv's file again as its worktree changes, and every
 // few seconds while an agent works, unless the user has edits of it to
 // save, which it reports.
-func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *editorFile) (editing bool) {
+func (a *App) refreshFile(s *proto.Session, fv *editorFile) (editing bool) {
+	if s == nil || fv == nil {
+		return false
+	}
 	h := a.hostOf(fv.pane)
 	stamp := ""
 	if p := withGit(s, s.PaneByID(fv.pane)); p != nil {
 		stamp = gitStamp(p.Git)
 	}
 	working := sessionWorking(s)
-	if working {
-		c.After(3 * time.Second)
-	}
 	editing = fv.st != nil && (fv.st.Buffer.Modified() || fv.edits.saving)
 	if !fv.busy && !editing && h.cl != nil && (fv.fetched.IsZero() || fv.stamp != stamp || working && time.Since(fv.fetched) > 3*time.Second) {
 		a.loadFile(h.cl, fv, stamp)
@@ -474,42 +515,110 @@ func (a *App) refreshFile(c *ui.Context, s *proto.Session, fv *editorFile) (edit
 	return editing
 }
 
+type fileBodyKey struct {
+	st       *editor.State
+	path     string
+	gone     bool
+	large    bool
+	binary   bool
+	err      string
+	hostConn connState
+	hostBusy string
+}
+
 // fileBody is a file's text in its editor, or what says why it shows
-// none. With ref, an Editor Pane's handle, what shows takes the pane's
-// keyboard: the editor, or the column around what it says.
-func (a *App) fileBody(c *ui.Context, pal *palette, fv *editorFile, theme *editor.Theme, ref *ui.Handle) {
-	h := a.hostOf(fv.pane)
-	say := func(fn func()) {
-		box := ui.Column(c.Key("msg")).Grow(1).MinHeight(0).AlignSelf(ui.Stretch)
-		if ref != nil {
-			box.Focusable().FocusRing(false).Bind(ref)
+// none. What shows takes the pane's keyboard (bound under pid).
+func (a *App) fileBody(sid, pid string) {
+	ui.DynamicOn(func() fileBodyKey {
+		a.stateRev.Get()
+		a.sideRev.Get()
+		p := a.paneOf(pid)
+		if p == nil {
+			return fileBodyKey{}
 		}
-		box.Children(fn)
-	}
-	switch {
-	case fv.gone:
-		say(func() { a.sideMessage(c, pal, locales.FilesGone(), fv.rel) })
-	case fv.large:
-		say(func() { a.sideMessage(c, pal, locales.ChangesTooLarge(), "") })
-	case fv.binary:
-		say(func() { a.sideMessage(c, pal, locales.ChangesBinary(), "") })
-	case fv.st == nil && h.remote() && h.conn != connReady:
-		// Shown as it was, until its host is back.
-		say(func() { a.hostWaiting(c, pal, h) })
-	case fv.st == nil && fv.err != "":
-		say(func() { a.sideMessage(c, pal, locales.FilesCantReadFile(), fv.err) })
-	case fv.st == nil:
-		say(func() { ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) }) })
-	default:
-		fv.st.Font = ui.Font{Family: a.termFamily(), Size: max(a.set.FontSize-1, 10)}
-		fv.st.Theme = theme
-		fv.st.NoScrollPastEnd = true
-		fv.st.SoftWrap = a.set.WrapLines
-		ed := editor.View(c.Key("text-"+fv.path), fv.st).Grow(1).FillWidth().MinHeight(0)
-		if ref != nil {
-			ed.Bind(ref)
+		ep := a.ensureEditor(p)
+		fv := ep.file
+		h := a.hostOf(pid)
+		k := fileBodyKey{
+			st:     fv.st,
+			path:   fv.path,
+			gone:   fv.gone,
+			large:  fv.large,
+			binary: fv.binary,
+			err:    fv.err,
 		}
-	}
+		if fv.st == nil && h.remote() && h.conn != connReady {
+			k.hostConn = h.conn
+			k.hostBusy = h.busy
+		}
+		return k
+	}, func(k fileBodyKey) {
+		p := a.paneOf(pid)
+		if p == nil {
+			return
+		}
+		ep := a.ensureEditor(p)
+		fv := ep.file
+		h := a.hostOf(pid)
+		say := func(fn func()) {
+			box := a.bindRef(pid, ui.Column().Key("msg").Style(style.Grow(1), style.MinHeight(0), style.AlignSelf(style.Stretch)).Focusable().FocusRing(false))
+			a.onEditorKeys(box, "editor.save")
+			box.Children(fn)
+		}
+		switch {
+		case k.gone:
+			say(func() { a.sideMessage(locales.FilesGone(), fv.rel) })
+		case k.large:
+			say(func() { a.sideMessage(locales.ChangesTooLarge(), "") })
+		case k.binary:
+			say(func() { a.sideMessage(locales.ChangesBinary(), "") })
+		case k.st == nil && h.remote() && h.conn != connReady:
+			// Shown as it was, until its host is back.
+			say(func() { a.hostWaiting(h) })
+		case k.st == nil && k.err != "":
+			say(func() { a.sideMessage(locales.FilesCantReadFile(), k.err) })
+		case k.st == nil:
+			say(func() {
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
+			})
+		default:
+			applyOpts := func(pal *palette) {
+				k.st.Font = editor.Font{Family: a.termFamily(), Size: max(a.set.FontSize-1, 10)}
+				k.st.Theme = a.codeThemes(pal).clear
+				k.st.NoScrollPastEnd = true
+				k.st.SoftWrap = a.set.WrapLines
+			}
+			applyOpts(ui.Untrack(paletteFor))
+			ed := a.bindRef(pid, editor.View(k.st).Key("text-"+k.path).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)))
+			a.onEditorKeys(ed, "editor.save")
+			ui.Watch(func() uint64 {
+				a.prefsRev.Get()
+				paletteFor()
+				return a.prefsRev.Peek()
+			}, func(_, _ uint64) {
+				applyOpts(paletteFor())
+				k.st.Refresh()
+			})
+			ui.Watch(func() bool {
+				return ed.Focused() || ed.FocusWithin()
+			}, func(focused, _ bool) {
+				if focused && !ep.focused {
+					if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+						a.setFocus(cur, pid)
+					}
+				}
+				ep.focused = focused
+			})
+			off := k.st.Buffer.OnEdit(func(_, _ editor.Snapshot, _ []editor.Change) {
+				if curPane := a.paneOf(pid); curPane != nil {
+					a.pinOnEdit(curPane, ep)
+				}
+				a.markState()
+				a.markSide()
+			})
+			ui.OnCleanup(off)
+		}
+	})
 }
 
 // loadFile reads an Editor Pane's file: its text into its editor, anew for
@@ -714,6 +823,7 @@ func (a *App) pinPane(p *proto.Pane) {
 		return
 	}
 	p.Preview = false
+	a.markState()
 	// In turn with the host's other Editor Pane calls: a click on another
 	// file right after must not find the pane still a Preview one.
 	h := a.hostOf(p.ID)
@@ -726,7 +836,7 @@ func (a *App) pinPane(p *proto.Pane) {
 // as its text changes to one with edits to save. Not as it loads, edits
 // restored and all, nor as a state kerod sent before it heard of the pin
 // says Preview again.
-func (a *App) pinOnEdit(c *ui.Context, p *proto.Pane, ep *editorPane) {
+func (a *App) pinOnEdit(p *proto.Pane, ep *editorPane) {
 	st := ep.file.st
 	if st == nil {
 		return
@@ -736,73 +846,126 @@ func (a *App) pinOnEdit(c *ui.Context, p *proto.Pane, ep *editorPane) {
 	ep.version = v
 	if edited && p.Preview {
 		a.pinPane(p)
-		// Its title, built italic, is upright now.
-		c.Invalidate()
 	}
 }
 
 // paneEditor is an Editor Pane: its header over its file's text, which it
-// reads again as it changes; it reports whether the pane is being
-// dragged by its title.
-func (a *App) paneEditor(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
-	ep := a.ensureEditor(p)
-	a.refreshFile(c, s, ep.file)
-	dragging = a.editorHeader(c, pal, s, p, ep.file, f)
-	ref := a.paneRef(p.ID)
-	ui.Column(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		a.fileBody(c, pal, ep.file, a.codeThemes(c, pal).clear, ref)
+// reads again as it changes.
+func (a *App) paneEditor(sid, pid string, f paneFrame) {
+	c := ui.Current()
+	var cancelPoll func()
+	ui.Watch(func() uint64 {
+		return a.stateRev.Get() + a.sideRev.Get()
+	}, func(_, _ uint64) {
+		if cancelPoll != nil {
+			cancelPoll()
+			cancelPoll = nil
+		}
+		s := a.session(sid)
+		if s == nil {
+			return
+		}
+		p := s.PaneByID(pid)
+		if p == nil {
+			return
+		}
+		ep := a.ensureEditor(p)
+		a.refreshFile(s, ep.file)
+		if sessionWorking(s) {
+			cancelPoll = c.After(3*time.Second, func() { a.markSide() })
+		}
 	})
-	// After the body, which takes this pass's typing.
-	a.pinOnEdit(c, p, ep)
-	a.onEditorKeys(c, ref, "editor.save")
-	// The keyboard came to the pane, from a click or the app: it is the
-	// one the user is in.
-	focused := ref.Focused(c) || ref.FocusWithin(c)
-	if focused && !ep.focused && a.focusOf(s) != p.ID {
-		a.setFocus(s, p.ID)
-	}
-	ep.focused = focused
-	return dragging
+	ui.OnCleanup(func() {
+		if cancelPoll != nil {
+			cancelPoll()
+		}
+	})
+
+	a.editorHeader(sid, pid, f)
+	ui.Column().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		a.fileBody(sid, pid)
+	})
 }
 
 // editorHeader is an Editor Pane's header, as a terminal's is: its file's
 // icon and name, italic while the pane is a Preview one, which a double
 // click pins, and its folder; then the file's buttons by the pane's.
-func (a *App) editorHeader(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, fv *editorFile, f paneFrame) (dragging bool) {
-	dir, name := path.Split(p.Rel)
-	if name == "" {
-		name = p.PaneName()
+func (a *App) editorHeader(sid, pid string, f paneFrame) {
+	nameFn := func() string {
+		a.stateRev.Get()
+		p := a.paneOf(pid)
+		if p == nil {
+			return ""
+		}
+		_, name := path.Split(p.Rel)
+		if name == "" {
+			name = p.PaneName()
+		}
+		return name
 	}
-	dir = strings.TrimSuffix(dir, "/")
-	return a.paneTop(c, pal, s, p, f, headerParts{
+	dirFn := func() string {
+		a.stateRev.Get()
+		p := a.paneOf(pid)
+		if p == nil {
+			return ""
+		}
+		dir, _ := path.Split(p.Rel)
+		return strings.TrimSuffix(dir, "/")
+	}
+	a.paneTop(sid, pid, f, headerParts{
 		// Never the session's rename, which a terminal's title takes.
-		doubleClick: func() { a.pinPane(p) },
-		title: func(dragging bool) {
-			fileIconImage(c, pal, name, false, false)
-			title := paneTitle(c, pal, name, f, dragging).MinWidth(0)
-			if p.Preview {
-				title.Italic()
-			}
+		doubleClick: func() { a.pinPane(a.paneOf(pid)) },
+		title: func() {
+			fileIconImageFunc(nameFn, false, nil)
+			paneTitle(nameFn, f).Style(style.MinWidth(0), style.Dynamic(func() style.Attr {
+				a.stateRev.Get()
+				if p := a.paneOf(pid); p != nil && p.Preview {
+					return style.Italic(true)
+				}
+				return style.Attr{}
+			}))
 			// Alone in its session the pane has no close button to say it.
-			if !f.multi && a.paneUnsaved(p.ID) {
-				unsavedDot(c, pal).Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved())
+			if !f.multi {
+				ui.Show(func() bool {
+					a.stateRev.Get()
+					a.sideRev.Get()
+					return a.paneUnsaved(pid)
+				}, func() {
+					unsavedDot().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved())
+				})
 			}
-			if dir != "" {
-				paneDir(c, pal, dir).Tooltip(p.File)
-			}
+			ui.Show(func() bool { return dirFn() != "" }, func() {
+				paneDir(dirFn).Tooltip(func() string {
+					a.stateRev.Get()
+					if p := a.paneOf(pid); p != nil {
+						return p.File
+					}
+					return ""
+				})
+			})
 		},
-		tools: func(show bool) {
-			show = show || !f.multi
-			fileActions := ui.Row(c.Key("file-actions")).AlignItems(ui.Center)
-			fileActions.Opacity(fileActions.Animate("shown", b2f(show), 120*time.Millisecond)).Children(func() {
-				if !show {
-					return
-				}
-				a.wrapButton(c, pal)
-				if !a.hostOf(p.ID).remote() && !fv.gone {
-					full := fv.path
-					iconButton(c, "open", openFileIcon, locales.ChangesOpenFile(), pal, func() { openPath(full) })
-				}
+		tools: func(show func() bool) {
+			showTools := func() bool { return show() || !f.multi }
+			op := ui.AnimateTo(func() float32 { return b2f(showTools()) }, ui.Animation{Duration: 120 * time.Millisecond})
+			ui.Row().Key("file-actions").Style(style.Align(style.Center), style.Opacity(op.Get)).Children(func() {
+				ui.Show(showTools, func() {
+					a.wrapButton()
+					ui.Show(func() bool {
+						a.stateRev.Get()
+						a.sideRev.Get()
+						if a.hostOf(pid).remote() {
+							return false
+						}
+						ep := a.editors[pid]
+						return ep == nil || !ep.file.gone
+					}, func() {
+						iconButton("open", openFileIcon, locales.ChangesOpenFile(), func() {
+							if ep := a.editors[pid]; ep != nil {
+								openPath(ep.file.path)
+							}
+						})
+					})
+				})
 			})
 		},
 	})

@@ -75,14 +75,14 @@ func TestDropFilesIntoTree(t *testing.T) {
 		t.Fatalf("no docs row; texts %q", tt.Texts())
 	}
 	x, y := docs.X+docs.W/2, docs.Y+docs.H/2
-	tt.DropFiles(x, y, filepath.Join(from, "report.pdf"))
+	tt.DropFiles(ui.Point{X: x, Y: y}, filepath.Join(from, "report.pdf"))
 	tt.Frame()
 	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(root, "docs", "report.pdf")); return err == nil })
 	if a.confirm != nil && a.confirm.open {
 		t.Error("a new name asked first")
 	}
 
-	tt.DropFiles(x, y, filepath.Join(from, "shot.png"))
+	tt.DropFiles(ui.Point{X: x, Y: y}, filepath.Join(from, "shot.png"))
 	tt.Frame()
 	tt.Frame()
 	if a.confirm == nil || !a.confirm.open || a.confirm.title != "Replace “shot.png”?" {
@@ -95,11 +95,11 @@ func TestDropFilesIntoTree(t *testing.T) {
 		t.Errorf("Skip replaced it: %q", b)
 	}
 	a.confirm.run() // Replace
-	a.confirm = nil
+	a.setConfirm(nil)
 	waitFor(t, func() bool { b, _ := os.ReadFile(filepath.Join(root, "docs", "shot.png")); return string(b) == "new" })
 
 	// Below the rows: into the root.
-	tt.DropFiles(x, 600, filepath.Join(from, "report.pdf"))
+	tt.DropFiles(ui.Point{X: x, Y: 600}, filepath.Join(from, "report.pdf"))
 	tt.Frame()
 	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(root, "report.pdf")); return err == nil })
 }

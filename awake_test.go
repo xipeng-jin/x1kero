@@ -52,6 +52,7 @@ func TestKeepDisplayOnRow(t *testing.T) {
 		t.Error("Keep display on shows while Keep computer awake is off")
 	}
 	a.set.KeepAwake = awakeAgents
+	a.syncUI()
 	tt.Frame()
 	tt.Frame()
 	r, ok := tt.Find(label)
@@ -59,7 +60,7 @@ func TestKeepDisplayOnRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row %q; texts %q", label, tt.Texts())
 	}
-	tt.ClickAt(752, (r.Y+d.Y+d.H)/2) // its switch, at the row's end, beside the label and the detail
+	tt.ClickAt(ui.Point{X: 752, Y: (r.Y + d.Y + d.H) / 2}) // its switch, at the row's end, beside the label and the detail
 	tt.Frame()
 	tt.Frame()
 	if !a.set.KeepDisplayOn || !settings.Load().KeepDisplayOn {

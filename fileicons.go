@@ -4,6 +4,7 @@ import (
 	"embed"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -82,10 +83,22 @@ func fileIconSVG(icon string, dark bool) *ui.SVG {
 
 // fileIconImage shows a file's icon, or a folder's, open or not, in a
 // tree's row.
-func fileIconImage(c *ui.Context, pal *palette, name string, dir, open bool) ui.Element {
+func fileIconImage(name string, dir, open bool) ui.Element {
 	icon := fileIconTheme.fileIconOf(name)
 	if dir {
 		icon = fileIconTheme.folderIconOf(name, open)
 	}
-	return ui.Image(c, fileIconSVG(icon, pal.dark)).Size(16, 16).Shrink(0)
+	return ui.Image(func() ui.ImageSource { return fileIconSVG(icon, paletteFor().dark) }).Style(s.Width(16), s.Height(16), s.NoShrink(true))
+}
+
+// fileIconImageFunc shows a file's or folder's icon that follows reactive name/open.
+func fileIconImageFunc(name func() string, dir bool, open func() bool) ui.Element {
+	return ui.Image(func() ui.ImageSource {
+		n := name()
+		icon := fileIconTheme.fileIconOf(n)
+		if dir {
+			icon = fileIconTheme.folderIconOf(n, open != nil && open())
+		}
+		return fileIconSVG(icon, paletteFor().dark)
+	}).Style(s.Width(16), s.Height(16), s.NoShrink(true))
 }

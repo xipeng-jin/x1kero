@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater/native"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/term"
 
@@ -80,7 +80,7 @@ func runApp() {
 	heapdump.Enable()
 	cli.SyncSkill()
 	// Updates from Kero's GitHub releases, in a window of native UI.
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 	a := newApp()
 	loadFonts()
 	mygo.Theme.SetSource(mygo.ThemeSource(a.set.Appearance))

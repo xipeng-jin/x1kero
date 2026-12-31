@@ -14,11 +14,14 @@ import (
 // with ⌘V and then look for a focused text field to tell the text landed:
 // a terminal that reads as a mere group leaves their "copy this text"
 // panel up.
-func termAccess(el ui.Element, t *terminal.Terminal, focused bool) {
+func termAccess(el ui.Element, t *terminal.Terminal) {
 	el.Role(ui.RoleTextField)
-	if focused {
-		el.Value(axScreen.of(t))
-	}
+	el.Value(func() string {
+		if el.Focused() {
+			return axScreen.of(t)
+		}
+		return ""
+	})
 }
 
 // axScreen is the focused terminal's screen text as last read: a read

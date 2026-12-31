@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -56,6 +57,7 @@ func TestSidePanel(t *testing.T) {
 	// Another base: the list stays, faded, while its own comes, and one
 	// fetched before shows at once.
 	ch.base = git.BaseHead
+	a.syncUI()
 	tt.Frame()
 	if !tt.HasText("login.go") {
 		t.Errorf("the list blinked away as the base changed; texts %q", tt.Texts())
@@ -67,6 +69,7 @@ func TestSidePanel(t *testing.T) {
 	}
 	ch.lists[turnScope] = ch.res
 	ch.base = git.BaseTurn
+	a.syncUI()
 	tt.Frame()
 	if !tt.HasText("login.go") {
 		t.Errorf("a list fetched before didn't show at once; texts %q", tt.Texts())
@@ -111,14 +114,15 @@ func TestSidePanel(t *testing.T) {
 		long += fmt.Sprintf("// line %d\n", i)
 	}
 	a.showText(sf, proto.GitText{Old: "package auth\n", New: long, Hash: "h4"})
+	a.syncUI()
 	tt.Frame()
 	tt.Frame()
-	ls := ch.places[turnScope]
+	ls := ch.diffList
 	top, _ := tt.Find("login.go")
 	if pinned(tt, ls, "login.go", top.Y) {
 		t.Error("login.go's header pinned at the top before any scroll")
 	}
-	tt.Scroll(top.X, top.Y+100, 0, 600)
+	tt.Scroll(ui.Point{X: top.X, Y: top.Y + 100}, 0, 600)
 	for range 3 {
 		tt.Frame()
 	}
@@ -126,11 +130,12 @@ func TestSidePanel(t *testing.T) {
 		t.Error("scrolled into login.go's diff, its header isn't pinned at the top")
 	}
 	shot(t, tt, "side-sticky")
-	ls.ScrollTo(0, ui.Start)
+	ls.ScrollTo(0, style.Start)
 	for range 3 {
 		tt.Frame()
 	}
 	a.showText(sf, proto.GitText{Old: "package auth\n", New: "package auth\n\n// More.\n", Hash: "h3"})
+	a.syncUI()
 	tt.Frame()
 
 	// A click on a file's header folds its diff, and another unfolds it.
@@ -138,12 +143,12 @@ func TestSidePanel(t *testing.T) {
 	if !ok {
 		t.Fatal("no header of login.go")
 	}
-	tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+	tt.ClickAt(ui.Point{X: hdr.X + hdr.W/2, Y: hdr.Y + hdr.H/2})
 	tt.Frame()
 	if !a.fileCollapsed(turnScope, ch.res.Files[0]) {
 		t.Error("a click didn't fold login.go")
 	}
-	tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+	tt.ClickAt(ui.Point{X: hdr.X + hdr.W/2, Y: hdr.Y + hdr.H/2})
 	tt.Frame()
 	if a.fileCollapsed(turnScope, ch.res.Files[0]) {
 		t.Error("a second click didn't unfold login.go")
@@ -225,20 +230,21 @@ func TestChangesFollowWorktree(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	r, _ := tt.Find("f00.go")
-	tt.Scroll(r.X, r.Y, 0, 300)
+	tt.Scroll(ui.Point{X: r.X, Y: r.Y}, 0, 300)
 	tt.Frame()
 	switched := ch.switched
 	at, _ := tt.Find("f05.go")
-	first, _ := ch.places[scope].Visible()
+	first, _ := ch.diffList.Visible()
 
 	a.focus[s.ID], s.Focus = "b", "b"
+	a.syncUI()
 	tt.Frame()
 	tt.Frame()
 	if ch.shown != scope || ch.switched != switched {
 		t.Errorf("focusing the other pane showed another list: %q", ch.shown)
 	}
 	now, _ := tt.Find("f05.go")
-	if f, _ := ch.places[scope].Visible(); f != first || now.Y != at.Y {
+	if f, _ := ch.diffList.Visible(); f != first || now.Y != at.Y {
 		t.Errorf("focusing the other pane scrolled the list from row %d at %v to row %d at %v", first, at.Y, f, now.Y)
 	}
 }
@@ -246,7 +252,7 @@ func TestChangesFollowWorktree(t *testing.T) {
 // pinned reports whether the list pins the header of name at its top, top,
 // over its diff scrolled under it: the first row in view is a diff, of a
 // list of files all unfolded.
-func pinned(tt *ui.Tester, ls *ui.ListState, name string, top float32) bool {
+func pinned(tt *ui.Tester, ls *ui.ListElement[changeRow, changeKey], name string, top float32) bool {
 	first, _ := ls.Visible()
 	r, ok := tt.Find(name)
 	return first%2 == 1 && ok && math.Abs(float64(r.Y-top)) < 1
@@ -286,10 +292,10 @@ func TestStickyHeaderStaysInList(t *testing.T) {
 	snap := func() []uint8 { return append([]uint8(nil), base.Pix...) }
 	want := snap()
 	at, _ := tt.Find("a.go")
-	tt.Scroll(at.X, at.Y+100, 0, 290)
+	tt.Scroll(ui.Point{X: at.X, Y: at.Y + 100}, 0, 290)
 	bad := 0
 	for y := float32(300); y < 1300; y += 10 {
-		tt.Scroll(at.X, at.Y+100, 0, 10)
+		tt.Scroll(ui.Point{X: at.X, Y: at.Y + 100}, 0, 10)
 		tt.Frame()
 		tt.Frame()
 		got := tt.Image().SubImage(r).(*image.RGBA)
@@ -344,13 +350,7 @@ func TestStickyHeaderAsFoldShortensList(t *testing.T) {
 		return ""
 	}
 	var stuck []string
-	recording := false
-	tt = ui.NewTester(func(c *ui.Context) {
-		if recording {
-			stuck = append(stuck, atTop()) // as the frame before showed
-		}
-		a.view(c)
-	}, 1280, 700)
+	tt = ui.NewTester(a.view, 1280, 700)
 	tt.Frame()
 	for _, f := range ch.res.Files {
 		var b strings.Builder
@@ -359,24 +359,24 @@ func TestStickyHeaderAsFoldShortensList(t *testing.T) {
 		}
 		a.showText(ch.files[scope+"|"+f.Path], proto.GitText{New: b.String(), Hash: f.Path})
 	}
+	a.syncUI()
 	for range 4 {
 		tt.Frame()
 	}
 	top, _ = tt.Find("a.go")
-	ch.places[scope].ScrollToEnd()
+	ch.diffList.ScrollToEnd()
 	for range 4 {
 		tt.Frame()
 	}
 	if f := atTop(); f != "c.go" {
 		t.Fatalf("at the end, %q pinned at the top, want c.go", f)
 	}
-	recording = true
-	tt.ClickAt(top.X+top.W/2, top.Y+top.H/2)
+	tt.ClickAt(ui.Point{X: top.X + top.W/2, Y: top.Y + top.H/2})
+	stuck = append(stuck, atTop())
 	for range 3 {
 		tt.Frame()
+		stuck = append(stuck, atTop())
 	}
-	recording = false
-	stuck = append(stuck, atTop())
 	if !a.fileCollapsed(scope, ch.res.Files[2]) {
 		t.Fatal("a click on the header at the top didn't fold c.go")
 	}
@@ -452,7 +452,7 @@ func TestChangesTree(t *testing.T) {
 	if v := a.viewOf(s); v == nil || !v.open {
 		t.Fatal("a click on a file didn't open the diffs")
 	}
-	if first, _ := ch.places[scope].Visible(); first == 0 {
+	if first, _ := ch.diffList.Visible(); first == 0 {
 		t.Error("the diffs didn't open scrolled to the file")
 	}
 	if ch.current != "pkg/d1/f12.go" {
@@ -489,9 +489,9 @@ func TestFoldAllFiles(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	r, _ := tt.Find("f00.go")
-	tt.Scroll(r.X, r.Y, 0, 600)
+	tt.Scroll(ui.Point{X: r.X, Y: r.Y}, 0, 600)
 	tt.Frame()
-	first, _ := ch.places[scope].Visible()
+	first, _ := ch.diffList.Visible()
 	top := ch.res.Files[first/2].Path
 
 	if err := tt.Click("Collapse All"); err != nil {
@@ -505,7 +505,7 @@ func TestFoldAllFiles(t *testing.T) {
 			t.Fatalf("%s stayed unfolded", f.Path)
 		}
 	}
-	if first, _ := ch.places[scope].Visible(); ch.res.Files[first].Path != top {
+	if first, _ := ch.diffList.Visible(); ch.res.Files[first].Path != top {
 		t.Errorf("folding all put %s at the top, not %s", ch.res.Files[first].Path, top)
 	}
 	tt.Advance(time.Second)
@@ -575,6 +575,7 @@ func TestSplitKeepsSidebar(t *testing.T) {
 	s.Panes = append(s.Panes, proto.Pane{ID: "c", Shell: "zsh", Dir: "/tmp/sub", Status: proto.Idle, Progress: -1})
 	s.Layout = s.Layout.Split("b", "c", "down", 0)
 	s.Focus = "c"
+	a.syncUI()
 	for range 3 {
 		tt.Frame()
 		if tt.HasText("Not a git repository") || !tt.HasText("main.go") {
@@ -636,7 +637,6 @@ func TestChangesOpenFileIsOfThisMachineOnly(t *testing.T) {
 	// The same session on a remote host: the button is gone.
 	a.side.changes.res = nil
 	a.side.changes.scope = ""
-	a.side.cf = nil
 	withHost(t, a, "build")
 	var rs *proto.Session
 	for i := range a.st.Sessions {
@@ -659,7 +659,6 @@ func TestChangesOpenFileIsOfThisMachineOnly(t *testing.T) {
 	ch.scope = changesScopeOn("build", &rs.Panes[0], git.BaseHead)
 	ch.res = &proto.GitChanges{Root: "/home/me/api", Files: []proto.GitFile{{Path: "main.go", Status: "modified", Added: 30, Removed: 2}}}
 	ch.fetched = time.Now()
-	a.side.cf = nil
 
 	tt = ui.NewTester(a.view, 1280, 720)
 	tt.Frame()

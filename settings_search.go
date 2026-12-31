@@ -2,9 +2,11 @@ package main
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
@@ -222,14 +224,37 @@ var (
 
 // searchHighlight marks a find of the search behind el, a row or a
 // title, as a tint wider than it by dx on each side, and taller by dy.
-func searchHighlight(c *ui.Context, el ui.Element, label string, pal *palette, dx, dy float32) {
-	hit := searchHits[label]
-	t := el.Animate("hit", b2f(hit), 180*time.Millisecond)
-	if label == searchReveal {
-		el.ScrollIntoView()
-	}
-	if t > 0 {
-		ui.Box(c.Key("hit")).Absolute().Top(-dy).Bottom(-dy).Left(-dx).Right(-dx).Radius(8).PassThrough().
-			Background(pal.accent.Alpha(0.13*t)).InsetShadow(0, 0, 0, 1, pal.accent.Alpha(0.28*t))
-	}
+func (a *App) searchHighlight(el ui.Element, label string, dx, dy float32) {
+	t := ui.AnimateTo(func() float32 {
+		a.ss.searchRev.Get()
+		return b2f(searchHits[label])
+	}, ui.Animation{Duration: 180 * time.Millisecond})
+
+	ui.Watch(func() string {
+		rev := a.ss.searchRev.Get()
+		if label == searchReveal {
+			return label + "\x00" + strconv.FormatUint(rev, 10)
+		}
+		return ""
+	}, func(v, _ string) {
+		if v != "" {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		}
+	})
+
+	ui.Box().Key("hit").Style(
+		s.Position(s.Absolute),
+		s.Top(-dy),
+		s.Bottom(-dy),
+		s.Left(-dx),
+		s.Right(-dx),
+		s.Radius(8),
+		palAttr(func(pal *palette) s.Attr {
+			return s.Of(
+				s.Background(pal.accent.Alpha(0.13)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: pal.accent.Alpha(0.28), Inset: true}),
+			)
+		}),
+		ui.LiveOpacity(t),
+	).PassThrough(true)
 }

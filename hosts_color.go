@@ -4,6 +4,7 @@ import (
 	"hash/fnv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/settings"
@@ -13,15 +14,15 @@ import (
 
 // hostColors are the colors of settings.HostColors, light and dark, which
 // mark a host's groups in the sidebar and its panes' headers.
-var hostColors = map[string][2]ui.Color{
-	"red":    {ui.Hex("#d9453b"), ui.Hex("#ff7a70")},
-	"orange": {ui.Hex("#dc6a1f"), ui.Hex("#ff9d5c")},
-	"amber":  {ui.Hex("#b8860b"), ui.Hex("#f2c14e")},
-	"green":  {ui.Hex("#3a8f47"), ui.Hex("#6fd27c")},
-	"teal":   {ui.Hex("#13897b"), ui.Hex("#4fd1c0")},
-	"blue":   {ui.Hex("#3b6cf6"), ui.Hex("#7b9fff")},
-	"purple": {ui.Hex("#8257e6"), ui.Hex("#b493ff")},
-	"pink":   {ui.Hex("#cf4c7c"), ui.Hex("#f58fb5")},
+var hostColors = map[string][2]style.Color{
+	"red":    {style.Hex("#d9453b"), style.Hex("#ff7a70")},
+	"orange": {style.Hex("#dc6a1f"), style.Hex("#ff9d5c")},
+	"amber":  {style.Hex("#b8860b"), style.Hex("#f2c14e")},
+	"green":  {style.Hex("#3a8f47"), style.Hex("#6fd27c")},
+	"teal":   {style.Hex("#13897b"), style.Hex("#4fd1c0")},
+	"blue":   {style.Hex("#3b6cf6"), style.Hex("#7b9fff")},
+	"purple": {style.Hex("#8257e6"), style.Hex("#b493ff")},
+	"pink":   {style.Hex("#cf4c7c"), style.Hex("#f58fb5")},
 }
 
 // hostColorName is a host's color: its own, else the one its name picks,
@@ -37,7 +38,7 @@ func hostColorName(h *host) string {
 
 // hostColor is the color that marks a host's sessions: the text's for
 // this machine, which no other's is.
-func (pal *palette) hostColor(h *host) ui.Color {
+func (pal *palette) hostColor(h *host) style.Color {
 	if !h.remote() {
 		return pal.textMuted
 	}
@@ -51,14 +52,14 @@ func (pal *palette) hostColor(h *host) ui.Color {
 // colorMenu sets a host's color, in its settings.
 func (a *App) colorMenu(m *ui.Menu, h *host) {
 	m.Submenu(locales.HostColor(), func(m *ui.Menu) {
-		if m.Item(locales.HostColorAuto()).Checked(h.cfg.Color == "").Chosen() {
+		m.Item(locales.HostColorAuto()).Checked(h.cfg.Color == "").OnClick(func() {
 			a.setHostColor(h, "")
-		}
+		})
 		m.Separator()
 		for _, name := range settings.HostColors {
-			if m.Item(colorLabel(name)).Checked(h.cfg.Color == name).Chosen() {
+			m.Item(colorLabel(name)).Checked(h.cfg.Color == name).OnClick(func() {
 				a.setHostColor(h, name)
-			}
+			})
 		}
 	})
 }

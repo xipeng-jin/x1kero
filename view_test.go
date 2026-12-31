@@ -106,7 +106,7 @@ func TestSessionHoverClose(t *testing.T) {
 						t.Fatalf("no session title; texts %q", tt.Texts())
 					}
 					for range 2 {
-						tt.Move(before.X+before.W/2, before.Y+before.H/2)
+						tt.MoveTo(ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2})
 						tt.Frame()
 						if _, ok := tt.Find(label); !ok {
 							t.Fatal("hover did not show close button")
@@ -114,27 +114,27 @@ func TestSessionHoverClose(t *testing.T) {
 						if after, _ := tt.Find("hover target"); after != before {
 							t.Fatalf("hover moved title: %v → %v", before, after)
 						}
-						tt.Move(1000, 600)
+						tt.MoveTo(ui.Point{X: 1000, Y: 600})
 						tt.Frame()
 						if _, ok := tt.Find(label); ok {
 							t.Fatal("close button remained after pointer left")
 						}
 					}
-					tt.Move(before.X+before.W/2, before.Y+before.H/2)
+					tt.MoveTo(ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2})
 					tt.Frame()
 					button, ok := tt.Find(label)
 					if !ok {
 						t.Fatal("close button did not return")
 					}
-					tt.Move(button.X+button.W/2, button.Y+button.H/2)
+					tt.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 					tt.Frame()
 					shot(t, tt, fmt.Sprintf("session-close-%s-%t-%t", mode, selected, dark))
-					tt.Press(button.X+button.W/2, button.Y+button.H/2)
+					tt.Press(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2}, 0)
 					tt.Frame()
 					if a.selected != "s1" {
 						t.Fatal("pressing close selected the background session")
 					}
-					tt.Release(button.X+button.W/2, button.Y+button.H/2)
+					tt.Release(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 					tt.Frame()
 					// A busy session asks first, as Close Session does
 					// (confirm-close).
@@ -168,11 +168,11 @@ func TestSidebarReceivesFolderDrops(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 640)
 	tt.Frame()
 	for _, at := range []ui.Point{{X: 10, Y: 30}, {X: 40, Y: 80}, {X: 40, Y: 120}, {X: 100, Y: 400}, {X: 20, Y: 620}} {
-		if !tt.DropFiles(at.X, at.Y, t.TempDir()) {
+		if !tt.DropFiles(at, t.TempDir()) {
 			t.Errorf("sidebar drop at %v was not received", at)
 		}
 	}
-	if tt.DropFiles(a.prefs.SidebarWidth+3, 400, t.TempDir()) {
+	if tt.DropFiles(ui.Point{X: a.prefs.SidebarWidth + 3, Y: 400}, t.TempDir()) {
 		t.Error("sidebar received a drop outside its visible bounds")
 	}
 	shot(t, tt, "sidebar-folder-drop-light")
@@ -206,8 +206,9 @@ func TestSidebarRejectsUnavailableDrops(t *testing.T) {
 			tt := ui.NewTester(a.view, 1100, 640)
 			tt.Frame()
 			tc.set(a)
+			a.syncUI()
 			tt.Frame()
-			if tt.DropFiles(30, 400, t.TempDir()) {
+			if tt.DropFiles(ui.Point{X: 30, Y: 400}, t.TempDir()) {
 				t.Errorf("sidebar received a drop while %s", tc.name)
 			}
 		})
@@ -221,7 +222,7 @@ func TestSidebarLocalDropWithRemoteSelected(t *testing.T) {
 	a.owner = map[string]*host{"s1": h, "p1": h, "a": h, "b": h}
 	tt := ui.NewTester(a.view, 1100, 640)
 	tt.Frame()
-	if !tt.DropFiles(30, 400, t.TempDir()) {
+	if !tt.DropFiles(ui.Point{X: 30, Y: 400}, t.TempDir()) {
 		t.Error("local sidebar drop was blocked by the selected remote host")
 	}
 }
@@ -236,7 +237,7 @@ func TestSidebarKeepsTerminalDrops(t *testing.T) {
 	a.terms["a"] = &termEntry{term: term}
 	tt := ui.NewTester(a.view, 1100, 640)
 	tt.Frame()
-	if !tt.DropFiles(400, 340, filepath.Join(t.TempDir(), "image.png")) {
+	if !tt.DropFiles(ui.Point{X: 400, Y: 340}, filepath.Join(t.TempDir(), "image.png")) {
 		t.Error("terminal did not receive a file drop while the sidebar target was active")
 	}
 }
@@ -253,10 +254,10 @@ func TestDragPaneToSide(t *testing.T) {
 	x, y := grip.X+grip.W/2, grip.Y+grip.H/2
 	ar, _ := tt.Find("fish") // pane a's title
 	tx, ty := ar.X+10, float32(340)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(x+(tx-x)*f, y+(ty-y)*f)
+		tt.MoveTo(ui.Point{X: x + (tx-x)*f, Y: y + (ty-y)*f})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
@@ -268,7 +269,7 @@ func TestDragPaneToSide(t *testing.T) {
 	shot(t, tt, "drag-left")
 
 	// Over a's middle: the panes would swap.
-	tt.Move(ar.X+120, 340)
+	tt.MoveTo(ui.Point{X: ar.X + 120, Y: 340})
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("Swap Panes") {
@@ -276,7 +277,7 @@ func TestDragPaneToSide(t *testing.T) {
 	}
 	shot(t, tt, "drag-swap")
 
-	tt.Release(ar.X+120, 340)
+	tt.Release(ui.Point{X: ar.X + 120, Y: 340})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -372,13 +373,13 @@ func TestWindowDragRegions(t *testing.T) {
 	// Pane b's header, past its title: it moves the window, and leaves
 	// the focus where it was.
 	b, _ := tt.Find("zsh")
-	tt.ClickAt(b.X+200, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + 200, Y: b.Y + b.H/2})
 	tt.Frame()
 	if f := a.focusOf(&a.st.Sessions[0]); f != "a" {
 		t.Errorf("a press on a header's empty stretch moved the focus to %q", f)
 	}
 	// Pane b's body: it takes the press, and the focus.
-	tt.ClickAt(b.X+200, 400)
+	tt.ClickAt(ui.Point{X: b.X + 200, Y: 400})
 	tt.Frame()
 	if f := a.focusOf(&a.st.Sessions[0]); f != "b" {
 		t.Errorf("a press on pane b left the focus on %q", f)
@@ -423,12 +424,14 @@ func TestSidebarFooter(t *testing.T) {
 	add("s3", "refactor", proto.Working, false)
 	add("s4", "tests", proto.Working, false)
 	add("s5", "docs", proto.Idle, true)
+	a.syncUI()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot(t, tt, "sidebar-footer")
 	for label, want := range map[string]string{"1 session needs you": "s2", "2 sessions working": "s3", "1 session done, unseen": "s5"} {
 		a.selected = "s1"
+		a.syncUI()
 		tt.Frame()
 		if err := tt.Click(label); err != nil {
 			t.Errorf("no %q in the foot: %v", label, err)
@@ -455,7 +458,7 @@ func TestSessionTooltipAtPointer(t *testing.T) {
 			t.Fatal("no project header")
 		}
 		x, y := 12+dx, r.Y+r.H/2+34 // the session row's middle
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		tt.Advance(2 * time.Second)
 		tt.Frame()
 		var tip ui.Rect
@@ -495,6 +498,7 @@ func TestRestartStaleDaemon(t *testing.T) {
 	}
 
 	a.confirm, a.local().daemonApp = nil, mygo.App.Version()
+	a.syncUI()
 	tt.Frame()
 	if tt.HasText("Restart Service") {
 		t.Error("a chip to restart a kerod of this version")
@@ -644,7 +648,7 @@ func TestImagePeek(t *testing.T) {
 		find:
 			for y := b.Y; y < b.Y+40; y += 4 {
 				for x := b.X; x < b.X+b.W/2; x += 3 {
-					tt.Move(x, y)
+					tt.MoveTo(ui.Point{X: x, Y: y})
 					tt.HoldModifiers(ui.Cmd)
 					if link, _, _ := term.HoveredLink(); link != "" {
 						break find
@@ -662,6 +666,7 @@ func TestImagePeek(t *testing.T) {
 			// and shows in the flyout.
 			data, _ := os.ReadFile(a.peek.path)
 			a.peek.bm, _ = ui.DecodeBitmap(data)
+			a.syncUI()
 			tt.Frame()
 			ft := ui.NewTester(a.peekView, peekMinW, 20+peekPad+peekCaption)
 			ft.Frame()
@@ -735,6 +740,7 @@ func TestBrowserPane(t *testing.T) {
 	// Its toolbar is its header: no title over it, page's or other.
 	s = &a.st.Sessions[0]
 	s.Panes[1].Title = "Vite App"
+	a.syncUI()
 	tt.Frame()
 	if tt.HasText("Vite App") || tt.HasText("browser") || !tt.HasText(locales.BrowserAddress()) {
 		t.Errorf("a browser pane shows a title bar; texts %q", tt.Texts())
@@ -765,10 +771,14 @@ func TestPaletteOpensAddress(t *testing.T) {
 	// The palette's rows follow its label.
 	texts := tt.Texts()
 	rows := texts[slices.Index(texts, locales.PaletteLabel())+1:]
+	if len(rows) > 0 && rows[0] == "localhost:5173" {
+		rows = rows[1:]
+	}
 	if len(rows) < 2 || rows[0] != locales.PaletteOpenInBrowser() || rows[1] != "http://localhost:5173" {
 		t.Fatalf("the address is not the first item; rows %q", rows)
 	}
 	a.pal.query = ""
+	a.syncUI()
 	tt.Frame()
 	tt.Type("web")
 	tt.Frame()
@@ -788,7 +798,7 @@ func TestFocusFollowsMouse(t *testing.T) {
 	ar, _ := tt.Find("fish") // pane a's title
 	br, _ := tt.Find("zsh")  // pane b's
 	move := func(x float32) {
-		tt.Move(x, 340)
+		tt.MoveTo(ui.Point{X: x, Y: 340})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
@@ -813,9 +823,11 @@ func TestFocusFollowsMouse(t *testing.T) {
 	// The panes swap places under the pointer standing still, and back.
 	var l *proto.Layout
 	s.Layout = l.Split("b", "a", "right", 0)
+	a.syncUI()
 	tt.Advance(time.Second)
 	tt.Frame()
 	s.Layout = l.Split("a", "b", "right", 0)
+	a.syncUI()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if got := a.focusOf(s); got != "a" {
@@ -902,6 +914,7 @@ func TestSidebarRowKeepsTime(t *testing.T) {
 		tt := ui.NewTester(a.view, 1100, 640)
 		a.st.Sessions[0].Name = name
 		a.st.Sessions[0].Since = tt.Now().Add(-3 * time.Hour).UnixMilli()
+		a.syncUI()
 		tt.Frame()
 		r, ok := tt.Find(locales.AgoHours(3))
 		if !ok {
@@ -940,6 +953,7 @@ func TestSidebarRowFitsNarrowSidebar(t *testing.T) {
 		s.Progress = -1
 		tt := ui.NewTester(a.view, 1100, 640)
 		s.Since = tt.Now().Add(-14 * time.Minute).UnixMilli()
+		a.syncUI()
 		tt.Frame()
 		shot(t, tt, "sidebar-row-fits-"+locale)
 		if _, ok := tt.Find(locales.In(locale).AgoMinutes(14)); !ok {
@@ -977,6 +991,7 @@ func TestSidebarSessionCount(t *testing.T) {
 		t.Errorf("the project's header has no count; texts %q", tt.Texts())
 	}
 	a.set.SidebarCount = false
+	a.syncUI()
 	tt.Frame()
 	if slices.Contains(tt.Texts(), "3") {
 		t.Errorf("with sidebar-session-count off, the project's header still has its count")
@@ -1009,6 +1024,7 @@ func TestSidebarRows(t *testing.T) {
 		}
 	}
 	a.set.SidebarRows = "compact"
+	a.syncUI()
 	tt.Frame()
 	shot(t, tt, "sidebar-rows-compact")
 	texts = strings.Join(tt.Texts(), "\n")
@@ -1077,7 +1093,7 @@ func TestSidebarSplitPanes(t *testing.T) {
 			t.Errorf("the expanded session shows no %q; texts %q", want, tt.Texts())
 		}
 	}
-	tt.Move(600, 400) // no tooltip in the shots
+	tt.MoveTo(ui.Point{X: 600, Y: 400}) // no tooltip in the shots
 	tt.Frame()
 	shot(t, tt, "sidebar-split-panes-light")
 	tt.SetDark(true)
@@ -1086,10 +1102,12 @@ func TestSidebarSplitPanes(t *testing.T) {
 	shot(t, tt, "sidebar-split-panes-dark")
 	tt.SetDark(false)
 	a.set.SidebarRows = "compact"
+	a.syncUI()
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot(t, tt, "sidebar-split-panes-compact")
 	a.set.SidebarRows = "detailed"
+	a.syncUI()
 	tt.Frame()
 
 	// A click on a pane's row shows its session, with the pane focused:
@@ -1138,9 +1156,9 @@ func TestDoubleClickSidebarNewSession(t *testing.T) {
 		t.Fatalf("no row; texts %q", tt.Texts())
 	}
 	// Well below the rows.
-	tt.ClickAt(row.X+20, 400)
+	tt.ClickAt(ui.Point{X: row.X + 20, Y: 400})
 	tt.Frame()
-	tt.ClickAt(row.X+20, 400)
+	tt.ClickCount(ui.Point{X: row.X + 20, Y: 400}, 2)
 	tt.Frame()
 	select {
 	case p := <-created:
@@ -1152,11 +1170,69 @@ func TestDoubleClickSidebarNewSession(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	tt.Frame()
-	tt.ClickAt(row.X+20, 400)
+	tt.ClickAt(ui.Point{X: row.X + 20, Y: 400})
 	tt.Frame()
 	select {
 	case p := <-created:
 		t.Errorf("a single click created %+v", p)
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// Retained views must not leak untracked signal reads, owned writes, static
+// effects, or disposed memos across normal UI transitions.
+func TestReactivityDiagnostics(t *testing.T) {
+	check := func(t *testing.T, name string, tt *ui.Tester) {
+		t.Helper()
+		if got := tt.Untracked(); len(got) > 0 {
+			t.Errorf("%s: untracked reads: %v", name, got)
+		}
+		if got := tt.OwnedWrites(); len(got) > 0 {
+			t.Errorf("%s: owned writes: %v", name, got)
+		}
+		if got := tt.StaticEffects(); len(got) > 0 {
+			t.Errorf("%s: static effects: %v", name, got)
+		}
+		if got := tt.DisposedMemos(); len(got) > 0 {
+			t.Errorf("%s: disposed memos: %v", name, got)
+		}
+	}
+
+	t.Run("main", func(t *testing.T) {
+		a := testApp(t)
+		a.local().conn = connReady
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.Frame()
+		tt.SetDark(true)
+		tt.Frame()
+		a.toggleSide(sideChanges)
+		tt.Frame()
+		a.toggleSide(sideFiles)
+		tt.Frame()
+		a.openPalette()
+		tt.Frame()
+		tt.Type("split")
+		tt.Frame()
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		check(t, "main", tt)
+	})
+
+	t.Run("settings", func(t *testing.T) {
+		a := testApp(t)
+		a.ss.draft = map[string]string{}
+		tt := ui.NewTester(a.settingsView, 820, 900)
+		tt.Frame()
+		for _, p := range settingsPages {
+			if p.id == "notifications" {
+				continue
+			}
+			a.ss.page = p.id
+			a.syncUI()
+			tt.Frame()
+		}
+		tt.SetDark(true)
+		tt.Frame()
+		check(t, "settings", tt)
+	})
 }
