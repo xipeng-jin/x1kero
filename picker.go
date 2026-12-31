@@ -90,13 +90,15 @@ func (a *App) pickerGo(dir string) {
 
 // pickerItems are the folders the picker shows: the parent, then those of
 // the folder listed that the query matches.
-func (a *App) pickerItems() []pickerItem {
+func (a *App) pickerItems() []pickerItem { return a.pickerItemsFor(a.picker.query) }
+
+func (a *App) pickerItemsFor(query string) []pickerItem {
 	p := &a.picker
 	if p.list == nil {
 		return nil
 	}
 	var items []pickerItem
-	q := strings.TrimSpace(p.query)
+	q := strings.TrimSpace(query)
 	if q == "" && p.list.Parent != "" {
 		items = append(items, pickerItem{name: "..", path: p.list.Parent, up: true})
 	}
@@ -182,8 +184,7 @@ func (a *App) pickerView() {
 
 		itemsMemo := ui.NewMemoFunc(func() []pickerItem {
 			a.overlayRev.Get()
-			p.query = querySig.Get()
-			return a.pickerItems()
+			return a.pickerItemsFor(querySig.Get())
 		}, nil)
 
 		openChosen := func() {

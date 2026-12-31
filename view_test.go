@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
+	"kero/internal/git"
 	"kero/internal/proto"
 
 	"kero/locales"
@@ -1201,13 +1203,51 @@ func TestReactivityDiagnostics(t *testing.T) {
 	t.Run("main", func(t *testing.T) {
 		a := testApp(t)
 		a.local().conn = connReady
+		s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
+		g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
+		s.Panes[0].Git, s.Panes[1].Git = g, g
+		ch := &a.side.changes
+		scope := changesScope(&s.Panes[0], git.BaseHead)
+		ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
+		ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "main.go", Status: "modified", Added: 1}}}
+		ch.fetched = time.Now()
+
 		tt := ui.NewTester(a.view, 1280, 720)
 		tt.Frame()
+		// Switch appearance: mounted Editor Pane must follow dark theme.
+		lightTheme := fv.st.Theme
 		tt.SetDark(true)
 		tt.Frame()
+		if fv.st.Theme == lightTheme {
+			t.Error("Editor Pane theme did not update on dark mode switch")
+		}
+		// Diff Viewer: loaded diff must switch theme on appearance change and
+		// switch split/unified layout on resize.
 		a.toggleSide(sideChanges)
 		tt.Frame()
+		sf := ch.files[scope+"|main.go"]
+		if sf == nil {
+			t.Fatal("Diff Viewer did not create sideFile for main.go")
+		}
+		a.showText(sf, proto.GitText{Old: "package main\n", New: "package main\n\nvar x = 1\n", Hash: "h1"})
+		tt.Frame()
+		darkDiffTheme := sf.d.Theme
+		tt.SetDark(false)
+		tt.Frame()
+		if sf.d.Theme == darkDiffTheme {
+			t.Error("Diff Viewer theme did not update on light mode switch")
+		}
 		a.toggleSide(sideFiles)
+		tt.Frame()
+		// Browser pane + Folder Picker + Palette + chained Confirmation dialog.
+		s.Panes[0].URL = proto.BlankURL
+		a.syncUI()
+		tt.Frame()
+		a.picker = folderPicker{open: true, host: a.local(), list: &proto.FSList{Dir: "/tmp/demo"}}
+		a.markOverlay()
+		tt.Frame()
+		a.picker.open = false
+		a.markOverlay()
 		tt.Frame()
 		a.openPalette()
 		tt.Frame()
@@ -1215,6 +1255,31 @@ func TestReactivityDiagnostics(t *testing.T) {
 		tt.Frame()
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
+		// Chained confirmations: confirming dialog 1 opens dialog 2 cleanly.
+		secondRan := false
+		a.setConfirm(&confirmation{
+			open: true, title: "First Question?", detail: "Step 1", action: "Continue",
+			run: func() {
+				a.setConfirm(&confirmation{
+					open: true, title: "Second Question?", detail: "Step 2", action: "Finish",
+					run: func() { secondRan = true },
+				})
+			},
+		})
+		tt.Frame()
+		if !tt.HasText("First Question?") {
+			t.Fatalf("first confirmation missing; texts %q", tt.Texts())
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if !tt.HasText("Second Question?") {
+			t.Fatalf("chained second confirmation did not replace first; texts %q", tt.Texts())
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if !secondRan || a.confirm != nil {
+			t.Fatalf("second confirmation did not run/close: ran=%v confirm=%v", secondRan, a.confirm)
+		}
 		check(t, "main", tt)
 	})
 
@@ -1234,5 +1299,31 @@ func TestReactivityDiagnostics(t *testing.T) {
 		tt.SetDark(true)
 		tt.Frame()
 		check(t, "settings", tt)
+	})
+
+	t.Run("quick", func(t *testing.T) {
+		a := testApp(t)
+		tt := ui.NewTester(a.quickView, 640, 300)
+		tt.Frame()
+		tt.SetDark(true)
+		tt.Frame()
+		check(t, "quick", tt)
+	})
+
+	t.Run("peek", func(t *testing.T) {
+		a := testApp(t)
+		var buf bytes.Buffer
+		png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 20, 16)))
+		bm, err := ui.DecodeBitmap(buf.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.peek.name = "shot.png"
+		a.peek.bm = bm
+		tt := ui.NewTester(a.peekView, peekMinW, 60)
+		tt.Frame()
+		tt.SetDark(true)
+		tt.Frame()
+		check(t, "peek", tt)
 	})
 }

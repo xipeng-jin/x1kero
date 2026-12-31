@@ -96,19 +96,24 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 	// The file there, while the viewer shows the diffs: the one whose diff
 	// is at the top; at the end of the list, where the file chosen last
 	// may not come to the top, that one while it shows.
-	cur := ""
-	if ch.diffScope == scope && ch.diffList != nil {
-		first, last := ch.diffList.Visible()
-		if first >= 0 && first < len(ch.diffRows) {
-			cur = ch.diffRows[first].f.Path
-		}
-		if ch.picked != "" && ch.diffList.AtEnd() {
-			for i, f := range res.Files {
-				if f.Path == ch.picked && i < len(ch.diffHeads) && ch.diffHeads[i] >= first && ch.diffHeads[i] <= last {
-					cur = f.Path
+	currentFile := func() string {
+		ch.scrollRev.Get()
+		a.sideRev.Get()
+		cur := ""
+		if ch.diffScope == scope && ch.diffList != nil {
+			first, last := ch.diffList.Visible()
+			if first >= 0 && first < len(ch.diffRows) {
+				cur = ch.diffRows[first].f.Path
+			}
+			if ch.picked != "" && ch.diffList.AtEnd() {
+				for i, f := range res.Files {
+					if f.Path == ch.picked && i < len(ch.diffHeads) && ch.diffHeads[i] >= first && ch.diffHeads[i] <= last {
+						cur = f.Path
+					}
 				}
 			}
 		}
+		return cur
 	}
 
 	h := a.hostOf(cf.pane.ID)
@@ -137,12 +142,12 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 			return
 		}
 		f := res.Files[it.file]
-		row := a.treeFile(it, f, f.Path == cur, func() {
+		row := a.treeFile(it, f, func() bool { return f.Path == currentFile() }, func() {
 			ch.picked = f.Path
 			a.focusViewer()
 			if ch.diffScope == scope && ch.diffList != nil && it.file < len(ch.diffHeads) {
 				ch.diffList.ScrollTo(ch.diffHeads[it.file], style.Start)
-				a.markSide()
+				a.bump(&ch.scrollRev)
 				return
 			}
 			ch.reveal = f.Path
@@ -154,14 +159,16 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 	}).Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10, 16, 10))
 	tl.Key("tree")
 
-	if cur != ch.current {
-		ch.current = cur
-		for i, it := range items {
-			if it.file >= 0 && it.path == cur {
-				tl.ScrollTo(i, 0)
+	ui.Watch(currentFile, func(cur, _ string) {
+		if cur != ch.current {
+			ch.current = cur
+			for i, it := range items {
+				if it.file >= 0 && it.path == cur {
+					tl.ScrollTo(i, 0)
+				}
 			}
 		}
-	}
+	})
 }
 
 // treeKey is what a row of a tree is, as its list keeps its state by: a
@@ -173,20 +180,21 @@ type treeKey struct {
 
 // treeRow is a row of a tree, depth folders in, the one there chosen as
 // a session's row is.
-func treeRow(depth int, current bool) ui.Element {
+func treeRow(depth int, current func() bool) ui.Element {
 	return ui.Row().Key("row").Style(
 		style.Height(26),
 		style.Padding(0, 8, 0, 6+12*float32(depth)),
 		style.Gap(5),
 		style.Align(style.Center),
 		style.Radius(7),
-		palAttr(func(pal *palette) style.Attr {
+		style.Dynamic(func() style.Attr {
+			pal := paletteFor()
 			var attrs []style.Attr
 			if pal.dark {
 				// Room for the chosen row's edge in every row.
 				attrs = append(attrs, style.BorderWidth(1), style.BorderColor(style.Transparent))
 			}
-			if current {
+			if current != nil && current() {
 				attrs = append(attrs, style.Background(pal.rowSelected), chosenAttr(pal))
 			} else {
 				attrs = append(attrs, style.Hover(style.Background(pal.rowHover)))
@@ -199,19 +207,18 @@ func treeRow(depth int, current bool) ui.Element {
 // treeFolder is a folder of a tree, which a click folds or unfolds;
 // faded, it is one git ignores.
 func (a *App) treeFolder(name, tip string, depth int, open, faded bool, toggle func()) ui.Element {
-	row := treeRow(depth, false).Tooltip(tip)
+	row := treeRow(depth, nil).Tooltip(tip)
 	if faded {
 		row.Style(style.Opacity(0.55))
 	}
 	row.OnClick(toggle)
-	turn := ui.AnimateTo(func() float32 { return 90 * b2f(open) }, ui.Snappy)
 	row.Children(func() {
 		ui.Icon(chevronIcon).Style(
 			style.Width(9),
 			style.Height(9),
 			style.TextColor(cTextFaint),
 			style.NoShrink(true),
-			style.Dynamic(func() style.Attr { return style.Rotate(turn.Get()) }),
+			style.Rotate(90*b2f(open)),
 		)
 		fileIconImage(name, true, open)
 		ui.Text(name).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
@@ -221,7 +228,7 @@ func (a *App) treeFolder(name, tip string, depth int, open, faded bool, toggle f
 
 // treeFile is a changed file of the tree: its icon, its name, and its
 // change as a letter in its color at the right, as VS Code shows them.
-func (a *App) treeFile(it treeItem, f proto.GitFile, current bool, pick func()) ui.Element {
+func (a *App) treeFile(it treeItem, f proto.GitFile, current func() bool, pick func()) ui.Element {
 	tip := f.Path
 	if f.OldPath != "" {
 		tip = f.OldPath + " → " + f.Path

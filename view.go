@@ -205,7 +205,6 @@ func (a *App) view() {
 	}, func(v, _ [3]float32) {
 		a.side.barW, a.side.edge, a.side.rowW = v[0], v[1], v[2]
 		a.side.barWSig.Set(v[0])
-		a.side.rowWSig.Set(v[2])
 	})
 
 	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
@@ -222,6 +221,9 @@ func (a *App) view() {
 			style.Align(style.Stretch),
 			style.Overflow(style.ClipX),
 			style.Dynamic(func() style.Attr {
+				a.stateRev.Get()
+				a.prefsRev.Get()
+				a.overlayRev.Get()
 				if fileDragOver.Get() && canDropFiles() {
 					return style.Background(paletteFor().accent.Alpha(0.08))
 				}
@@ -254,6 +256,9 @@ func (a *App) view() {
 		var dropBorderCol style.Color
 		var dropBorderOn bool
 		ui.Effect(func() {
+			a.stateRev.Get()
+			a.prefsRev.Get()
+			a.overlayRev.Get()
 			dropBorderOn = fileDragOver.Get() && canDropFiles()
 			dropBorderCol = paletteFor().accent.Alpha(0.55)
 			side.Repaint()
@@ -340,7 +345,13 @@ func (a *App) view() {
 	// content, which hides it: at no opacity, it paints no hole there.
 	ui.Dynamic(func() {
 		a.stateRev.Get()
-		for id, e := range a.webs {
+		ids := make([]string, 0, len(a.webs))
+		for id := range a.webs {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			e := a.webs[id]
 			if e.staged && e.view != nil {
 				ui.Box().Key("staged-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Stretch), style.Opacity(0)).Children(func() {
 					ui.WebView(e.view).Key("web").Style(style.Grow(1))
@@ -359,43 +370,51 @@ func (a *App) view() {
 func (a *App) resizeHandle() {
 	// A drag leaves the keyboard in the pane the user is in, unless that
 	// pane is a browser: its page cannot hold it while the button is down.
-	h := ui.Box().Key("resize").Style(style.Position(style.Absolute), style.Left(-4), style.Top(0), style.Bottom(0), style.Width(9), style.Cursor(style.CursorResizeColumn))
-	h.KeepFocus()
-	var dragging bool
-	var startX, startW float32
-	h.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			a.handlePressDown("resize")
-			if ev.Clicks == 2 {
-				a.prefs.SidebarWidth = defaultSidebar
-				a.savePrefs()
-				a.markLayout()
-				return
-			}
-			dragging = true
-			startX = ev.Window.X
-			startW = a.prefs.SidebarWidth
-			a.sideDrag = startW
-		case ui.PointerMove:
-			if !dragging {
-				return
-			}
-			a.sideDrag = startW + (ev.Window.X - startX)
-			a.prefs.SidebarWidth = min(max(a.sideDrag, minSidebar), maxSidebar)
-			a.markLayout()
-		case ui.PointerRelease, ui.PointerCancel:
-			if dragging {
-				dragging = false
-				a.sideDrag = 0
-				a.savePrefs()
-				a.markLayout()
-			}
-			a.handlePressUp("resize")
+	ui.DynamicOn(func() bool {
+		a.stateRev.Get()
+		a.layoutRev.Get()
+		return a.keepsFocus()
+	}, func(keep bool) {
+		h := ui.Box().Key("resize").Style(style.Position(style.Absolute), style.Left(-4), style.Top(0), style.Bottom(0), style.Width(9), style.Cursor(style.CursorResizeColumn))
+		if keep {
+			h.KeepFocus()
 		}
+		var dragging bool
+		var startX, startW float32
+		h.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				a.handlePressDown("resize")
+				if ev.Clicks == 2 {
+					a.prefs.SidebarWidth = defaultSidebar
+					a.savePrefs()
+					a.markLayout()
+					return
+				}
+				dragging = true
+				startX = ev.Window.X
+				startW = a.prefs.SidebarWidth
+				a.sideDrag = startW
+			case ui.PointerMove:
+				if !dragging {
+					return
+				}
+				a.sideDrag = startW + (ev.Window.X - startX)
+				a.prefs.SidebarWidth = min(max(a.sideDrag, minSidebar), maxSidebar)
+				a.markLayout()
+			case ui.PointerRelease, ui.PointerCancel:
+				if dragging {
+					dragging = false
+					a.sideDrag = 0
+					a.savePrefs()
+					a.markLayout()
+				}
+				a.handlePressUp("resize")
+			}
+		})
 	})
 }
 
@@ -757,9 +776,6 @@ func (a *App) sessionRow(s *proto.Session, n *int, agoTick *ui.Signal[int]) {
 		style.Background(bgColor.Get),
 		palAttr(func(pal *palette) style.Attr {
 			if selected {
-				if pal.dark {
-					return chosenAttr(pal)
-				}
 				return chosenAttr(pal)
 			}
 			if pal.dark {

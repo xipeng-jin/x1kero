@@ -435,27 +435,6 @@ func textField(key string, value *ui.Signal[string], placeholder string, width f
 	return in
 }
 
-// textFieldBound binds a *string field (synced via rev) to textField.
-func textFieldBound(key string, ptr *string, rev *ui.Signal[uint64], placeholder string, width float32, onChange func()) *ui.TextInputElement {
-	sig := ui.NewSignal(*ptr)
-	if rev != nil {
-		ui.Watch(func() string {
-			rev.Get()
-			return *ptr
-		}, func(v, _ string) {
-			sig.Set(v)
-		})
-	}
-	in := textField(key, sig, placeholder, width)
-	in.OnChange(func() {
-		*ptr = sig.Peek()
-		if onChange != nil {
-			onChange()
-		}
-	})
-	return in
-}
-
 // slider sets value between lo and hi, as macOS's slider: a thin track,
 // the accent's up to a white knob, which the pointer and the arrows move.
 // Held, the knob grows into a lens of glass that the track shows through,
@@ -542,25 +521,6 @@ func slider(key string, value *ui.Signal[float64], lo, hi float64, width float32
 		}
 	})
 	return sl
-}
-
-// sliderBound binds a *float64 field (synced via rev) to slider.
-func sliderBound(key string, ptr *float64, rev *ui.Signal[uint64], lo, hi float64, width float32, onChange func()) ui.Element {
-	sig := ui.NewSignal(*ptr)
-	if rev != nil {
-		ui.Watch(func() float64 {
-			rev.Get()
-			return *ptr
-		}, func(v, _ float64) {
-			sig.Set(v)
-		})
-	}
-	return slider(key, sig, lo, hi, width).OnChange(func() {
-		*ptr = sig.Peek()
-		if onChange != nil {
-			onChange()
-		}
-	})
 }
 
 func abs(v float32) float32 {

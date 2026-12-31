@@ -142,23 +142,18 @@ var darkPalette = palette{
 func paletteFor() *palette { return lookFor().pal }
 
 // Reactive color getters for style attributes (follow light/dark and theme changes).
-func cText() s.Color        { return paletteFor().text }
-func cTextMuted() s.Color   { return paletteFor().textMuted }
-func cTextFaint() s.Color   { return paletteFor().textFaint }
-func cRowHover() s.Color    { return paletteFor().rowHover }
-func cRowSelected() s.Color { return paletteFor().rowSelected }
-func cCard() s.Color        { return paletteFor().card }
-func cAccent() s.Color      { return paletteFor().accent }
-func cAttention() s.Color   { return paletteFor().attention }
-func cDanger() s.Color      { return paletteFor().danger }
-func cDone() s.Color        { return paletteFor().done }
-func cOnDone() s.Color      { return paletteFor().onDone }
-func cPopover() s.Color     { return paletteFor().popover }
-func cOverlay() s.Color     { return paletteFor().overlay }
-func cChip() s.Color        { return paletteFor().chip }
-func cDivider() s.Color     { return paletteFor().divider }
-func cKbd() s.Color         { return paletteFor().kbd }
-func cControl() s.Color     { return paletteFor().control }
+func cText() s.Color      { return paletteFor().text }
+func cTextMuted() s.Color { return paletteFor().textMuted }
+func cTextFaint() s.Color { return paletteFor().textFaint }
+func cCard() s.Color      { return paletteFor().card }
+func cAccent() s.Color    { return paletteFor().accent }
+func cAttention() s.Color { return paletteFor().attention }
+func cDanger() s.Color    { return paletteFor().danger }
+func cPopover() s.Color   { return paletteFor().popover }
+func cOverlay() s.Color   { return paletteFor().overlay }
+func cChip() s.Color      { return paletteFor().chip }
+func cKbd() s.Color       { return paletteFor().kbd }
+func cControl() s.Color   { return paletteFor().control }
 
 func palColor(fn func(*palette) s.Color) func() s.Color {
 	return func() s.Color { return fn(paletteFor()) }

@@ -355,13 +355,18 @@ func (a *App) tip(title, id string) string {
 // menus', which get keys before any view: none while the user types a
 // new one in Settings, as the menus have none then.
 func (a *App) onEditorKeys(el ui.Element, id string) {
-	if a.ss.recording != "" {
-		return
-	}
 	act, _ := actions.Find(id)
-	if mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts)); key != ui.KeyUnknown {
-		el.OnShortcut(mods, key, func() { a.run(id, nil) })
-	}
+	el.OnKey(func(ev ui.KeyEvent) bool {
+		if a.ss.recording != "" {
+			return false
+		}
+		mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts))
+		if key != ui.KeyUnknown && ev.Mods == mods && ev.Key == key {
+			a.run(id, nil)
+			return true
+		}
+		return false
+	})
 }
 
 // menuShortcut shows an action's shortcut by a context menu's item.

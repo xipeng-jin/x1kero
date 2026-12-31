@@ -135,6 +135,9 @@ func (a *App) listenGroup() {
 		return listenIdx() >= 0
 	}, func(v, _ bool) {
 		onSig.Set(v)
+		if v {
+			a.refreshTailnet()
+		}
 	})
 
 	a.settingsGroup(locales.SetListenTitle(), "", func() {
@@ -208,10 +211,9 @@ func (a *App) listenGroup() {
 	})
 }
 
-// listenAddress says where Kero elsewhere finds this machine's listener,
-// asking tailscaled for its name now and then, and the address, once it
-// is known.
-func (a *App) listenAddress(port string) (detail, addr string) {
+// refreshTailnet asks tailscaled for this machine's DNS name if the last
+// lookup is stale.
+func (a *App) refreshTailnet() {
 	t := &a.ss.tailnet
 	if !t.looking && time.Since(t.at) > 30*time.Second {
 		t.looking = true
@@ -222,6 +224,12 @@ func (a *App) listenAddress(port string) (detail, addr string) {
 			a.update(func() { t.self, t.err, t.at, t.looking = self, err, time.Now(), false })
 		}()
 	}
+}
+
+// listenAddress says where Kero elsewhere finds this machine's listener,
+// as tailscaled last reported it.
+func (a *App) listenAddress(port string) (detail, addr string) {
+	t := &a.ss.tailnet
 	switch name := strings.TrimSuffix(t.self.DNSName, "."); {
 	case name != "":
 		return locales.SetListenOn(), "http://" + net.JoinHostPort(name, port)

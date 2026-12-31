@@ -149,16 +149,21 @@ func (a *App) filesSide() {
 		}
 	})
 
-	ui.Dynamic(func() {
-		a.stateRev.Get()
-		a.sideRev.Get()
+	type filesRootKey struct {
+		sid, pid, root string
+		loaded         bool
+		err            string
+	}
+	// Sync directory fetches off the reactive render pass.
+	ui.Watch(func() uint64 {
+		return a.stateRev.Get() + a.sideRev.Get()
+	}, func(_, _ uint64) {
 		s := a.workSession()
 		if s == nil {
 			return
 		}
 		p, root := a.filesRoot(s)
 		if root == "" {
-			a.sideMessage(locales.FilesNoFolder(), "")
 			return
 		}
 		h := a.hostOf(p.ID)
@@ -176,49 +181,57 @@ func (a *App) filesSide() {
 				asking++
 			}
 		}
-		// The folders shown, listed again as the worktree's status changes,
-		// as the tab shows anew, and every few seconds while an agent works,
-		// a few at a time.
-		list := func(dir string) *dirList {
+		var fetch func(dir string)
+		fetch = func(dir string) {
 			l := fs.dirs[filesKey(h, dir)]
 			stale := l == nil || !l.busy && (l.stamp != stamp || l.gen != fs.gen || working && time.Since(l.fetched) > 5*time.Second)
 			if stale && asking < 4 && h.cl != nil {
 				asking++
 				l = a.fetchDir(h, dir, p.Git != nil, stamp)
 			}
-			return l
-		}
-		var items []fileItem
-		var walk func(dir, rel string, depth int)
-		walk = func(dir, rel string, depth int) {
-			l := list(dir)
-			if l == nil || l.entries == nil && l.err == "" {
+			if l == nil || l.entries == nil {
 				return
-			}
-			if l.err != "" && l.entries == nil {
-				items = append(items, fileItem{path: dir, rel: rel + "/!", depth: depth, err: l.err})
-				return
-			}
-			// A new entry's name, at the top of its folder.
-			if e := fs.edit; e != nil && e.op != editRename && e.host == h.name && e.dir == dir {
-				items = append(items, fileItem{FSEntry: proto.FSEntry{Dir: e.op == editNewFolder}, rel: rel + "/+", parent: dir, parentRel: rel, depth: depth, edit: true})
 			}
 			for _, e := range l.entries {
-				if e.Dir && e.Name == ".git" {
-					continue
-				}
-				it := fileItem{FSEntry: e, path: h.joinPath(dir, e.Name), rel: path.Join(rel, e.Name), parent: dir, parentRel: rel, depth: depth}
-				it.open = e.Dir && fs.open[filesKey(h, it.path)]
-				it.edit = fs.edit != nil && fs.edit.op == editRename && fs.edit.host == h.name && fs.edit.path == it.path
-				items = append(items, it)
-				if it.open {
-					walk(it.path, it.rel, depth+1)
+				if e.Dir && e.Name != ".git" {
+					child := h.joinPath(dir, e.Name)
+					if fs.open[filesKey(h, child)] {
+						fetch(child)
+					}
 				}
 			}
 		}
-		walk(root, "", 0)
+		fetch(root)
+	})
 
-		sid, pid := s.ID, p.ID
+	ui.DynamicOn(func() filesRootKey {
+		a.stateRev.Get()
+		a.sideRev.Get()
+		s := a.workSession()
+		if s == nil {
+			return filesRootKey{}
+		}
+		p, root := a.filesRoot(s)
+		if root == "" {
+			return filesRootKey{sid: s.ID}
+		}
+		h := a.hostOf(p.ID)
+		l := fs.dirs[filesKey(h, root)]
+		k := filesRootKey{sid: s.ID, pid: p.ID, root: root, loaded: l != nil && l.entries != nil}
+		if l != nil && !l.busy {
+			k.err = l.err
+		}
+		return k
+	}, func(k filesRootKey) {
+		if k.sid == "" {
+			return
+		}
+		if k.root == "" {
+			a.sideMessage(locales.FilesNoFolder(), "")
+			return
+		}
+		sid, pid, root := k.sid, k.pid, k.root
+		h := a.hostOf(pid)
 		ui.Row().Key("root").Style(style.Height(28), style.NoShrink(true), style.Padding(0, 10, 6, 16), style.Gap(0), style.Align(style.Center)).Children(func() {
 			ui.Text(h.shortDir(root)).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1)).Tooltip(root)
 			iconButton("new-file", newFileIcon, locales.FilesNewFile(), func() {
@@ -233,33 +246,70 @@ func (a *App) filesSide() {
 			})
 			iconButton("fold-folders", collapseIcon, locales.FilesCollapseFolders(), func() {
 				prefix := filesKey(h, root)
-				for k := range fs.open {
-					if strings.HasPrefix(k, prefix) {
-						delete(fs.open, k)
+				for fk := range fs.open {
+					if strings.HasPrefix(fk, prefix) {
+						delete(fs.open, fk)
 					}
 				}
 				a.markSide()
 			})
 		})
-		if l := fs.dirs[filesKey(h, root)]; l == nil || l.entries == nil {
+		if !k.loaded {
 			switch {
-			case l != nil && l.err != "" && !l.busy:
-				a.sideMessage(locales.FilesCantReadFolder(), l.err)
+			case k.err != "":
+				a.sideMessage(locales.FilesCantReadFolder(), k.err)
 			case h.cl != nil:
 				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 			}
 			return
 		}
 
-		if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
-			fs.swallowRelease = ""
-		}
-		var shown string
-		if ep := a.focusedEditorPane(s); ep != nil {
-			shown = ep.File
-		}
-		tree := ui.List(items, func(it fileItem) treeKey {
-			return treeKey{it.rel, it.Dir}
+		itemsMemo := ui.NewMemoFunc(func() []fileItem {
+			a.stateRev.Get()
+			a.sideRev.Get()
+			var items []fileItem
+			var walk func(dir, rel string, depth int)
+			walk = func(dir, rel string, depth int) {
+				l := fs.dirs[filesKey(h, dir)]
+				if l == nil || l.entries == nil && l.err == "" {
+					return
+				}
+				if l.err != "" && l.entries == nil {
+					items = append(items, fileItem{path: dir, rel: rel + "/!", depth: depth, err: l.err})
+					return
+				}
+				// A new entry's name, at the top of its folder.
+				if e := fs.edit; e != nil && e.op != editRename && e.host == h.name && e.dir == dir {
+					items = append(items, fileItem{FSEntry: proto.FSEntry{Dir: e.op == editNewFolder}, rel: rel + "/+", parent: dir, parentRel: rel, depth: depth, edit: true})
+				}
+				for _, e := range l.entries {
+					if e.Dir && e.Name == ".git" {
+						continue
+					}
+					it := fileItem{FSEntry: e, path: h.joinPath(dir, e.Name), rel: path.Join(rel, e.Name), parent: dir, parentRel: rel, depth: depth}
+					it.open = e.Dir && fs.open[filesKey(h, it.path)]
+					it.edit = fs.edit != nil && fs.edit.op == editRename && fs.edit.host == h.name && fs.edit.path == it.path
+					items = append(items, it)
+					if it.open {
+						walk(it.path, it.rel, depth+1)
+					}
+				}
+			}
+			walk(root, "", 0)
+			if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
+				fs.swallowRelease = ""
+			}
+			return items
+		}, nil)
+
+		tree := ui.List(itemsMemo, func(it fileItem) treeKey {
+			k := it.rel
+			if it.edit {
+				k += "\x00edit"
+			} else if it.Dir && it.open {
+				k += "\x00open"
+			}
+			return treeKey{k, it.Dir}
 		}, func(it fileItem, _ ui.ListRow) {
 			switch {
 			case it.edit:
@@ -269,6 +319,9 @@ func (a *App) filesSide() {
 			case it.Dir:
 				key := filesKey(h, it.path)
 				row := a.treeFolder(it.Name, it.rel, it.depth, it.open, it.Ignored, func() {
+					if fs.open == nil {
+						fs.open = map[string]bool{}
+					}
 					if it.open {
 						delete(fs.open, key)
 					} else {
@@ -284,7 +337,16 @@ func (a *App) filesSide() {
 				row.Drag(fileDrag{host: h.name, path: it.path})
 				a.dropTarget(row, pid, it.path)
 			default:
-				row := a.treeEntry(it, shown != "" && h.samePath(it.path, shown), func(pin bool) {
+				row := a.treeEntry(it, func() bool {
+					a.stateRev.Get()
+					a.sideRev.Get()
+					if cur := a.session(sid); cur != nil {
+						if ep := a.focusedEditorPane(cur); ep != nil {
+							return h.samePath(it.path, ep.File)
+						}
+					}
+					return false
+				}, func(pin bool) {
 					if cur := a.session(sid); cur != nil {
 						a.openEditorFile(cur, it.path, it.rel, pin)
 					}
@@ -333,7 +395,7 @@ func (a *App) dropTarget(e ui.Element, pane, dir string) {
 // treeEntry is a file of the Files tab's tree, which a single click opens
 // as a Preview Editor Pane and a double click opens or pins as a Pinned
 // Editor Pane; faded, it is one git ignores.
-func (a *App) treeEntry(it fileItem, current bool, open func(pin bool)) ui.Element {
+func (a *App) treeEntry(it fileItem, current func() bool, open func(pin bool)) ui.Element {
 	row := treeRow(it.depth, current).Tooltip(it.rel)
 	if it.Ignored {
 		row.Style(style.Opacity(0.55))
@@ -591,11 +653,18 @@ func (a *App) fileBody(sid, pid string) {
 			applyOpts(ui.Untrack(paletteFor))
 			ed := a.bindRef(pid, editor.View(k.st).Key("text-"+k.path).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)))
 			a.onEditorKeys(ed, "editor.save")
-			ui.Watch(func() uint64 {
-				a.prefsRev.Get()
-				paletteFor()
-				return a.prefsRev.Peek()
-			}, func(_, _ uint64) {
+			type editorOptsKey struct {
+				prefsRev uint64
+				looksRev uint64
+				dark     bool
+			}
+			ui.Watch(func() editorOptsKey {
+				return editorOptsKey{
+					prefsRev: a.prefsRev.Get(),
+					looksRev: looksRev.Get(),
+					dark:     paletteFor().dark,
+				}
+			}, func(_, _ editorOptsKey) {
 				applyOpts(paletteFor())
 				k.st.Refresh()
 			})

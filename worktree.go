@@ -15,11 +15,10 @@ import (
 // worktree of its own (plans/git.md, Phase 3), to start it on a host
 // with p.
 type worktreeAsk struct {
-	open      bool
-	branch    string
-	branchSig ui.Signal[string]
-	host      *host
-	p         proto.CreateParams
+	open   bool
+	branch string
+	host   *host
+	p      proto.CreateParams
 }
 
 // newWorktreeSession asks a branch's name for a session in a worktree of

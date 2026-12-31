@@ -61,7 +61,6 @@ var settingsPages = []settingsPage{
 type settingsState struct {
 	page       string
 	recording  string // the action whose shortcut is being typed
-	recordRef  ui.Element
 	filter     string // the keyboard page's search
 	query      string // the sidebar's search, of every page
 	searchRef  ui.Element
@@ -2186,7 +2185,6 @@ func (a *App) shortcutRow(act actions.Action) {
 		chip.OnClick(func() {
 			if a.ss.recording != act.ID {
 				a.setRecording(act.ID)
-				a.ss.recordRef = chipEl
 				chipEl.Focus()
 				a.markSettings()
 			}

@@ -28,9 +28,10 @@ type peek struct {
 	shown  bool
 	paneID string
 
-	win    *mygo.Window // the flyout, once the bitmap is
-	anchor mygo.Rectangle
-	w, h   int
+	win           *mygo.Window // the flyout, once the bitmap is
+	anchor        mygo.Rectangle
+	pendingAnchor mygo.Rectangle
+	w, h          int
 }
 
 // peekable are the extensions of the images ui.DecodeBitmap reads.
@@ -94,13 +95,22 @@ func (a *App) imagePeek(paneID, link string, at, term ui.Rect) {
 	}
 	a.peek.shown = true
 	a.peek.paneID = paneID
+	r := func(v float32) int { return int(math.Round(float64(v))) }
+	anchor := mygo.Rectangle{X: r(term.X + at.X), Y: r(term.Y + at.Y), Width: r(at.W), Height: r(at.H)}
+	a.peek.pendingAnchor = anchor
 	if a.peek.bm == nil {
+		return
+	}
+	a.showPeekBitmap()
+}
+
+func (a *App) showPeekBitmap() {
+	if a.peek.bm == nil || !a.peek.shown || a.peek.pendingAnchor == (mygo.Rectangle{}) {
 		return
 	}
 	w, h := peekSize(a.peek.bm)
 	r := func(v float32) int { return int(math.Round(float64(v))) }
-	anchor := mygo.Rectangle{X: r(term.X + at.X), Y: r(term.Y + at.Y), Width: r(at.W), Height: r(at.H)}
-	a.showPeek(anchor, r(max(w+2*peekPad, peekMinW)), r(h+peekPad+peekCaption))
+	a.showPeek(a.peek.pendingAnchor, r(max(w+2*peekPad, peekMinW)), r(h+peekPad+peekCaption))
 }
 
 // clearPeek closes the flyout when paneID no longer hovers a peekable image.
@@ -143,6 +153,7 @@ func (a *App) localPeek(paneID, link string) bool {
 			a.update(func() {
 				if a.peek.path == path && a.peek.mod.Equal(mod) {
 					a.peek.bm = bm
+					a.showPeekBitmap()
 					a.markPeek()
 				}
 			})
@@ -181,6 +192,7 @@ func (a *App) remotePeek(h *host, paneID, link string) {
 		a.update(func() {
 			if a.peek.path == key {
 				a.peek.bm = bm
+				a.showPeekBitmap()
 				a.markPeek()
 			}
 		})

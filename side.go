@@ -52,7 +52,6 @@ type sideState struct {
 	crowded, forced bool
 	// rowW is the width of the row of the cards, the panes and the viewer.
 	rowW    float32
-	rowWSig ui.Signal[float32]
 	edge    float32 // the cards' column's right padding, none beside the sidebar
 	focused bool    // the viewer has the keyboard: its Escape, its find
 	changes changesState
@@ -103,6 +102,7 @@ type changesState struct {
 	diffList  *ui.ListElement[changeRow, changeKey]
 	diffRows  []changeRow
 	diffHeads []int
+	scrollRev ui.Signal[uint64]
 	// tree is the tree of the files of treeOf, the list it was made of
 	// (changes_tree.go); treeClosed the folders the user folded in it, by
 	// scope and path. picked is the file last chosen in it, and current
@@ -274,50 +274,58 @@ func (a *App) rightWidth() float32 {
 func (a *App) rightHandle(rightFn func() float32) {
 	// A drag leaves the keyboard in the pane the user is in, unless that
 	// pane is a browser: its page cannot hold it while the button is down.
-	h := ui.Box().Key("resize-right").Style(
-		style.Position(style.Absolute),
-		style.Right(func() style.Length { return style.Px(rightFn() - 5) }),
-		style.Top(0),
-		style.Bottom(0),
-		style.Width(9),
-		style.Cursor(style.CursorResizeColumn),
-	)
-	h.KeepFocus()
-	var dragging bool
-	var startX, startW float32
-	h.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			a.handlePressDown("resize-right")
-			if ev.Clicks == 2 {
-				a.prefs.RightWidth = 0
-				a.savePrefs()
-				a.markLayout()
-				return
-			}
-			dragging = true
-			startX = ev.Window.X
-			startW = a.rightWidth()
-			a.side.barDrag = startW
-		case ui.PointerMove:
-			if !dragging {
-				return
-			}
-			a.side.barDrag = startW - (ev.Window.X - startX)
-			a.prefs.RightWidth = min(max(a.side.barDrag, minSidebar), maxSidebar)
-			a.markLayout()
-		case ui.PointerRelease, ui.PointerCancel:
-			if dragging {
-				dragging = false
-				a.side.barDrag = 0
-				a.savePrefs()
-				a.markLayout()
-			}
-			a.handlePressUp("resize-right")
+	ui.DynamicOn(func() bool {
+		a.stateRev.Get()
+		a.layoutRev.Get()
+		return a.keepsFocus()
+	}, func(keep bool) {
+		h := ui.Box().Key("resize-right").Style(
+			style.Position(style.Absolute),
+			style.Right(func() style.Length { return style.Px(rightFn() - 5) }),
+			style.Top(0),
+			style.Bottom(0),
+			style.Width(9),
+			style.Cursor(style.CursorResizeColumn),
+		)
+		if keep {
+			h.KeepFocus()
 		}
+		var dragging bool
+		var startX, startW float32
+		h.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				a.handlePressDown("resize-right")
+				if ev.Clicks == 2 {
+					a.prefs.RightWidth = 0
+					a.savePrefs()
+					a.markLayout()
+					return
+				}
+				dragging = true
+				startX = ev.Window.X
+				startW = a.rightWidth()
+				a.side.barDrag = startW
+			case ui.PointerMove:
+				if !dragging {
+					return
+				}
+				a.side.barDrag = startW - (ev.Window.X - startX)
+				a.prefs.RightWidth = min(max(a.side.barDrag, minSidebar), maxSidebar)
+				a.markLayout()
+			case ui.PointerRelease, ui.PointerCancel:
+				if dragging {
+					dragging = false
+					a.side.barDrag = 0
+					a.savePrefs()
+					a.markLayout()
+				}
+				a.handlePressUp("resize-right")
+			}
+		})
 	})
 }
 
@@ -898,8 +906,7 @@ func (a *App) changesSide() {
 		if a.changesNone(cf) {
 			return
 		}
-		op := ui.AnimateTo(func() float32 { return 1 - 0.45*b2f(cf.held) }, ui.Animation{Duration: 120 * time.Millisecond})
-		ui.Column().Key("tree-"+cf.scope).Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch), style.Opacity(op.Get)).Children(func() {
+		ui.Column().Key("tree-"+cf.scope).Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch), style.Opacity(1-0.45*b2f(cf.held))).Children(func() {
 			a.changesTree(s, cf)
 		})
 	})
@@ -1107,11 +1114,21 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 				}
 				// Opaque, over the diff scrolling under it; a folded file's
 				// with the room below its section.
-				gap := float32(sectionGap)
-				if r.hasDiff {
-					gap = 0
-				}
-				ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Padding(0, 0, gap, 0), style.Background(cCard)).Children(func() {
+				filePath := r.f.Path
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Align(style.Stretch),
+					style.Background(cCard),
+					style.Dynamic(func() style.Attr {
+						a.sideRev.Get()
+						collapsed := a.fileCollapsed(scope, r.f)
+						hasDiff := ch.files[scope+"|"+filePath] != nil && !collapsed
+						if hasDiff {
+							return style.Padding(0, 0, 0, 0)
+						}
+						return style.Padding(0, 0, sectionGap, 0)
+					}),
+				).Children(func() {
 					a.fileHeader(scope, r.root, r.f, func() {
 						// Folding it as the list pins it brings it back where
 						// it stays: at the top.
@@ -1123,7 +1140,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 			diffScroll := ui.NewScrollState()
 			list.Key("rows").ScrollbarInsets(style.Pad(stickyH, 0, 0, 0)).TrackScroll(diffScroll)
 			ui.Watch(diffScroll.Y, func(_, _ float32) {
-				a.markSide()
+				a.bump(&ch.scrollRev)
 			})
 
 			ch.diffList = list
@@ -1347,14 +1364,24 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 						ch.focus = sf
 					}
 				})
-				ui.Watch(func() uint64 {
-					a.stateRev.Get()
-					a.prefsRev.Get()
-					a.sideRev.Get()
-					paletteFor()
-					widthFn()
-					return a.stateRev.Peek() + a.prefsRev.Peek() + a.sideRev.Peek()
-				}, func(_, _ uint64) {
+				type diffOptsKey struct {
+					stateRev uint64
+					prefsRev uint64
+					sideRev  uint64
+					looksRev uint64
+					dark     bool
+					split    bool
+				}
+				ui.Watch(func() diffOptsKey {
+					return diffOptsKey{
+						stateRev: a.stateRev.Get(),
+						prefsRev: a.prefsRev.Get(),
+						sideRev:  a.sideRev.Get(),
+						looksRev: looksRev.Get(),
+						dark:     paletteFor().dark,
+						split:    a.diffSplit(widthFn()),
+					}
+				}, func(_, _ diffOptsKey) {
 					if s := a.session(sid); s != nil && sf.d == k.d {
 						a.diffOptions(paletteFor(), s, sf, widthFn())
 						k.d.Refresh()
@@ -1432,7 +1459,13 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 		if f.Binary {
 			ui.Text(locales.ChangesBinary()).Style(style.FontSize(11.5), style.TextColor(cTextFaint), style.SingleLine(true))
 		} else {
-			a.lineCounts(f.Added, f.Removed, 12)
+			a.lineCountsFunc(func() (int, int) {
+				a.sideRev.Get()
+				if sf := ch.files[key]; sf != nil {
+					return sf.f.Added, sf.f.Removed
+				}
+				return f.Added, f.Removed
+			}, 12)
 		}
 		if f.Status != "deleted" && !remote {
 			full := filepath.Join(root, filepath.FromSlash(f.Path))
@@ -1607,7 +1640,7 @@ func (a *App) codeThemes(pal *palette) codeThemes {
 	added, removed, modified := a.diffColors(pal)
 	key := fmt.Sprint(pal.dark, added, removed, modified)
 	if a.side.themes.card == nil || a.side.themeKey != key {
-		a.side.themes = newCodeThemes(editor.DefaultTheme(c.Theme()), pal, added, removed, modified)
+		a.side.themes = newCodeThemes(editor.DefaultTheme(ui.Untrack(c.Theme)), pal, added, removed, modified)
 		a.side.themeKey = key
 	}
 	return a.side.themes

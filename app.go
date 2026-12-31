@@ -1572,7 +1572,7 @@ func (a *App) closeSessionThen(id string, ask, dontSave bool) {
 	if ask && !dontSave {
 		if ts := a.sessionTargets(s); len(ts) > 0 {
 			a.askToSave(ts, func(dontSave bool) {
-				a.defer_(func() { a.closeSessionThen(id, true, dontSave) })
+				a.closeSessionThen(id, true, dontSave)
 			})
 			return
 		}
@@ -1834,14 +1834,14 @@ func (a *App) quit() {
 // quits: other machines' keep running.
 func (a *App) quitAndEnd() {
 	n := len(a.sessionsOf(a.local()))
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.ConfirmQuitAllTitle(),
 		detail:  quitAllDetail(n, len(a.hosts) > 1),
 		action:  locales.ConfirmQuitAllAction(),
 		destroy: true,
 		run:     a.endAndQuit,
-	}
+	})
 }
 
 // endAndQuit ends this machine's sessions and its kerod, then quits.
@@ -1873,7 +1873,7 @@ func endSessions(cl *client.Client) error {
 // the user what to do: try again, or quit and leave them running.
 func (a *App) endFailed(err error) {
 	a.ending = false
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:   true,
 		title:  locales.ConfirmEndFailedTitle(),
 		detail: locales.ConfirmEndFailedDetail(err.Error()),
@@ -1881,7 +1881,7 @@ func (a *App) endFailed(err error) {
 		run:    a.endAndQuit,
 		alt:    locales.CommonQuitAnyway(),
 		altRun: quitApp,
-	}
+	})
 	// The window that was closed is where the ask goes: open one, as
 	// the quit that asks first does.
 	if !a.winOpen {
@@ -1907,14 +1907,14 @@ func (a *App) offerRestart() {
 	if h.daemonApp != "" {
 		was = h.daemonApp
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.ConfirmRestartServiceTitle(),
 		detail:  locales.RestartStaleDetail(was, mygo.App.Version(), locales.RestartRunning(n)),
 		action:  locales.CommonRestartService(),
 		destroy: true,
 		run:     a.restartDaemon,
-	}
+	})
 }
 
 // busyCount counts a host's sessions whose programs a restart of its

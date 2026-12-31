@@ -559,52 +559,73 @@ func confirmDialog(pending **confirmation, rev *ui.Signal[uint64], onDismiss fun
 	})
 
 	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
-		cf := *pending
-		if cf == nil {
-			return
-		}
 		backdrop.Style(style.Background(cOverlay))
-		width := float32(380)
-		if cf.alt != "" {
-			width = 460 // room for a third button
-		}
 		panel.Key("confirm").Style(
-			style.Width(width),
+			style.Width(func() style.Length {
+				rev.Get()
+				if cf := *pending; cf != nil && cf.alt != "" {
+					return style.Px(460) // room for a third button
+				}
+				return style.Px(380)
+			}),
 			style.Padding(22),
 			style.Gap(8),
 			style.Radius(14),
 			style.Background(cPopover),
-		).Label(cf.title)
+		).Label(func() string {
+			rev.Get()
+			if cf := *pending; cf != nil {
+				return cf.title
+			}
+			return ""
+		})
 		floating(panel)
 
-		runAction := func(fn func()) {
-			cf.open = false
-			openSig.Set(false)
-			if *pending == cf {
-				*pending = nil
+		ui.DynamicOn(func() *confirmation {
+			rev.Get()
+			cf := *pending
+			if cf != nil && cf.open {
+				return cf
 			}
-			active = nil
-			if fn != nil {
-				fn()
+			return nil
+		}, func(cf *confirmation) {
+			if cf == nil {
+				return
 			}
-			if *pending == nil && onDismiss != nil {
-				onDismiss()
-			}
-		}
-
-		ui.Text(cf.title).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
-		ui.Text(cf.detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
-		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
-			button("cancel", locales.CommonCancel(), "esc", false, func() {
+			runAction := func(fn func()) {
 				cf.open = false
+				if *pending == cf {
+					*pending = nil
+				}
+				active = nil
+				if fn != nil {
+					fn()
+				}
+				if next := *pending; next != nil && next.open {
+					active = next
+					openSig.Set(true)
+					return
+				}
 				openSig.Set(false)
-			})
-			if cf.alt != "" {
-				button("alt", cf.alt, "", false, func() { runAction(cf.altRun) })
+				if onDismiss != nil {
+					onDismiss()
+				}
 			}
-			defaultButton("ok", cf.action, "↩", true, func() { runAction(cf.run) })
+
+			ui.Text(cf.title).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
+			ui.Text(cf.detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
+			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
+				button("cancel", locales.CommonCancel(), "esc", false, func() {
+					cf.open = false
+					openSig.Set(false)
+				})
+				if cf.alt != "" {
+					button("alt", cf.alt, "", false, func() { runAction(cf.altRun) })
+				}
+				defaultButton("ok", cf.action, "↩", true, func() { runAction(cf.run) })
+			})
+			ui.Shortcut(0, ui.KeyEnter, func() { runAction(cf.run) })
 		})
-		ui.Shortcut(0, ui.KeyEnter, func() { runAction(cf.run) })
 	})
 }
 

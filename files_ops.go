@@ -79,7 +79,7 @@ func (a *App) nameRow(it fileItem) {
 	}
 	nameSig := ui.NewSignal(e.name)
 	isDir := e.op == editNewFolder || e.op == editRename && e.dirEnt
-	row := treeRow(it.depth, true)
+	row := treeRow(it.depth, func() bool { return true })
 	row.Children(func() {
 		ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true))
 		// The icon of the name as typed.

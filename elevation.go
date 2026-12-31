@@ -73,13 +73,6 @@ func chosenAttr(pal *palette) s.Attr {
 	)
 }
 
-// chosen lifts the chosen row of a list, the sidebars', a hair: an even
-// ring a shade darker than what is under it, and a faint shadow close
-// under it, as Rex's rows, lighter than a card's. In the dark, as raised.
-func chosen(e ui.Element) ui.Element {
-	return e.Style(palAttr(chosenAttr))
-}
-
 // menu lifts a menu as macOS 27 does, measured from its own: a fill a
 // shade off white, lighter at the top; a dark hairline, a pixel of about
 // 30% black, with a pixel of white inside it top and bottom; and a soft

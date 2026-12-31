@@ -353,94 +353,102 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 	hovered := ui.NewSignal(false)
 	pressed := ui.NewSignal(false)
 
-	var d ui.Element
-	if isRow {
-		d = ui.Box().Key("div").Style(style.NoShrink(true), style.Width(paneGap), style.Cursor(style.CursorResizeColumn))
-	} else {
-		d = ui.Box().Key("div").Style(style.NoShrink(true), style.Height(paneGap), style.Cursor(style.CursorResizeRow))
-	}
-	d.KeepFocus()
-	d.OnHover(func(in bool) { hovered.Set(in) })
-
-	var showGrip bool
-	var gripCol style.Color
-	ui.Effect(func() {
-		showGrip = hovered.Get() || pressed.Get()
-		gripCol = paletteFor().textFaint.Alpha(0.7)
-		d.Repaint()
-	})
-	d.Draw(func(p *ui.Painter, r ui.Rect) {
-		if !showGrip {
-			return
-		}
+	ui.DynamicOn(func() bool {
+		a.stateRev.Get()
+		a.layoutRev.Get()
+		return a.keepsFocus()
+	}, func(keep bool) {
+		var d ui.Element
 		if isRow {
-			p.Fill(ui.Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, gripCol, 1.5)
+			d = ui.Box().Key("div").Style(style.NoShrink(true), style.Width(paneGap), style.Cursor(style.CursorResizeColumn))
 		} else {
-			p.Fill(ui.Rect{X: r.X + r.W/2 - 18, Y: r.Y + r.H/2 - 1.5, W: 36, H: 3}, gripCol, 1.5)
+			d = ui.Box().Key("div").Style(style.NoShrink(true), style.Height(paneGap), style.Cursor(style.CursorResizeRow))
 		}
-	})
+		if keep {
+			d.KeepFocus()
+		}
+		d.OnHover(func(in bool) { hovered.Set(in) })
 
-	var dragging bool
-	var startPos float32
-	var startRatio float64
-	d.OnPointer(func(ev ui.PointerEvent) {
-		s := a.session(sid)
-		if s == nil {
-			return
-		}
-		l := layoutAtPath(s.Layout, path)
-		if l == nil {
-			return
-		}
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
+		var showGrip bool
+		var gripCol style.Color
+		ui.Effect(func() {
+			showGrip = hovered.Get() || pressed.Get()
+			gripCol = paletteFor().textFaint.Alpha(0.7)
+			d.Repaint()
+		})
+		d.Draw(func(p *ui.Painter, r ui.Rect) {
+			if !showGrip {
 				return
 			}
-			pressed.Set(true)
-			a.handlePressDown(key)
-			if ev.Clicks == 2 {
-				l.Ratio = 0.5
-				a.saveLayout(s)
-				a.markLayout()
-				return
-			}
-			dragging = true
 			if isRow {
-				startPos = ev.Window.X
+				p.Fill(ui.Rect{X: r.X + r.W/2 - 1.5, Y: r.Y + r.H/2 - 18, W: 3, H: 36}, gripCol, 1.5)
 			} else {
-				startPos = ev.Window.Y
+				p.Fill(ui.Rect{X: r.X + r.W/2 - 18, Y: r.Y + r.H/2 - 1.5, W: 36, H: 3}, gripCol, 1.5)
 			}
-			r := l.Ratio
-			if r <= 0 || r >= 1 {
-				r = 0.5
-			}
-			startRatio = r
-			a.layoutDrag.session, a.layoutDrag.split, a.layoutDrag.ratio = sid, key, r
-		case ui.PointerMove:
-			if !dragging {
+		})
+
+		var dragging bool
+		var startPos float32
+		var startRatio float64
+		d.OnPointer(func(ev ui.PointerEvent) {
+			s := a.session(sid)
+			if s == nil {
 				return
 			}
-			b := a.paneRef(key).Bounds()
-			size, delta := b.W-paneGap, ev.Window.X-startPos
-			if !isRow {
-				size, delta = b.H-paneGap, ev.Window.Y-startPos
+			l := layoutAtPath(s.Layout, path)
+			if l == nil {
+				return
 			}
-			if size > 0 {
-				a.layoutDrag.ratio = startRatio + float64(delta/size)
-				l.Ratio = math.Min(math.Max(a.layoutDrag.ratio, proto.MinRatio), proto.MaxRatio)
-				a.markLayout()
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				pressed.Set(true)
+				a.handlePressDown(key)
+				if ev.Clicks == 2 {
+					l.Ratio = 0.5
+					a.saveLayout(s)
+					a.markLayout()
+					return
+				}
+				dragging = true
+				if isRow {
+					startPos = ev.Window.X
+				} else {
+					startPos = ev.Window.Y
+				}
+				r := l.Ratio
+				if r <= 0 || r >= 1 {
+					r = 0.5
+				}
+				startRatio = r
+				a.layoutDrag.session, a.layoutDrag.split, a.layoutDrag.ratio = sid, key, r
+			case ui.PointerMove:
+				if !dragging {
+					return
+				}
+				b := a.paneRef(key).Bounds()
+				size, delta := b.W-paneGap, ev.Window.X-startPos
+				if !isRow {
+					size, delta = b.H-paneGap, ev.Window.Y-startPos
+				}
+				if size > 0 {
+					a.layoutDrag.ratio = startRatio + float64(delta/size)
+					l.Ratio = math.Min(math.Max(a.layoutDrag.ratio, proto.MinRatio), proto.MaxRatio)
+					a.markLayout()
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				pressed.Set(false)
+				if dragging {
+					dragging = false
+					a.layoutDrag.session, a.layoutDrag.split = "", ""
+					a.saveLayout(s)
+					a.markLayout()
+				}
+				a.handlePressUp(key)
 			}
-		case ui.PointerRelease, ui.PointerCancel:
-			pressed.Set(false)
-			if dragging {
-				dragging = false
-				a.layoutDrag.session, a.layoutDrag.split = "", ""
-				a.saveLayout(s)
-				a.markLayout()
-			}
-			a.handlePressUp(key)
-		}
+		})
 	})
 }
 
@@ -485,7 +493,8 @@ func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome,
 	arrivedSig := ui.NewSignal(a.arrived[pid])
 	if a.arrived[pid] {
 		delete(a.arrived, pid)
-		c.After(16*time.Millisecond, func() { arrivedSig.Set(false) })
+		cancelArrived := c.After(16*time.Millisecond, func() { arrivedSig.Set(false) })
+		ui.OnCleanup(cancelArrived)
 	}
 	scaleAnim := ui.AnimateTo(func() float32 {
 		switch {
@@ -1237,11 +1246,28 @@ func (a *App) paneTerminal(sid, pid string) {
 	initSpin := e0 != nil && e0.term == nil && e0.err == "" && time.Since(e0.started) > 250*time.Millisecond
 	spinReady := ui.NewSignal(initSpin)
 	var cancelSpin func()
-	if e0 != nil && e0.term == nil && e0.err == "" && !initSpin {
+	ui.Watch(func() bool {
+		a.stateRev.Get()
+		e := a.terms[pid]
+		return e != nil && e.term == nil && e.err == ""
+	}, func(waiting, _ bool) {
+		if cancelSpin != nil {
+			cancelSpin()
+			cancelSpin = nil
+		}
+		if !waiting {
+			spinReady.Set(false)
+			return
+		}
+		e := a.terms[pid]
+		if time.Since(e.started) > 250*time.Millisecond {
+			spinReady.Set(true)
+			return
+		}
 		cancelSpin = c.After(260*time.Millisecond, func() {
 			spinReady.Set(true)
 		})
-	}
+	})
 	ui.OnCleanup(func() {
 		if cancelSpin != nil {
 			cancelSpin()
@@ -1581,9 +1607,6 @@ func itoa(n int) string {
 	}
 	return itoa(n/10) + string(rune('0'+n%10))
 }
-
-// defer_ runs fn directly: in MyGo 1.0 handlers run outside view building.
-func (a *App) defer_(fn func()) { fn() }
 
 func chip(bg, fg func() style.Color, fn func()) ui.Element {
 	return ui.Row().Style(style.Height(22), style.Padding(0, 9), style.Gap(6), style.Radius(11), style.Align(style.Center), style.Background(bg), style.TextColor(fg)).Children(fn)

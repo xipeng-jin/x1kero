@@ -5,33 +5,35 @@ description: Maintain Go applications using github.com/egoist/mygo, including UI
 
 # MyGo app maintenance
 
-Check the app's pinned MyGo version and existing conventions before changing APIs. Locate its source with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`; read `ui/doc.go` and relevant implementation comments. Read `docs/ui/migration.md` only for major-version upgrades, including minor-version bumps while on `0.x` (for example, `0.2.x` to `0.3.x`, or `1.x` to `2.x`). Confirm API availability against the pinned source.
+Check the app's pinned MyGo version and existing conventions before changing APIs. Locate its source with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`; read `ui/doc.go`, `docs/ui/views.md`, `docs/ui/data.md`, and relevant implementation comments. Read `docs/ui/migration.md` for major-version upgrades. Confirm API availability against the pinned source.
 
-The native UI rules below apply where the app uses package `ui`; preserve a web app's frontend and typed Go/TypeScript bindings.
+The native UI rules below apply where the app uses package `ui` (retained MyGo 1.0); preserve a web app's frontend and typed Go/TypeScript bindings.
 
 ## UI lifetime and identity
 
-- Views receive a stable `*ui.Context` for their window. `Children(func())` shares it and changes its parent scope during the callback. Keep Context out of app state and workers; capture `c.Services()` for persistent clipboard/URL callbacks and background redraws.
-- Constructors return checked `ui.Element` values. Elements and custom parts expire before the next build pass, including another pass in the same frame. Store app data, widget state and `ui.Handle`, never an element or parts. Zero elements are safe and `Valid()` is a quiet check; stale operations panic in development/Tester and become empty results or no-ops in production. Fix the ownership rather than relying on validity guards or recovery.
-- Bind persistent identity with `.Bind(&handle)`. `handle.Focused(c)` and `FocusWithin(c)` read committed focus independently of construction order. `handle.Focus(c)` requests focus and waits while hidden; `SelectAll(c)` also selects all of a text input's text; `CancelFocus(c)` cancels it. Handles support several windows; select one with its Context, and keep widget state separate per window.
-- Use `.FocusBind(&a.pane, files)` when app data should request focus. The field holds desired focus; `ui.FocusedValue(c, &a.pane)` reads actual focus while a hidden target waits. Use a comparable field, unique target values and its zero value for no focus.
-- Use `handle.Bounds(c)` for committed geometry in input callbacks. `c.Resolve(handle)` returns only the current build's element. Do not capture an element in a later input callback to query its bounds.
-- Give controls stable, unique identity before construction with `c.Key(key)`, including stateful widgets. Container `.Key(key)` must precede children and local state. Configure fluent lists before `.Rows`; use `.ItemKey` for stable item identity and `ui.ListRow.Selected()`/`ListFocused()`/`Hovered()`/`Pressed()`/`PointerPosition()` for row styling, rather than `Hovered()`/`Pressed()` on an element inside the row, which takes the row's click.
+- Views are `func()` passed to `ui.View(fn)` and run **once** on mount; retrieve the current window context with `ui.Current()` inside the view or component body. Capture `c := ui.Current()` before starting a goroutine and dispatch signal updates back with `c.Post(fn)` or `Window.Update(fn)`.
+- `ui.Element` lasts as long as the mounted element. Capture references with `.Ref(&el)` (or track in a map cleaned up via `ui.OnCleanup`). `el.Valid()` reports whether the element is still mounted.
+- Reactive state uses `ui.NewSignal(v)`, `ui.NewMemo(fn)` / `ui.NewMemoFunc(fn, eq)`, `ui.Effect(fn)`, and `ui.Watch(compute, apply)`. Use `ui.Show`, `ui.For`, `ui.Dynamic`, and `ui.DynamicOn` for conditional or structural changes.
+- Give elements stable keys with `.Key(key)` for automation and diffing. Note that `ui.List` row functions run once per row key — any per-row state that changes without changing the key must read signals inside bindings or styles.
+- Never write a signal inside a view body, memo, or `ui.Effect` (`OwnedWrites`); initialize local signals with `ui.NewSignal(init)` and write signals only in event handlers, `ui.Watch`'s `apply` callback, or `c.Post`/`Window.Update`.
+- `Draw` callbacks must not read signals directly (`mygo vet` enforces this); read signals in a `ui.Effect`, store plain values, and call `el.Repaint()`.
 
-## Input and actions
+## Styling, input, and actions
 
-- Bound values update after construction and configuration. `Changed`/`Submitted` notices appear in the following build pass. Bind directly to persistent model fields when possible. A local value recomputed each pass loses the edit before its notice; write derived checkbox or segmented values back in `OnClick`, after that build's bound input updates them.
-- `OnClick`/`OnShortcut` run after construction and bound input; `OnChange`/`OnSubmit` observe the rebuilt view's notices. Prefer deferred actions when changing a collection being built. `Clicked()` and shortcut queries remain supported for local interactions.
-- Declare scoped commands with `handle.OnShortcut(c, mods, key, fn)`, before or after Bind. Only an enabled control present in the current build takes its command. Use `c.OnShortcut` for commands in the current parent scope.
+- Use `github.com/egoist/mygo/style` (`s.Background`, `s.TextColor`, `s.Hover`, `s.Pressed`, `s.Dynamic`, etc.). Never put dynamic/function attributes (`s.Dynamic`, `func() s.Color`, `ui.LiveOpacity`) inside state wrappers like `s.Hover(...)` or `s.Pressed(...)` — put `s.Dynamic` on the outside and concrete state styles inside.
+- Never construct `style.Color{R, G, B, A}` struct literals directly (its unexported `set` flag stays false); use `style.RGB`, `style.RGBA`, `style.Hex`, `style.Oklch`, or `style.Transparent`.
+- Use `c.SetThemes(light, dark)` (not `c.SetTheme(...)`) so windows continue following system and user light/dark appearance changes.
+- On `*ui.TextInputElement`, call input-specific methods (`Placeholder`, `OnChange`, `OnSubmit`, `Password`) before `ui.Element` methods (`Key`, `Style`, `Label`) that return plain `ui.Element`, or bind to a typed variable first.
+- Use `ui.Shortcut(mods, key, fn)` for window-scoped shortcuts, `el.OnKey(fn)` when intercepting keys before a focused widget (such as a terminal or editor) consumes them, `el.OnDragMove` for pointer coordinates during an active drag, and `el.TooltipAtPointer()` for pointer-anchored tooltips.
 
 ## State, work, and rendering
 
-- Views may rebuild several times for one event. Trigger external side effects through handled actions or explicit guarded jobs, not unconditional rendering code.
-- Keep slow I/O and expensive computation off the UI thread. Publish results through `Window.Update`; it is asynchronous. `Invalidate` requests redraws without synchronizing model writes. Cancel obsolete jobs or reject stale results after source changes or window closure.
-- Keep drawing callbacks limited to painting; they can run repeatedly. Prefer MyGo widgets/base widgets to preserve keyboard, focus, disabled, and accessibility behavior. Follow the app's theme and sizing conventions.
+- Keep memos, `ui.Show` predicates, and `ui.DynamicOn` keys pure — trigger external RPCs, timers, or state writes in event handlers or `ui.Watch`'s untracked `apply` callback, and register timer/subscription cleanup with `ui.OnCleanup`.
+- Remember `ui.Watch(compute, apply)` runs `apply` only when `compute`'s return value changes under `==`: include every reactive input that must trigger `apply` in the returned comparable value (or use `ui.WatchFunc(..., nil)`).
+- Keep slow I/O and expensive computation off the UI thread. Publish results through `Window.Update` or `c.Post`. Cancel obsolete jobs or discard stale results after source changes or window closure.
 
 ## Verification
 
-- Reproduce UI failures with `ui.NewTester`. Exercise extra frames while elements disappear and return, plus relevant focus, typing, and shortcut behavior.
-- Run targeted regression tests, `go tool mygo vet .` for stored build values and goroutine captures, and `CGO_ENABLED=0 go test ./...`. Use race checks when changing shared state, and inspect rendered output or the native app when changing layout/platform behavior, respecting the user's verification preferences.
-- For upgrades, preview with `go tool mygo migrate-ui .`, apply with `-write`, and review persistent identity/services, separately assigned keys and derived bound values manually. Verify affected API/lifecycle assumptions against the new pinned source and rerun relevant UI tests. Report remaining platform-specific verification limits.
+- Reproduce UI failures with `ui.NewTester(view, w, h)` (`ui.Point` coordinates, `MoveTo`, `ClickAt`, `ClickCount`, `Press`, `Release`, `Resize`, `Key`, `Type`). When a test mutates non-signal app fields directly, notify retained views before `tt.Frame()`.
+- Assert `tt.Untracked()`, `tt.OwnedWrites()`, `tt.StaticEffects()`, and `tt.DisposedMemos()` are empty in UI tests.
+- Run targeted tests with `-race`, `go tool mygo vet .`, and `go vet ./...`. For visual changes, build with `go build -tags e2e` and verify light and dark screenshots via `mygo-automation`.

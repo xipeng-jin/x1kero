@@ -88,6 +88,9 @@ func TestDropFilesIntoTree(t *testing.T) {
 	if a.confirm == nil || !a.confirm.open || a.confirm.title != "Replace “shot.png”?" {
 		t.Fatalf("no question about shot.png: %+v", a.confirm)
 	}
+	if !tt.HasText("Replace “shot.png”?") {
+		t.Fatalf("drop confirmation dialog did not render; texts %q", tt.Texts())
+	}
 	shot(t, tt, "drop-replace")
 	a.confirm.altRun() // Skip
 	time.Sleep(100 * time.Millisecond)

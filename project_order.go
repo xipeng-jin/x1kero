@@ -190,7 +190,7 @@ func (a *App) insertionLine(g group, gi int) {
 	}
 	ui.Dynamic(func() {
 		at := a.projMove.atSig.Get() - 1
-		if at < 0 {
+		if at < 0 || a.projMove.host != g.host {
 			return
 		}
 		ids := a.hostProjects(g.host)

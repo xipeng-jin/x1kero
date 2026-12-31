@@ -58,7 +58,7 @@ mygo-automation press key=maximize --settle
 mygo-automation focus 'key=text-/path/to/file.go' --settle
 ```
 
-Elements carry the keys the views give them (`c.Key`), which last across runs: prefer them to refs and coordinates.
+Elements carry the keys the views give them (`.Key`), which last across runs: prefer them to refs and coordinates.
 
 Save screenshots to `.scratch/screenshots/`, which git ignores:
 
