@@ -59,8 +59,7 @@ func (a *App) hostHeader(h *host, top float32) {
 		ui.Spacer()
 		a.hostState(h)
 		ui.Show(func() bool {
-			a.stateRev.Get()
-			return hovered.Get() && h.conn == connReady
+			return hovered.Get() && h.statusSignal().Get().conn == connReady
 		}, func() {
 			b := ui.ButtonBase().Key("add").Style(
 				style.Width(20),
@@ -93,15 +92,15 @@ func (a *App) hostTag(h *host) {
 		style.Align(style.Center),
 		style.NoShrink(true),
 		style.Dynamic(func() style.Attr {
-			a.stateRev.Get()
+			st := h.statusSignal().Get()
 			col := paletteFor().hostColor(h)
-			if h.conn != connReady {
+			if st.conn != connReady {
 				return style.Of(style.Background(col.Alpha(0.14)), style.Opacity(0.55))
 			}
 			return style.Background(col.Alpha(0.14))
 		}),
 	).Tooltip(func() string {
-		a.stateRev.Get()
+		h.statusSignal().Get()
 		return a.hostTip(h)
 	})
 	tag.Children(func() {
@@ -113,18 +112,38 @@ func (a *App) hostTag(h *host) {
 // or of its first group's header: a dot while it connects or failed to,
 // a chip when Kero there wants updating or kerod restarting.
 func (a *App) hostState(h *host) {
-	ui.Dynamic(func() {
-		a.stateRev.Get()
+	type hostStateKey struct {
+		kind string
+		tip  string
+	}
+	ui.DynamicOn(func() hostStateKey {
+		st := h.statusSignal().Get()
 		switch {
-		case h.busy != "":
+		case st.busy != "":
+			return hostStateKey{kind: "busy"}
+		case st.conn == connConnecting && st.loaded:
+			return hostStateKey{kind: "reconnecting"}
+		case st.conn == connConnecting:
+			return hostStateKey{kind: "connecting"}
+		case st.conn == connFailed:
+			return hostStateKey{kind: "failed", tip: a.hostProblem(h)}
+		case st.conn == connVersion || h.behind():
+			return hostStateKey{kind: "update", tip: a.hostVersionDetail(h)}
+		case h.stale():
+			return hostStateKey{kind: "stale", tip: locales.HostStaleTip(h.name, h.daemonApp, h.info.Kero)}
+		}
+		return hostStateKey{}
+	}, func(k hostStateKey) {
+		switch k.kind {
+		case "busy":
 			ui.Spinner().Style(style.Width(12), style.Height(12))
-		case h.conn == connConnecting && h.loaded:
+		case "reconnecting":
 			a.hostDot(cAttention, locales.HostReconnecting())
-		case h.conn == connConnecting:
+		case "connecting":
 			a.hostDot(cTextFaint, locales.StatusConnecting())
-		case h.conn == connFailed:
-			a.hostDot(cDanger, a.hostProblem(h))
-		case h.conn == connVersion || h.behind():
+		case "failed":
+			a.hostDot(cDanger, k.tip)
+		case "update":
 			b := ui.ButtonBase().Key("update").Style(
 				style.Height(22),
 				style.Padding(0, 7),
@@ -132,7 +151,7 @@ func (a *App) hostState(h *host) {
 				style.Radius(11),
 				style.Align(style.Center),
 				palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
-			).Label(locales.HostUpdateAction(h.name)).Tooltip(a.hostVersionDetail(h))
+			).Label(locales.HostUpdateAction(h.name)).Tooltip(k.tip)
 			b.Children(func() {
 				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention))
 				ui.Text(locales.CommonUpdate()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
@@ -140,7 +159,7 @@ func (a *App) hostState(h *host) {
 			b.OnClick(func() {
 				a.offerHostUpdate(h)
 			})
-		case h.stale():
+		case "stale":
 			b := ui.ButtonBase().Key("restart").Style(
 				style.Height(22),
 				style.Padding(0, 7),
@@ -148,7 +167,7 @@ func (a *App) hostState(h *host) {
 				style.Radius(11),
 				style.Align(style.Center),
 				palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
-			).Label(locales.HostRestartAction(h.name)).Tooltip(locales.HostStaleTip(h.name, h.daemonApp, h.info.Kero))
+			).Label(locales.HostRestartAction(h.name)).Tooltip(k.tip)
 			b.Children(func() {
 				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention))
 				ui.Text(locales.CommonRestart()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
@@ -313,7 +332,7 @@ func (a *App) reconnectHost(h *host) {
 	}
 	h.retries, h.err, h.errKind = 0, "", nil
 	h.conn = connConnecting
-	a.markState()
+	a.syncState()
 	a.connectHost(h)
 }
 
@@ -369,7 +388,7 @@ func (a *App) install(h *host) {
 		return
 	}
 	h.busy = "install"
-	a.markState()
+	a.syncState()
 	go func() {
 		out, err := cmd.CombinedOutput()
 		a.update(func() {
@@ -469,7 +488,7 @@ func (a *App) hostRequest(h *host, what string) {
 		return
 	}
 	h.busy = what
-	a.markState()
+	a.syncState()
 	version := mygo.App.Version()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

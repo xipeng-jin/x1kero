@@ -18,7 +18,7 @@ func TestPickerScrolls(t *testing.T) {
 		l.Entries = append(l.Entries, proto.FSEntry{Name: fmt.Sprintf("folder%02d", i), Dir: true})
 	}
 	a.picker = folderPicker{open: true, host: a.local(), list: l}
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	r, ok := tt.Find("folder03")
 	if !ok {

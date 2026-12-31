@@ -50,6 +50,9 @@ type sideState struct {
 	// the cards (minCards), which it then leaves to them, shown as it is,
 	// unless the user shows it anyway, forced, until the window widens.
 	crowded, forced bool
+	crowdedSig      *ui.Signal[bool]
+	forcedSig       *ui.Signal[bool]
+	viewsSig        *ui.Signal[map[string]bool]
 	// rowW is the width of the row of the cards, the panes and the viewer.
 	rowW    float32
 	edge    float32 // the cards' column's right padding, none beside the sidebar
@@ -105,11 +108,17 @@ type changesState struct {
 	focus     *sideFile
 	// diffList is the currently mounted Diff Viewer list, with its rows
 	// and file header indices, so Changes tree clicks can scroll it directly.
-	diffScope string
-	diffList  *ui.ListElement[changeRow, changeKey]
-	diffRows  []changeRow
-	diffHeads []int
-	scrollRev ui.Signal[uint64]
+	diffScope     string
+	diffList      *ui.ListElement[changeRow, changeKey]
+	diffRows      []changeRow
+	diffHeads     []int
+	scrollSig     *ui.Signal[uint64]
+	baseSig       *ui.Signal[string]
+	listSig       *ui.Signal[changesListSnap]
+	collapsedSig  *ui.Signal[map[string]bool]
+	treeClosedSig *ui.Signal[map[string]bool]
+	filesSig      *ui.Signal[map[string]sideFileSnap]
+	pollSig       *ui.Signal[int64]
 	// tree is the tree of the files of treeOf, the list it was made of
 	// (changes_tree.go); treeClosed the folders the user folded in it, by
 	// scope and path. picked is the file last chosen in it, and current
@@ -159,7 +168,7 @@ func (a *App) showTab(tab string) {
 	a.prefs.Side, a.prefs.SideTab = tab, tab
 	a.savePrefs()
 	a.syncPrefs()
-	a.markSide()
+	a.syncSide()
 }
 
 // toggleSide shows a tab of the sidebar, and for Changes their diffs; or,
@@ -187,7 +196,7 @@ func (a *App) toggleSide(tab string) {
 	}
 	a.savePrefs()
 	a.syncPrefs()
-	a.markSide()
+	a.syncSide()
 }
 
 // toggleRight shows the sidebar, on the tab it showed last, or hides it.
@@ -203,7 +212,7 @@ func (a *App) toggleRight() {
 	}
 	a.savePrefs()
 	a.syncPrefs()
-	a.markSide()
+	a.syncSide()
 }
 
 // minCards is the room the right sidebar leaves the cards: in a window
@@ -238,7 +247,7 @@ func (a *App) openView(s *proto.Session) {
 		a.side.views[s.ID] = v
 	}
 	v.open = true
-	a.markSide()
+	a.syncSide()
 }
 
 // closeView closes a session's viewer, giving the keyboard back to its
@@ -255,7 +264,7 @@ func (a *App) closeView(s *proto.Session) {
 			discardAll(ts)
 		}
 		v.open = false
-		a.markSide()
+		a.syncSide()
 		if a.side.focused {
 			a.side.focused = false
 			a.focusTerminal()
@@ -282,7 +291,9 @@ func (a *App) rightHandle(rightFn func() float32) {
 	// A drag leaves the keyboard in the pane the user is in, unless that
 	// pane is a browser: its page cannot hold it while the button is down.
 	ui.DynamicOn(func() bool {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
 		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
@@ -313,7 +324,8 @@ func (a *App) rightHandle(rightFn func() float32) {
 func (a *App) rightSidebar() {
 	tabFn := func() string {
 		a.prefsSt().Get()
-		a.sideRev.Get()
+		a.side.crowdedSignal().Get()
+		a.side.forcedSignal().Get()
 		return a.sideTab()
 	}
 	tabsW := func() float32 {
@@ -526,7 +538,8 @@ func (a *App) viewerHeader(sid string, svg *ui.SVG, title string, dirty func() b
 func (a *App) showRightButton() {
 	ui.Show(func() bool {
 		a.prefsSt().Get()
-		a.sideRev.Get()
+		a.side.crowdedSignal().Get()
+		a.side.forcedSignal().Get()
 		a.side.barWSignal().Get()
 		return !a.rightShown()
 	}, func() {
@@ -754,7 +767,7 @@ func (a *App) syncChanges(s *proto.Session, now time.Time) *changesFrame {
 	if ch.base != cf.base {
 		// What reads ch.base itself, as the bases' control, follows.
 		ch.base = cf.base
-		a.markSide()
+		a.syncSide()
 	}
 	return cf
 }
@@ -795,8 +808,13 @@ func (a *App) changesSide() {
 	c := ui.Current()
 	var cancelPoll func()
 	ui.WatchFunc(func() struct{} {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
+		ch := &a.side.changes
+		ch.baseSignal().Get()
+		ch.listSignal().Get()
+		ch.pollSignal().Get()
 		a.setSt().Get()
 		return struct{}{}
 	}, func(_, _ struct{}) {
@@ -811,11 +829,11 @@ func (a *App) changesSide() {
 		cf := a.syncChanges(s, c.Now())
 		ch := &a.side.changes
 		if cf.title == "" && cf.list == nil && !(ch.err != "" && !ch.busy && ch.scope == cf.scope) && c.Now().Sub(ch.switched) <= 250*time.Millisecond {
-			cancelPoll = c.After(260*time.Millisecond, func() { a.markSide() })
+			cancelPoll = c.After(260*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		} else if cf.held {
-			cancelPoll = c.After(400*time.Millisecond, func() { a.markSide() })
+			cancelPoll = c.After(400*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		} else if sessionWorking(s) {
-			cancelPoll = c.After(5*time.Second, func() { a.markSide() })
+			cancelPoll = c.After(5*time.Second, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		}
 	}, nil)
 	ui.OnCleanup(func() {
@@ -825,15 +843,21 @@ func (a *App) changesSide() {
 	})
 
 	ui.Dynamic(func() {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
+		ch := &a.side.changes
+		ch.baseSignal().Get()
+		ch.listSignal().Get()
+		ch.pollSignal().Get()
+		ch.treeClosedSignal().Get()
+		a.side.viewsSignal().Get()
 		a.setSt().Get()
 		s := a.workSession()
 		if s == nil {
 			return
 		}
 		cf := a.changesFrameOf(s, c.Now())
-		ch := &a.side.changes
 		if cf.title != "" {
 			a.sideMessage(cf.title, cf.detail)
 			return
@@ -841,12 +865,9 @@ func (a *App) changesSide() {
 		list := cf.list
 		ui.Column().Key("bases").Style(style.NoShrink(true), style.Padding(0, 12, 6, 12), style.Gap(6), style.Align(style.Stretch)).Children(func() {
 			if len(cf.bases) > 1 {
-				segmentedField("base", func() string {
-					a.sideRev.Get()
-					return ch.base
-				}, cf.bases, cf.labels, true, func(v string) {
+				segmentedField("base", ch.baseSignal().Get, cf.bases, cf.labels, true, func(v string) {
 					ch.base = v
-					a.markSide()
+					a.syncSide()
 				})
 			}
 			i := max(slices.Index(cf.bases, cf.base), 0)
@@ -900,8 +921,11 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 
 	var cancelSync func()
 	ui.WatchFunc(func() struct{} {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		ch.baseSignal().Get()
+		ch.listSignal().Get()
+		ch.pollSignal().Get()
+		a.sideFilesSignal().Get()
 		a.setSt().Get()
 		return struct{}{}
 	}, func(_, _ struct{}) {
@@ -915,12 +939,12 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		}
 		cf := a.syncChanges(s, c.Now())
 		if cf.title == "" && cf.list == nil && !(ch.err != "" && !ch.busy && ch.scope == cf.scope) && c.Now().Sub(ch.switched) <= 250*time.Millisecond {
-			cancelSync = c.After(260*time.Millisecond, func() { a.markSide() })
+			cancelSync = c.After(260*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		} else if cf.held {
-			cancelSync = c.After(400*time.Millisecond, func() { a.markSide() })
+			cancelSync = c.After(400*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 		} else if cf.list != nil {
 			if a.syncFiles(cf.scope, cf.pane, cf.list.Root, cf.list.Files) {
-				cancelSync = c.After(50*time.Millisecond, func() { a.markSide() })
+				cancelSync = c.After(50*time.Millisecond, func() { ch.pollSignal().Set(c.Now().UnixNano()) })
 			}
 		}
 	}, nil)
@@ -931,18 +955,16 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 	})
 
 	dirtyFn := func() bool {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		ch.baseSignal().Get()
+		files := a.sideFilesSignal().Get()
 		s := a.session(sid)
 		if s == nil {
 			return false
 		}
 		scope := a.changesScopeOf(s)
-		for _, sf := range ch.files {
-			if sf.scope != scope {
-				continue
-			}
-			if a.diffTarget(sf).dirty() {
+		for _, sf := range files {
+			if sf.scope == scope && sf.dirty {
 				return true
 			}
 		}
@@ -951,22 +973,22 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 
 	a.viewerHeader(sid, diffIcon, locales.SideChanges(), dirtyFn, func() {
 		ui.Show(func() bool {
-			a.stateRev.Get()
-			a.sideRev.Get()
+			a.stateSt().Get()
+			ch.listSignal().Get()
 			s := a.session(sid)
 			return s != nil && a.changesDir(s) != ""
 		}, func() {
 			ui.Text(func() string {
-				a.stateRev.Get()
-				a.sideRev.Get()
+				a.stateSt().Get()
+				ch.listSignal().Get()
 				s := a.session(sid)
 				if s == nil {
 					return ""
 				}
 				return a.hostOf(sid).shortDir(a.changesDir(s))
 			}).Style(style.FontSize(13), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(2), style.MinWidth(0)).Tooltip(func() string {
-				a.stateRev.Get()
-				a.sideRev.Get()
+				a.stateSt().Get()
+				ch.listSignal().Get()
 				if s := a.session(sid); s != nil {
 					return a.changesDir(s)
 				}
@@ -976,8 +998,11 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 	}, func() {
 		a.wrapButton()
 		ui.Dynamic(func() {
-			a.stateRev.Get()
-			a.sideRev.Get()
+			a.stateSt().Get()
+			ch.baseSignal().Get()
+			ch.listSignal().Get()
+			ch.pollSignal().Get()
+			ch.collapsedSignal().Get()
 			a.setSt().Get()
 			s := a.session(sid)
 			if s == nil {
@@ -1014,8 +1039,10 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 	})
 
 	ui.DynamicOn(func() changesViewerKey {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		ch.baseSignal().Get()
+		ch.listSignal().Get()
+		ch.pollSignal().Get()
 		a.setSt().Get()
 		s := a.session(sid)
 		if s == nil {
@@ -1041,8 +1068,12 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		remote := cf.remote
 
 		rowsMemo := ui.NewMemoFunc(func() []changeRow {
-			a.stateRev.Get()
-			a.sideRev.Get()
+			a.stateSt().Get()
+			ch.baseSignal().Get()
+			ch.listSignal().Get()
+			ch.pollSignal().Get()
+			ch.collapsedSignal().Get()
+			a.sideFilesSignal().Get()
 			a.setSt().Get()
 			cur := a.session(sid)
 			if cur == nil {
@@ -1072,11 +1103,11 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 				}
 			}
 			ch.diffScope, ch.diffRows, ch.diffHeads = scope, rows, heads
-			a.bump(&ch.scrollRev)
+			ch.scrollSignal().Set(ch.scrollSignal().Peek() + 1)
 		}, nil)
 
 		op := ui.AnimateTo(func() float32 {
-			a.sideRev.Get()
+			ch.listSignal().Get()
 			cur := a.session(sid)
 			if cur == nil {
 				return 1
@@ -1102,7 +1133,8 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 					style.Align(style.Stretch),
 					style.Background(cCard),
 					style.Dynamic(func() style.Attr {
-						a.sideRev.Get()
+						ch.collapsedSignal().Get()
+						a.sideFilesSignal().Get()
 						collapsed := a.fileCollapsed(scope, r.f)
 						hasDiff := ch.files[scope+"|"+filePath] != nil && !collapsed
 						if hasDiff {
@@ -1122,7 +1154,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 			diffScroll := ui.NewScrollState()
 			list.Key("rows").ScrollbarInsets(style.Pad(stickyH, 0, 0, 0)).TrackScroll(diffScroll)
 			ui.Watch(diffScroll.Y, func(_, _ float32) {
-				a.bump(&ch.scrollRev)
+				ch.scrollSignal().Set(ch.scrollSignal().Peek() + 1)
 			})
 
 			ch.diffList = list
@@ -1132,9 +1164,11 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 				}
 			})
 
-			ui.Watch(func() uint64 {
-				return a.sideRev.Get()
-			}, func(_, _ uint64) {
+			ui.WatchFunc(func() struct{} {
+				ch.listSignal().Get()
+				ch.scrollSignal().Get()
+				return struct{}{}
+			}, func(_, _ struct{}) {
 				if ch.reveal == "" {
 					return
 				}
@@ -1150,7 +1184,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 					list.ScrollTo(ch.diffHeads[i], style.Start)
 				}
 				ch.reveal = ""
-			})
+			}, nil)
 		})
 	})
 }
@@ -1294,7 +1328,7 @@ func (a *App) foldAllButton(scope string, files []proto.GitFile) {
 		for _, f := range files {
 			ch.collapsed[scope+"|"+f.Path] = fold
 		}
-		a.markSide()
+		a.syncSide()
 		if top >= 0 && ch.diffScope == scope && ch.diffList != nil {
 			ch.diffList.ScrollTo(top, style.Start)
 		}
@@ -1315,12 +1349,8 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 	key := scope + "|" + f.Path
 	ui.Column().Style(style.Width(style.Fill), style.Align(style.Stretch), style.Padding(4, 0, sectionGap, 0)).Children(func() {
 		ui.DynamicOn(func() fileDiffKey {
-			a.sideRev.Get()
-			sf := ch.files[key]
-			if sf == nil {
-				return fileDiffKey{}
-			}
-			return fileDiffKey{d: sf.d, err: sf.err, binary: sf.text.Binary, large: sf.text.Large}
+			fs := a.sideFilesSignal().Get()[key]
+			return fileDiffKey{d: fs.d, err: fs.err, binary: fs.binary, large: fs.large}
 		}, func(k fileDiffKey) {
 			sf := ch.files[key]
 			switch {
@@ -1354,8 +1384,8 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 					look    *look
 				}
 				ui.Watch(func() diffOptsKey {
-					a.stateRev.Get()
-					a.sideRev.Get()
+					a.stateSt().Get()
+					fs := a.sideFilesSignal().Get()[key]
 					s := a.setSt().Get().Settings
 					var working bool
 					if sess := a.session(sid); sess != nil {
@@ -1367,7 +1397,7 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 						wrap:    s.WrapLines,
 						split:   a.diffSplit(widthFn()),
 						working: working,
-						writing: sf.writing,
+						writing: fs.writing,
 						look:    lookFor(),
 					}
 				}, func(_, _ diffOptsKey) {
@@ -1389,7 +1419,7 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 	ch := &a.side.changes
 	key := scope + "|" + f.Path
 	collapsedFn := func() bool {
-		a.sideRev.Get()
+		ch.collapsedSignal().Get()
 		return a.fileCollapsed(scope, f)
 	}
 	turn := ui.AnimateTo(func() float32 { return 90 * (1 - b2f(collapsedFn())) }, ui.Snappy)
@@ -1420,7 +1450,7 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 			ch.collapsed = map[string]bool{}
 		}
 		ch.collapsed[key] = !a.fileCollapsed(scope, f)
-		a.markSide()
+		a.syncSide()
 	})
 	hdr.Children(func() {
 		ui.Icon(chevronIcon).Style(
@@ -1438,9 +1468,7 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 		}
 		ui.Text(name).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true), style.MaxWidth(260))
 		ui.Show(func() bool {
-			a.sideRev.Get()
-			sf := ch.files[key]
-			return sf != nil && a.diffTarget(sf).dirty()
+			return a.sideFilesSignal().Get()[key].dirty
 		}, func() {
 			ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.NoShrink(true), style.Background(cTextMuted)).Description(locales.ViewerUnsaved())
 		})
@@ -1449,7 +1477,7 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 			ui.Text(locales.ChangesBinary()).Style(style.FontSize(11.5), style.TextColor(cTextFaint), style.SingleLine(true))
 		} else {
 			a.lineCountsFunc(func() (int, int) {
-				a.sideRev.Get()
+				ch.listSignal().Get()
 				if sf := ch.files[key]; sf != nil {
 					return sf.f.Added, sf.f.Removed
 				}
@@ -1705,7 +1733,7 @@ func (a *App) showText(sf *sideFile, t proto.GitText) {
 		old.SetLanguage(lang)
 		now.SetLanguage(lang)
 		now.OnEdit(func(_, _ editor.Snapshot, _ []editor.Change) {
-			a.markSide()
+			a.syncSide()
 		})
 		sf.d, sf.patch = &editor.DiffState{Old: old, New: now}, false
 		h := a.hostOf(sf.pane)
@@ -1715,7 +1743,7 @@ func (a *App) showText(sf *sideFile, t proto.GitText) {
 		replaceText(sf.d.New, t.New)
 		sf.d.New.MarkSaved()
 	}
-	a.markSide()
+	a.syncSide()
 }
 
 // replaceText makes a buffer's text text by one edit of what differs

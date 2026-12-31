@@ -34,23 +34,22 @@ type hostDraft struct {
 func (a *App) hostsPage() {
 	a.settingsGroup(locales.SetHosts(), locales.SetHostsDetail(), func() {
 		remoteHosts := ui.NewMemoFunc(func() []*host {
-			a.stateRev.Get()
-			if len(a.hosts) <= 1 {
+			hosts := a.hostsSignal().Get()
+			if len(hosts) <= 1 {
 				return nil
 			}
-			return slices.Clone(a.hosts[1:])
+			return slices.Clone(hosts[1:])
 		}, slices.Equal)
 		ui.Show(func() bool { return len(remoteHosts.Get()) == 0 }, func() {
 			a.settingRow(locales.SetHostsNone(), locales.SetHostsNoneDetail(), func() {})
 		}, func() {
-			ui.For(remoteHosts, func(h *host) string { return h.name }, func(h *host) {
-				name := h.name
+			ui.For(remoteHosts, func(h *host) *host { return h }, func(h *host) {
 				ui.Show(func() bool {
 					hosts := remoteHosts.Get()
 					return len(hosts) > 0 && hosts[0] != h
 				}, settingDivider)
 				ui.Show(func() bool {
-					return a.ss.hostEditSignal().Get().editing == name
+					return a.ss.hostEditSignal().Get().editing == h.statusSignal().Get().name
 				}, func() {
 					a.hostEditor(h)
 				}, func() {
@@ -247,12 +246,10 @@ func (a *App) listenAddress(port string) (detail, addr string) {
 // hostRow is a host in Settings › Hosts: how the app stands with it, and
 // what the user may do about it.
 func (a *App) hostRow(h *host) {
-	name := h.name
 	onSig := ui.NewSignal(h.cfg.RemoteControl)
 	ui.Watch(func() bool {
 		a.setSt().Get()
-		a.stateRev.Get()
-		return h.cfg.RemoteControl
+		return h.statusSignal().Get().rc
 	}, func(v, _ bool) {
 		onSig.Set(v)
 	})
@@ -262,21 +259,20 @@ func (a *App) hostRow(h *host) {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					ui.Text(func() string {
-						a.stateRev.Get()
-						return h.name
+						return h.statusSignal().Get().name
 					}).Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(cText), style.SingleLine(true))
 					ui.Text(func() string {
-						a.stateRev.Get()
-						return h.addr.String()
+						return h.statusSignal().Get().addr
 					}).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Selectable()
 				})
 				ui.Text(func() string {
-					a.stateRev.Get()
+					h.statusSignal().Get()
+					a.stateSt().Get()
 					return a.hostStatus(h)
 				}).Style(style.FontSize(12), style.TextColor(func() style.Color {
-					a.stateRev.Get()
+					st := h.statusSignal().Get()
 					pal := paletteFor()
-					if h.conn == connFailed {
+					if st.conn == connFailed {
 						return pal.danger
 					}
 					return pal.textMuted
@@ -294,12 +290,14 @@ func (a *App) hostRow(h *host) {
 		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(0, 0, 0, 26)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Text(locales.SetHostRemoteControl()).Style(style.FontSize(12.5), style.TextColor(cText))
-				ui.Text(locales.SetHostRemoteControlDetail(h.name)).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
+				ui.Text(func() string {
+					return locales.SetHostRemoteControlDetail(h.statusSignal().Get().name)
+				}).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
 			})
 			// The switch shows the host's setting, which a click writes back.
 			toggle(onSig).Key("rc").OnChange(func() {
 				s := a.set.Clone()
-				if cfg := s.Host(name); cfg != nil {
+				if cfg := s.Host(h.name); cfg != nil {
 					cfg.RemoteControl = onSig.Peek()
 				}
 				a.set = s
@@ -309,13 +307,13 @@ func (a *App) hostRow(h *host) {
 		// What fixes it, a button of its own size, under the host.
 		ui.Row().Style(style.Padding(0, 0, 0, 26)).Children(func() {
 			ui.DynamicOn(func() string {
-				a.stateRev.Get()
+				st := h.statusSignal().Get()
 				switch {
-				case h.busy != "":
+				case st.busy != "":
 					return ""
 				case errorsIsNotInstalled(h):
 					return "install"
-				case h.conn == connVersion || h.behind():
+				case st.conn == connVersion || h.behind():
 					return "update"
 				}
 				return ""

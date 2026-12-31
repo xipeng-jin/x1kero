@@ -97,8 +97,8 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 	// is at the top; at the end of the list, where the file chosen last
 	// may not come to the top, that one while it shows.
 	currentFile := func() string {
-		ch.scrollRev.Get()
-		a.sideRev.Get()
+		ch.scrollSignal().Get()
+		ch.listSignal().Get()
 		cur := ""
 		if ch.diffScope == scope && ch.diffList != nil {
 			first, last := ch.diffList.Visible()
@@ -133,15 +133,14 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 		if it.file < 0 {
 			folderKey := scope + "|" + it.path
 			openFn := func() bool {
-				a.sideRev.Get()
-				return !ch.treeClosed[folderKey]
+				return !ch.treeClosedSignal().Get()[folderKey]
 			}
 			row := a.treeFolder(it.name, it.path, it.depth, openFn, false, func() {
 				if ch.treeClosed == nil {
 					ch.treeClosed = map[string]bool{}
 				}
 				ch.treeClosed[folderKey] = !ch.treeClosed[folderKey]
-				a.markSide()
+				a.syncSide()
 			})
 			drag(row, it.path)
 			return
@@ -152,7 +151,7 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 			a.focusViewer()
 			if ch.diffScope == scope && ch.diffList != nil && it.file < len(ch.diffHeads) {
 				ch.diffList.ScrollTo(ch.diffHeads[it.file], style.Start)
-				a.bump(&ch.scrollRev)
+				ch.scrollSignal().Set(ch.scrollSignal().Peek() + 1)
 				return
 			}
 			ch.reveal = f.Path

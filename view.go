@@ -117,11 +117,13 @@ func (a *App) view() {
 	})
 
 	// Schedule unsaved backup whenever editor/viewer state changes.
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get()
-	}, func(_, _ uint64) {
+	ui.WatchFunc(func() struct{} {
+		a.editorsSignal().Get()
+		a.sideFilesSignal().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		a.backupEdits()
-	})
+	}, nil)
 	ui.OnCleanup(func() {
 		if a.side.backup.cancel != nil {
 			a.side.backup.cancel()
@@ -161,16 +163,18 @@ func (a *App) view() {
 		if !crowded {
 			a.side.forced = false
 		}
-		a.markSide()
+		a.syncSide()
 	})
 	rightProgress := ui.AnimateTo(func() float32 {
 		p := a.prefsSt().Get()
-		a.sideRev.Get()
 		crowded := crowdedMemo.Get()
-		return b2f(p.Side != "" && (!crowded || a.side.forced))
+		forced := a.side.forcedSignal().Get()
+		return b2f(p.Side != "" && (!crowded || forced))
 	}, sidebarMotion)
 	rightWMemo := ui.NewMemo(func() float32 {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
 		a.prefsSt().Get()
 		p := rightProgress.Get()
 		if a.workSession() == nil {
@@ -207,11 +211,11 @@ func (a *App) view() {
 	row.Children(func() {
 		fileDragOver := ui.NewSignal(false)
 		canDropFiles := func() bool {
-			a.stateRev.Get()
-			p := a.prefsSt().Get()
 			h := a.local()
+			hst := h.statusSignal().Get()
+			p := a.prefsSt().Get()
 			cf := a.confirmSignal().Get()
-			return h.conn == connReady && h.cl != nil && !p.SidebarHidden &&
+			return hst.conn == connReady && hst.hasClient && !p.SidebarHidden &&
 				!a.palOpenSignal().Get() && !a.pickerOpenSignal().Get() && (cf == nil || !cf.open)
 		}
 		side := ui.Row().Style(
@@ -290,7 +294,9 @@ func (a *App) view() {
 		})
 
 		ui.Show(func() bool {
-			a.stateRev.Get()
+			a.stateSt().Get()
+			a.selectedSignal().Get()
+			a.loadedSignal().Get()
 			return rightWMemo.Get() > 0 && a.workSession() != nil
 		}, func() {
 			// Its content stays at its width as it slides in from the
@@ -328,21 +334,14 @@ func (a *App) view() {
 
 	// A page staged for a screenshot takes the window's size, under its
 	// content, which hides it: at no opacity, it paints no hole there.
-	ui.Dynamic(func() {
-		a.stateRev.Get()
-		ids := make([]string, 0, len(a.webs))
-		for id := range a.webs {
-			ids = append(ids, id)
+	ui.For(a.stagedWebsSignal(), func(id string) string { return id }, func(id string) {
+		e := a.webs[id]
+		if e == nil || e.view == nil {
+			return
 		}
-		slices.Sort(ids)
-		for _, id := range ids {
-			e := a.webs[id]
-			if e.staged && e.view != nil {
-				ui.Box().Key("staged-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Stretch), style.Opacity(0)).Children(func() {
-					ui.WebView(e.view).Key("web").Style(style.Grow(1))
-				})
-			}
-		}
+		ui.Box().Key("staged-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Stretch), style.Opacity(0)).Children(func() {
+			ui.WebView(e.view).Key("web").Style(style.Grow(1))
+		})
 	})
 
 	a.paletteView()
@@ -356,7 +355,9 @@ func (a *App) resizeHandle() {
 	// A drag leaves the keyboard in the pane the user is in, unless that
 	// pane is a browser: its page cannot hold it while the button is down.
 	ui.DynamicOn(func() bool {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
 		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
@@ -510,7 +511,14 @@ func (a *App) sidebar(barReader ui.Reader[ui.TitleBar], agoTick *ui.Signal[int])
 	})
 	list.Children(func() {
 		ui.Dynamic(func() {
-			a.stateRev.Get()
+			a.stateSt().Get()
+			a.loadedSignal().Get()
+			a.selectedSignal().Get()
+			a.renamingSignal().Get()
+			a.renamingProjectSignal().Get()
+			for _, h := range a.hostsSignal().Get() {
+				h.statusSignal().Get()
+			}
 			a.prefsSt().Get()
 			a.setSt().Get()
 			n := 0  // the rows shown, for ⌘1–9 (Ctrl+1–9 elsewhere)
@@ -695,7 +703,7 @@ func (a *App) groupBody(g group, gi int, moving *ui.Signal[bool], n *int, agoTic
 			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.FontWeight(600)).AutoFocus()
 			in.OnShortcut(0, ui.KeyEscape, func() {
 				a.renamingProject = ""
-				a.markState()
+				a.renamingProjectSignal().Set("")
 				a.focusTerminal()
 			})
 			in.OnFocus(func(focused bool) {
@@ -849,7 +857,7 @@ func (a *App) sessionRow(s *proto.Session, n *int, agoTick *ui.Signal[int]) {
 			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).AutoFocus()
 			in.OnShortcut(0, ui.KeyEscape, func() {
 				a.renaming = ""
-				a.markState()
+				a.renamingSignal().Set("")
 				a.focusTerminal()
 			})
 			in.OnFocus(func(focused bool) {
@@ -1141,8 +1149,7 @@ func (a *App) paneRow(s *proto.Session, p *proto.Pane, detailed bool) {
 		ui.Spacer()
 		if p.Editor() {
 			ui.Show(func() bool {
-				a.stateRev.Get()
-				a.sideRev.Get()
+				a.editorsSignal().Get()
 				return a.paneUnsaved(pid)
 			}, func() {
 				ui.Box().Style(style.Width(paneRowIcon), style.Height(paneRowIcon), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
@@ -1228,7 +1235,8 @@ func (a *App) sidebarFooter() {
 		}, func() { a.openSettings("") })
 		ui.Spacer()
 		ui.Dynamic(func() {
-			a.stateRev.Get()
+			a.stateSt().Get()
+			a.local().statusSignal().Get()
 			a.setSt().Get()
 			switch a.local().conn {
 			case connReady:
@@ -1470,10 +1478,13 @@ type cardModeKey struct {
 
 func (a *App) card(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, rowWFn func() float32) {
 	ui.DynamicOn(func() cardModeKey {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
+		a.local().statusSignal().Get()
+		views := a.side.viewsSignal().Get()
 		if s := a.workSession(); s != nil {
-			return cardModeKey{sessionID: s.ID, withSide: a.viewOf(s) != nil}
+			return cardModeKey{sessionID: s.ID, withSide: views[s.ID]}
 		}
 		return cardModeKey{}
 	}, func(k cardModeKey) {
@@ -1512,19 +1523,22 @@ func (a *App) card(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, row
 			})
 			ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Dynamic(func() {
-					a.stateRev.Get()
+					a.stateSt().Get()
+					a.selectedSignal().Get()
+					a.loadedSignal().Get()
 					s := a.session(a.selected)
 					h := a.local()
 					if s != nil {
 						h = a.hostOf(s.ID)
 					}
+					h.statusSignal().Get()
 					switch {
 					case h.conn == connVersion && h.remote():
 						a.message(locales.HostVersionTitle(h.name), a.hostVersionDetail(h), locales.HostUpdateAction(h.name), func() { a.offerHostUpdate(h) })
 					case h.conn == connVersion:
 						a.message(locales.UpdatedTitle(), locales.UpdatedDetail(), locales.CommonRestartService(), a.restartDaemon)
 					case h.conn == connFailed && h.cl == nil && !h.remote():
-						a.message(locales.ConnCantReach(), h.err, locales.CommonTryAgain(), func() { h.retries = 0; h.conn = connConnecting; a.markState(); a.connect() })
+						a.message(locales.ConnCantReach(), h.err, locales.CommonTryAgain(), func() { h.retries = 0; h.conn = connConnecting; a.syncState(); a.connect() })
 					case !a.loaded:
 						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 							ui.Spinner().Label(locales.StatusConnectingLabel())

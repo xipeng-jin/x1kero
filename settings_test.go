@@ -34,7 +34,7 @@ func TestSettingsPages(t *testing.T) {
 			continue // asks the system whether it can notify: needs the app
 		}
 		a.ss.page = p.id
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		if !tt.HasText(want[p.id]) {
 			t.Errorf("page %s: no %q; texts %q", p.id, want[p.id], tt.Texts())
@@ -72,7 +72,7 @@ func TestEnvironmentCanBeDisabledAndEnabled(t *testing.T) {
 	// switch moves its own entry and not the first of the name.
 	a.set.Env = []string{"API=old", "OTHER=second"}
 	a.set.DisabledEnv = []string{"API=new"}
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if err := tt.Click(locales.SetEnvironment() + ": API=new"); err != nil {
 		t.Fatal(err)
@@ -480,14 +480,14 @@ func TestSettingsSearch(t *testing.T) {
 	// Not the notifications page: it asks the system, which needs the app.
 	for q, page := range map[string]string{"vibrancy": "appearance", "osc 52": "terminal", "split right": "keyboard", "kerod": "advanced", "remote-control": "agents", "fish": "shell"} {
 		a.ss.query = q
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		if a.ss.page != page {
 			t.Errorf("%q: page %s, want %s", q, a.ss.page, page)
 		}
 	}
 	a.ss.query = "split right"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if !tt.HasText("Split Right") || tt.HasText("Split Down") {
 		t.Errorf("keyboard page unfiltered; texts %q", tt.Texts())
@@ -495,7 +495,7 @@ func TestSettingsSearch(t *testing.T) {
 	shot(t, tt, "settings-search-keyboard")
 
 	a.ss.query = "zzzz"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if !tt.HasText("No Results") {
 		t.Errorf("no word of no results; texts %q", tt.Texts())
@@ -549,7 +549,7 @@ func TestPopupButtons(t *testing.T) {
 		// The theme picker, under Appearance: typing filters, Return
 		// chooses.
 		a.ss.page = "appearance"
-		a.syncUI()
+		a.syncModel()
 		tt.Resize(820, 1400) // under both rows of themes
 		tt.Frame()
 		if err := tt.Click("None"); err != nil {
@@ -572,7 +572,7 @@ func TestPopupButtons(t *testing.T) {
 
 		// The font picker takes a font it does not list.
 		a.ss.page = "terminal"
-		a.syncUI()
+		a.syncModel()
 		tt.Resize(820, 900)
 		tt.Frame()
 		if err := tt.Click("JetBrains Mono Nerd Font"); err != nil {
@@ -869,7 +869,7 @@ func TestAdListToggles(t *testing.T) {
 		t.Fatalf("no lists saved as %q", got)
 	}
 	a.set.BlockAds = false
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if tt.HasText("EasyPrivacy") {
 		t.Error("the lists show while Block ads is off")
@@ -923,7 +923,7 @@ func TestNewSessionFolderRow(t *testing.T) {
 	}
 	shot(t, tt, "settings-new-session-custom")
 	a.set.NewSessionDir = "home"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if tt.HasText("Choose…") {
 		t.Error("the folder row shows with home")

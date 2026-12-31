@@ -52,7 +52,7 @@ func TestKeepDisplayOnRow(t *testing.T) {
 		t.Error("Keep display on shows while Keep computer awake is off")
 	}
 	a.set.KeepAwake = awakeAgents
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Frame()
 	r, ok := tt.Find(label)

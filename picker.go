@@ -315,8 +315,7 @@ func (a *App) pickerView() {
 				return paletteFor().hostColor(h)
 			}))
 			ui.Show(func() bool {
-				a.stateRev.Get()
-				return hostSig.Get() != nil && len(a.hosts) > 1
+				return hostSig.Get() != nil && len(a.hostsSignal().Get()) > 1
 			}, func() {
 				a.pickerHosts(hostSig)
 			}, func() {
@@ -472,10 +471,7 @@ func (a *App) pickerChosen(items []pickerItem) string {
 // each other, which a click lists instead.
 func (a *App) pickerHosts(shownSig *ui.Signal[*host]) {
 	ui.Row().Key("hosts").Style(s.Gap(2), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
-		ui.For(func() []*host {
-			a.stateRev.Get()
-			return a.hosts
-		}, func(h *host) string { return h.name }, func(h *host) {
+		ui.For(a.hostsSignal(), func(h *host) string { return h.name }, func(h *host) {
 			label := h.label()
 			active := func() bool { return shownSig.Get() == h }
 			b := ui.ButtonBase().Key("host-"+h.name).Style(
@@ -484,8 +480,8 @@ func (a *App) pickerHosts(shownSig *ui.Signal[*host]) {
 				s.Radius(6),
 				s.Align(s.Center),
 				s.Opacity(func() float32 {
-					a.stateRev.Get()
-					if h.remote() && h.conn != connReady {
+					st := h.statusSignal().Get()
+					if h.remote() && st.conn != connReady {
 						return 0.5
 					}
 					return 1

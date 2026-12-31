@@ -272,7 +272,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 720)
 	a.focus[s.ID] = "e1"
 	s.Focus = "e1"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find("auth.go"); !ok {
 		t.Fatalf("Editor Pane header missing filename auth.go; texts %q", tt.Texts())
@@ -313,7 +313,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	// Unsaved indicator shows on Close button even when unfocused in multi-pane mode.
 	a.focus[s.ID] = "a"
 	s.Focus = "a"
-	a.syncUI()
+	a.syncModel()
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// edited\n"})
 	tt.Frame()
 	if !tt.HasText(locales.ViewerUnsaved()) {
@@ -324,7 +324,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	a.focus[s.ID] = "e1"
 	s.Focus = "e1"
 	fv.gone = true
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find(locales.ChangesOpenFile()); ok {
 		t.Error("Open in Default App shown when file is gone")
@@ -344,7 +344,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	s.Layout = nil
 	s.Focus = "e1"
 	a.focus[s.ID] = "e1"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find(a.tip(locales.ActionZoomPane(), "pane.zoom")); ok {
 		t.Error("sole Editor Pane showed Zoom button")
@@ -451,7 +451,7 @@ func TestEditorPaneLayoutNavigationZoomAndSplit(t *testing.T) {
 	a.set.FocusFollowsMouse = true
 	a.focus[s.ID] = "a"
 	s.Focus = "a"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	r, ok := tt.Find("auth.go")
 	if !ok {
@@ -606,7 +606,7 @@ func TestEditorPaneDiffViewerCoexistence(t *testing.T) {
 	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(s.Panes[0].Git)
 	ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "pkg/diff.go", Status: "modified", Added: 1}}}
 	ch.fetched = time.Now()
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	sf := ch.files[scope+"|pkg/diff.go"]
 	if sf == nil {

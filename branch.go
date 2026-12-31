@@ -17,7 +17,7 @@ import (
 func (a *App) gitChip(card ui.Element, pid string) {
 	cardSize := card.Size()
 	getGit := func() *proto.GitInfo {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		p := a.paneOf(pid)
 		if p == nil {
 			return nil

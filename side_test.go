@@ -57,7 +57,7 @@ func TestSidePanel(t *testing.T) {
 	// Another base: the list stays, faded, while its own comes, and one
 	// fetched before shows at once.
 	ch.base = git.BaseHead
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if !tt.HasText("login.go") {
 		t.Errorf("the list blinked away as the base changed; texts %q", tt.Texts())
@@ -69,7 +69,7 @@ func TestSidePanel(t *testing.T) {
 	}
 	ch.lists[turnScope] = ch.res
 	ch.base = git.BaseTurn
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if !tt.HasText("login.go") {
 		t.Errorf("a list fetched before didn't show at once; texts %q", tt.Texts())
@@ -114,7 +114,7 @@ func TestSidePanel(t *testing.T) {
 		long += fmt.Sprintf("// line %d\n", i)
 	}
 	a.showText(sf, proto.GitText{Old: "package auth\n", New: long, Hash: "h4"})
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Frame()
 	ls := ch.diffList
@@ -135,7 +135,7 @@ func TestSidePanel(t *testing.T) {
 		tt.Frame()
 	}
 	a.showText(sf, proto.GitText{Old: "package auth\n", New: "package auth\n\n// More.\n", Hash: "h3"})
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 
 	// A click on a file's header folds its diff, and another unfolds it.
@@ -189,6 +189,7 @@ func TestChangesInPalette(t *testing.T) {
 		a := testApp(t)
 		a.openPalette()
 		a.pal.query = q
+		a.syncModel()
 		tt := ui.NewTester(a.view, 1100, 2000)
 		tt.Frame()
 		if !tt.HasText("Toggle Changes") {
@@ -198,6 +199,7 @@ func TestChangesInPalette(t *testing.T) {
 	a := testApp(t)
 	a.openPalette()
 	a.pal.query = "git"
+	a.syncModel()
 	tt := ui.NewTester(a.view, 1100, 720)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -237,7 +239,7 @@ func TestChangesFollowWorktree(t *testing.T) {
 	first, _ := ch.diffList.Visible()
 
 	a.focus[s.ID], s.Focus = "b", "b"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Frame()
 	if ch.shown != scope || ch.switched != switched {
@@ -359,7 +361,7 @@ func TestStickyHeaderAsFoldShortensList(t *testing.T) {
 		}
 		a.showText(ch.files[scope+"|"+f.Path], proto.GitText{New: b.String(), Hash: f.Path})
 	}
-	a.syncUI()
+	a.syncModel()
 	for range 4 {
 		tt.Frame()
 	}
@@ -575,7 +577,7 @@ func TestSplitKeepsSidebar(t *testing.T) {
 	s.Panes = append(s.Panes, proto.Pane{ID: "c", Shell: "zsh", Dir: "/tmp/sub", Status: proto.Idle, Progress: -1})
 	s.Layout = s.Layout.Split("b", "c", "down", 0)
 	s.Focus = "c"
-	a.syncUI()
+	a.syncModel()
 	for range 3 {
 		tt.Frame()
 		if tt.HasText("Not a git repository") || !tt.HasText("main.go") {

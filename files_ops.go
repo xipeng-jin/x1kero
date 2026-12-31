@@ -59,14 +59,14 @@ func (a *App) startCreate(s *proto.Session, pane, dir, rel string, folder bool) 
 	}
 	a.side.files.edit = &nameEdit{op: op, session: s.ID, pane: pane, host: h.name, dir: dir, rel: rel}
 	a.side.files.open[filesKey(h, dir)] = true
-	a.markSide()
+	a.syncSide()
 }
 
 // startRenameEntry puts the field for an entry's new name in its place.
 func (a *App) startRenameEntry(s *proto.Session, pane string, it fileItem) {
 	a.side.files.edit = &nameEdit{op: editRename, session: s.ID, pane: pane, host: a.hostOf(pane).name, dir: it.parent, rel: it.parentRel,
 		path: it.path, oldRel: it.rel, dirEnt: it.Dir, name: it.Name}
-	a.markSide()
+	a.syncSide()
 }
 
 // nameRow is the field the user types a name in, in the tree.
@@ -92,7 +92,7 @@ func (a *App) nameRow(it fileItem) {
 		in.Key("name").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).AutoFocus().Label(it.Name)
 		in.OnShortcut(0, ui.KeyEscape, func() {
 			fs.edit = nil
-			a.markSide()
+			a.syncSide()
 		})
 		in.OnFocus(func(focused bool) {
 			if !focused && fs.edit == e {
@@ -108,7 +108,7 @@ func (a *App) commitName() {
 	fs := &a.side.files
 	e := fs.edit
 	fs.edit = nil
-	a.markSide()
+	a.syncSide()
 	if e == nil {
 		return
 	}
@@ -243,8 +243,8 @@ func (a *App) renamed(h *host, r proto.FileRenameParams) {
 			}
 		}
 	}
-	a.markState()
-	a.markSide()
+	a.syncState()
+	a.syncSide()
 }
 
 // deleted invalidates cached file reads for open Editor Panes showing
@@ -256,7 +256,7 @@ func (a *App) deleted(h *host, deletedPath string) {
 			ep.file.fetched = time.Time{}
 		}
 	}
-	a.markSide()
+	a.syncSide()
 }
 
 // askDelete asks to delete a file or folder: to the trash for one of this

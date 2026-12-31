@@ -598,7 +598,7 @@ func TestEditorPaneEdits(t *testing.T) {
 	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
 	ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "pkg/a.go", Status: "modified", Added: 1}}}
 	ch.fetched = time.Now()
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	sf := ch.files[scope+"|pkg/a.go"]
 	if sf == nil {
@@ -870,7 +870,7 @@ func TestRightSidebarOpensShown(t *testing.T) {
 		t.Fatalf("the sidebar shows with no session, %v wide", a.side.barW)
 	}
 	a.loaded = true
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if a.side.barW != a.rightWidth() {
 		t.Errorf("as the state came, the sidebar was %v wide, not at once %v", a.side.barW, a.rightWidth())

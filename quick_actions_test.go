@@ -164,7 +164,7 @@ func TestQuickTerminalUnavailableShortcutsDoNotReachShell(t *testing.T) {
 	}
 
 	a.set.Shortcuts = map[string]string{"pane.split.right": "Ctrl+D", "session.new": "F2"}
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	for range 2 {
 		tt.Key(ui.Ctrl, ui.KeyD)
@@ -172,11 +172,11 @@ func TestQuickTerminalUnavailableShortcutsDoNotReachShell(t *testing.T) {
 		tt.Frame()
 		tt.SetFocused(false)
 		a.quick.e = nil
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		a.quick.e = &termEntry{term: term}
 		a.focusQuick()
-		a.syncUI()
+		a.syncModel()
 		tt.SetFocused(true)
 		tt.Frame()
 	}
@@ -195,7 +195,7 @@ func TestQuickTerminalUnavailableShortcutsDoNotReachShell(t *testing.T) {
 	sink.mu.Unlock()
 	// Removing the binding gives Ctrl+D back to the shell.
 	a.set.Shortcuts["pane.split.right"] = ""
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyD)
 	tt.Frame()

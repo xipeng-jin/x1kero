@@ -1623,9 +1623,8 @@ func (a *App) shellPage() {
 	s := &a.set
 	login := shell.Login()
 	a.settingsGroupFunc(locales.SetShellGroup(), func() string {
-		a.stateRev.Get()
 		note := locales.SetShellGroupDetail()
-		if len(a.hosts) > 1 {
+		if len(a.hostsSignal().Get()) > 1 {
 			note += " " + locales.SetShellThisComputer()
 		}
 		return note

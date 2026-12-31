@@ -62,7 +62,7 @@ func (a *App) moveProject(id string, index int) {
 	}
 	a.st.Projects = reorderProjects(a.st.Projects, id, index, func(p proto.Project) bool { return a.hostOf(p.ID) == h })
 	a.call(id, "project.move", proto.MoveProjectParams{ID: id, Index: index}, nil)
-	a.markState()
+	a.syncState()
 }
 
 // reorderProjects moves the project id to index among the projects mine

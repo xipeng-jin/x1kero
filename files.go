@@ -44,6 +44,11 @@ type filesState struct {
 	// swallowRelease is the file row whose double click's release is not
 	// a click of its own.
 	swallowRelease string
+
+	dirsSig *ui.Signal[map[string]fileDirSnap]
+	openSig *ui.Signal[map[string]bool]
+	editSig *ui.Signal[*nameEdit]
+	pollSig *ui.Signal[int64]
 }
 
 // editorOpen is a session's latest pane.editor call: gen tells its answer
@@ -131,9 +136,14 @@ func (a *App) filesSide() {
 	mounted := false
 
 	var cancelPoll func()
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get()
-	}, func(_, _ uint64) {
+	ui.Watch(func() bool {
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
+		fs.pollSignal().Get()
+		s := a.workSession()
+		return s != nil && sessionWorking(s)
+	}, func(working, _ bool) {
 		if !mounted {
 			mounted = true
 			fs.gen++
@@ -143,8 +153,8 @@ func (a *App) filesSide() {
 			cancelPoll()
 			cancelPoll = nil
 		}
-		if s := a.workSession(); s != nil && sessionWorking(s) {
-			cancelPoll = c.After(5*time.Second, func() { a.markSide() })
+		if working {
+			cancelPoll = c.After(5*time.Second, func() { fs.pollSignal().Set(time.Now().UnixNano()) })
 		}
 	})
 	ui.OnCleanup(func() {
@@ -159,9 +169,15 @@ func (a *App) filesSide() {
 		err            string
 	}
 	// Sync directory fetches off the reactive render pass.
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get()
-	}, func(_, _ uint64) {
+	ui.Watch(func() int {
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
+		fs.dirsSignal().Get()
+		fs.openSignal().Get()
+		fs.pollSignal().Get()
+		return len(fs.dirs) + len(fs.open)
+	}, func(_, _ int) {
 		s := a.workSession()
 		if s == nil {
 			return
@@ -209,8 +225,10 @@ func (a *App) filesSide() {
 	})
 
 	ui.DynamicOn(func() filesRootKey {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
+		fs.dirsSignal().Get()
 		s := a.workSession()
 		if s == nil {
 			return filesRootKey{}
@@ -255,7 +273,7 @@ func (a *App) filesSide() {
 						delete(fs.open, fk)
 					}
 				}
-				a.markSide()
+				a.syncSide()
 			})
 		})
 		if !k.loaded {
@@ -269,8 +287,9 @@ func (a *App) filesSide() {
 		}
 
 		itemsMemo := ui.NewMemoFunc(func() []fileItem {
-			a.stateRev.Get()
-			a.sideRev.Get()
+			fs.dirsSignal().Get()
+			fs.openSignal().Get()
+			fs.editSignal().Get()
 			var items []fileItem
 			var walk func(dir, rel string, depth int)
 			walk = func(dir, rel string, depth int) {
@@ -318,8 +337,7 @@ func (a *App) filesSide() {
 			case it.Dir:
 				key := filesKey(h, it.path)
 				openFn := func() bool {
-					a.sideRev.Get()
-					return fs.open[key]
+					return fs.openSignal().Get()[key]
 				}
 				row := a.treeFolder(it.Name, it.rel, it.depth, openFn, it.Ignored, func() {
 					if fs.open == nil {
@@ -330,7 +348,7 @@ func (a *App) filesSide() {
 					} else {
 						fs.open[key] = true
 					}
-					a.markSide()
+					a.syncSide()
 				})
 				row.ContextMenu(func(m *ui.Menu) {
 					if cur := a.session(sid); cur != nil {
@@ -341,8 +359,8 @@ func (a *App) filesSide() {
 				a.dropTarget(row, pid, it.path)
 			default:
 				row := a.treeEntry(it, func() bool {
-					a.stateRev.Get()
-					a.sideRev.Get()
+					a.stateSt().Get()
+					a.focusSignal().Get()
 					if cur := a.session(sid); cur != nil {
 						if ep := a.focusedEditorPane(cur); ep != nil {
 							return h.samePath(it.path, ep.File)
@@ -595,22 +613,28 @@ type fileBodyKey struct {
 // none. What shows takes the pane's keyboard (bound under pid).
 func (a *App) fileBody(sid, pid string) {
 	// Ensure the editor buffer is created/reloaded off the render pass.
-	ui.Watch(func() [2]uint64 {
-		return [2]uint64{a.stateRev.Get(), a.sideRev.Get()}
-	}, func(_, _ [2]uint64) {
+	ui.Watch(func() string {
+		a.stateSt().Get()
+		a.editorsSignal().Get()
+		if p := a.paneOf(pid); p != nil {
+			return p.File + "\x00" + p.Rel
+		}
+		return ""
+	}, func(_, _ string) {
 		if p := a.paneOf(pid); p != nil {
 			a.ensureEditor(p)
+			a.editorsSignal().Set(a.snapshotEditors())
 		}
 	})
 	ui.DynamicOn(func() fileBodyKey {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.editorsSignal().Get()
 		ep := a.editors[pid]
 		if ep == nil {
 			return fileBodyKey{}
 		}
 		fv := ep.file
 		h := a.hostOf(pid)
+		st := h.statusSignal().Get()
 		k := fileBodyKey{
 			st:     fv.st,
 			path:   fv.path,
@@ -619,9 +643,9 @@ func (a *App) fileBody(sid, pid string) {
 			binary: fv.binary,
 			err:    fv.err,
 		}
-		if fv.st == nil && h.remote() && h.conn != connReady {
-			k.hostConn = h.conn
-			k.hostBusy = h.busy
+		if fv.st == nil && h.remote() && st.conn != connReady {
+			k.hostConn = st.conn
+			k.hostBusy = st.busy
 		}
 		return k
 	}, func(k fileBodyKey) {
@@ -694,8 +718,8 @@ func (a *App) fileBody(sid, pid string) {
 				if curPane := a.paneOf(pid); curPane != nil {
 					a.pinOnEdit(curPane, ep)
 				}
-				a.markState()
-				a.markSide()
+				a.syncState()
+				a.syncSide()
 			})
 			ui.OnCleanup(off)
 		}
@@ -904,7 +928,7 @@ func (a *App) pinPane(p *proto.Pane) {
 		return
 	}
 	p.Preview = false
-	a.markState()
+	a.syncState()
 	// In turn with the host's other Editor Pane calls: a click on another
 	// file right after must not find the pane still a Preview one.
 	h := a.hostOf(p.ID)
@@ -934,10 +958,26 @@ func (a *App) pinOnEdit(p *proto.Pane, ep *editorPane) {
 // reads again as it changes.
 func (a *App) paneEditor(sid, pid string, f paneFrame) {
 	c := ui.Current()
+	pollSig := ui.NewSignal[int64](0)
 	var cancelPoll func()
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get()
-	}, func(_, _ uint64) {
+	ui.Watch(func() string {
+		a.stateSt().Get()
+		a.editorsSignal().Get()
+		pollSig.Get()
+		s := a.session(sid)
+		if s == nil {
+			return ""
+		}
+		p := s.PaneByID(pid)
+		if p == nil {
+			return ""
+		}
+		stamp := ""
+		if gp := withGit(s, p); gp != nil {
+			stamp = gitStamp(gp.Git)
+		}
+		return p.File + "\x00" + stamp
+	}, func(_, _ string) {
 		if cancelPoll != nil {
 			cancelPoll()
 			cancelPoll = nil
@@ -952,8 +992,9 @@ func (a *App) paneEditor(sid, pid string, f paneFrame) {
 		}
 		ep := a.ensureEditor(p)
 		a.refreshFile(s, ep.file)
+		a.editorsSignal().Set(a.snapshotEditors())
 		if sessionWorking(s) {
-			cancelPoll = c.After(3*time.Second, func() { a.markSide() })
+			cancelPoll = c.After(3*time.Second, func() { pollSig.Set(time.Now().UnixNano()) })
 		}
 	})
 	ui.OnCleanup(func() {
@@ -973,7 +1014,7 @@ func (a *App) paneEditor(sid, pid string, f paneFrame) {
 // click pins, and its folder; then the file's buttons by the pane's.
 func (a *App) editorHeader(sid, pid string, f paneFrame) {
 	nameFn := func() string {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		p := a.paneOf(pid)
 		if p == nil {
 			return ""
@@ -985,7 +1026,7 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 		return name
 	}
 	dirFn := func() string {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		p := a.paneOf(pid)
 		if p == nil {
 			return ""
@@ -999,15 +1040,15 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 		title: func() {
 			fileIconImageFunc(nameFn, false, nil)
 			paneTitle(nameFn, f).Style(style.MinWidth(0), style.Italic(func() bool {
-				a.stateRev.Get()
+				a.stateSt().Get()
 				p := a.paneOf(pid)
 				return p != nil && p.Preview
 			}))
 			// Alone in its session the pane has no close button to say it.
 			if !f.multi {
 				ui.Show(func() bool {
-					a.stateRev.Get()
-					a.sideRev.Get()
+					a.stateSt().Get()
+					a.editorsSignal().Get()
 					return a.paneUnsaved(pid)
 				}, func() {
 					unsavedDot().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved())
@@ -1015,7 +1056,7 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 			}
 			ui.Show(func() bool { return dirFn() != "" }, func() {
 				paneDir(dirFn).Tooltip(func() string {
-					a.stateRev.Get()
+					a.stateSt().Get()
 					if p := a.paneOf(pid); p != nil {
 						return p.File
 					}
@@ -1030,8 +1071,8 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 				ui.Show(func() bool { return showTools() || op.Get() > 0 }, func() {
 					a.wrapButton()
 					ui.Show(func() bool {
-						a.stateRev.Get()
-						a.sideRev.Get()
+						a.stateSt().Get()
+						a.editorsSignal().Get()
 						if a.hostOf(pid).remote() {
 							return false
 						}

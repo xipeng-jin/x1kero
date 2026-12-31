@@ -45,12 +45,12 @@ func TestChangesFrameIsPure(t *testing.T) {
 		t.Fatalf("changesFrameOf wrote state: base %q shown %q switched %v busy %v", ch.base, ch.shown, ch.switched, ch.busy)
 	}
 
-	rev := a.sideRev.Peek()
+	baseBefore := ch.baseSignal().Peek()
 	synced := a.syncChanges(s, now)
 	if ch.base != git.BaseHead || ch.shown != synced.scope || !ch.switched.Equal(now) {
 		t.Fatalf("syncChanges: base %q shown %q switched %v, want %q %q %v", ch.base, ch.shown, ch.switched, git.BaseHead, synced.scope, now)
 	}
-	if a.sideRev.Peek() == rev {
+	if ch.baseSignal().Peek() == baseBefore {
 		t.Fatal("syncChanges changed the base without notifying the Changes tab")
 	}
 	if again := a.changesFrameOf(s, now); again.scope != synced.scope || again.base != synced.base {
@@ -83,7 +83,7 @@ func TestChangesPaneRefreshed(t *testing.T) {
 	}
 	// The session is closed and opened again: the pane is another.
 	s.Panes[0].ID, s.Focus = "c", "c"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Frame()
 	if sf.pane != "c" {

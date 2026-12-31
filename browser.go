@@ -49,7 +49,8 @@ type webEntry struct {
 	iconURL string
 	// staged lays the page out unseen, for kero browser screenshot of a
 	// pane never shown, which has no size, and so no picture.
-	staged bool
+	staged   bool
+	stateSig *ui.Signal[webSnap]
 }
 
 func (e *webEntry) foundSignal() *ui.Signal[mygo.FindResult] {
@@ -231,7 +232,7 @@ func (a *App) openBrowser(url string) {
 	at := a.focusOf(s)
 	if e := a.webs[at]; e != nil && url == "" {
 		e.focusAddress = true
-		a.markState()
+		a.syncWebs()
 		return
 	}
 	if url == "" {
@@ -246,7 +247,7 @@ func (a *App) focusAddress() {
 	if s := a.session(a.selected); s != nil {
 		if e := a.webs[a.focusOf(s)]; e != nil {
 			e.focusAddress = true
-			a.markState()
+			a.syncWebs()
 		}
 	}
 }
@@ -277,11 +278,11 @@ func (a *App) paneBrowser(sid, pid string, f paneFrame) {
 
 	ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(func() webBodyKey {
-			a.stateRev.Get()
-			blank := e.url == proto.BlankURL
-			k := webBodyKey{blank: blank, view: e.view}
-			if !blank && e.view == nil {
-				k.err = e.err
+			st := e.stateSignal().Get()
+			blank := st.url == proto.BlankURL
+			k := webBodyKey{blank: blank, view: st.view}
+			if !blank && st.view == nil {
+				k.err = st.err
 			}
 			return k
 		}, func(k webBodyKey) {
@@ -310,8 +311,7 @@ func (a *App) paneBrowser(sid, pid string, f paneFrame) {
 					}
 				})
 				ui.Show(func() bool {
-					a.stateRev.Get()
-					return e.err != ""
+					return e.stateSignal().Get().err != ""
 				}, func() {
 					a.browserError(e)
 				})
@@ -346,15 +346,14 @@ func (a *App) browserBar(sid, pid string, e *webEntry, f paneFrame) ui.Element {
 				was := e.loading
 				e.syncNav()
 				if e.loading != was {
-					a.markState()
+					a.syncWebs()
 				}
 				pollLoading()
 			})
 		}
 	}
 	ui.Watch(func() bool {
-		a.stateRev.Get()
-		return e.loading
+		return e.stateSignal().Get().loading
 	}, func(loading, _ bool) {
 		if loading {
 			pollLoading()
@@ -389,42 +388,39 @@ func (a *App) browserBar(sid, pid string, e *webEntry, f paneFrame) ui.Element {
 			a.sidebarButtons(f.barReader, f.chromeFn)
 		}
 		navButton("back", chevronLeftIcon, locales.BrowserBack(), func() bool {
-			a.stateRev.Get()
-			return e.back
+			return e.stateSignal().Get().back
 		}, func() {
 			if e.view != nil {
 				e.view.Page().GoBack()
 			}
 		})
 		navButton("forward", chevronIcon, locales.BrowserForward(), func() bool {
-			a.stateRev.Get()
-			return e.fwd
+			return e.stateSignal().Get().fwd
 		}, func() {
 			if e.view != nil {
 				e.view.Page().GoForward()
 			}
 		})
 		ui.Show(func() bool {
-			a.stateRev.Get()
-			return e.loading
+			return e.stateSignal().Get().loading
 		}, func() {
 			navButton("stop", closeIcon, locales.BrowserStop(), func() bool { return true }, func() {
 				if e.view != nil {
 					e.view.Page().Stop()
 				}
 				e.loading = false
-				a.markState()
+				a.syncWebs()
 			})
 		}, func() {
 			navButton("reload", reloadIcon, locales.BrowserReload(), func() bool {
-				a.stateRev.Get()
-				return e.view != nil && e.url != proto.BlankURL
+				st := e.stateSignal().Get()
+				return st.view != nil && st.url != proto.BlankURL
 			}, func() {
 				if e.view != nil {
 					e.view.Page().Reload()
 				}
 				e.loading = true
-				a.markState()
+				a.syncWebs()
 			})
 		})
 		gap := ui.Box().Key("drag-l").Style(style.Width(8), style.NoShrink(true), style.AlignSelf(style.Stretch))
@@ -485,11 +481,11 @@ func navButton(key string, svg *ui.SVG, label string, enabled func() bool, fn fu
 // as a terminal's title is.
 func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
 	addrSig := ui.NewSignal(e.address)
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get()
-	}, func(_, _ uint64) {
+	ui.Watch(func() string {
+		return e.stateSignal().Get().address
+	}, func(addr, _ string) {
 		if !e.editing {
-			addrSig.Set(e.address)
+			addrSig.Set(addr)
 		}
 	})
 
@@ -531,12 +527,11 @@ func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
 		}
 		grip.Children(func() {
 			ui.Show(func() bool {
-				a.stateRev.Get()
-				return e.url != proto.BlankURL && a.favicon(e) != nil
+				st := e.stateSignal().Get()
+				return st.url != proto.BlankURL && st.favicon != nil
 			}, func() {
 				ui.Image(func() ui.ImageSource {
-					a.stateRev.Get()
-					return a.favicon(e)
+					return e.stateSignal().Get().favicon
 				}).Style(style.Width(14), style.Height(14), style.Radius(3))
 			}, func() {
 				ui.Icon(globeIcon).Style(style.Width(13), style.Height(13))
@@ -555,14 +550,13 @@ func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
 				// field gives the focus up to.
 				e.focused = false
 				a.tellPage(pid, e)
-				a.markState()
+				a.syncWebs()
 				a.focusPane(pid)
 			}
 		})
 		in.Key("in").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).Label(locales.BrowserAddress())
 		ui.Watch(func() bool {
-			a.stateRev.Get()
-			return e.url == proto.BlankURL
+			return e.stateSignal().Get().url == proto.BlankURL
 		}, func(blank, _ bool) {
 			if blank {
 				// With no page, the pane's keyboard is the address bar's.
@@ -606,11 +600,12 @@ func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
 			addrSig.Set(e.address)
 		}
 	})
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get()
-	}, func(_, _ uint64) {
-		if e.focusAddress {
+	ui.Watch(func() bool {
+		return e.stateSignal().Get().focusAddress
+	}, func(want, _ bool) {
+		if want {
 			e.focusAddress = false
+			a.syncWebs()
 			in.Focus()
 			in.SetTextSelection(0, utf8.RuneCountInString(e.address))
 			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
@@ -643,16 +638,15 @@ func (a *App) browserError(e *webEntry) {
 	)
 	floating(bar).Children(func() {
 		ui.Text(func() string {
-			a.stateRev.Get()
-			return e.err
+			return e.stateSignal().Get().err
 		}).Style(style.FontSize(12.5), style.TextColor(cDanger), style.Grow(1), style.MinWidth(0), style.Ellipsis("…"), style.SingleLine(true))
 		button("retry", locales.CommonTryAgain(), "", false, func() {
 			e.load(e.url)
-			a.markState()
+			a.syncWebs()
 		})
 		iconButton("dismiss", closeIcon, locales.FindClose(), func() {
 			e.err = ""
-			a.markState()
+			a.syncWebs()
 		})
 	})
 }

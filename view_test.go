@@ -208,7 +208,7 @@ func TestSidebarRejectsUnavailableDrops(t *testing.T) {
 			tt := ui.NewTester(a.view, 1100, 640)
 			tt.Frame()
 			tc.set(a)
-			a.syncUI()
+			a.syncModel()
 			tt.Frame()
 			if tt.DropFiles(ui.Point{X: 30, Y: 400}, t.TempDir()) {
 				t.Errorf("sidebar received a drop while %s", tc.name)
@@ -426,14 +426,14 @@ func TestSidebarFooter(t *testing.T) {
 	add("s3", "refactor", proto.Working, false)
 	add("s4", "tests", proto.Working, false)
 	add("s5", "docs", proto.Idle, true)
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot(t, tt, "sidebar-footer")
 	for label, want := range map[string]string{"1 session needs you": "s2", "2 sessions working": "s3", "1 session done, unseen": "s5"} {
 		a.selected = "s1"
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		if err := tt.Click(label); err != nil {
 			t.Errorf("no %q in the foot: %v", label, err)
@@ -500,7 +500,7 @@ func TestRestartStaleDaemon(t *testing.T) {
 	}
 
 	a.confirm, a.local().daemonApp = nil, mygo.App.Version()
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if tt.HasText("Restart Service") {
 		t.Error("a chip to restart a kerod of this version")
@@ -668,7 +668,7 @@ func TestImagePeek(t *testing.T) {
 			// and shows in the flyout.
 			data, _ := os.ReadFile(a.peek.path)
 			a.peek.bm, _ = ui.DecodeBitmap(data)
-			a.syncUI()
+			a.syncModel()
 			tt.Frame()
 			ft := ui.NewTester(a.peekView, peekMinW, 20+peekPad+peekCaption)
 			ft.Frame()
@@ -742,7 +742,7 @@ func TestBrowserPane(t *testing.T) {
 	// Its toolbar is its header: no title over it, page's or other.
 	s = &a.st.Sessions[0]
 	s.Panes[1].Title = "Vite App"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if tt.HasText("Vite App") || tt.HasText("browser") || !tt.HasText(locales.BrowserAddress()) {
 		t.Errorf("a browser pane shows a title bar; texts %q", tt.Texts())
@@ -780,7 +780,7 @@ func TestPaletteOpensAddress(t *testing.T) {
 		t.Fatalf("the address is not the first item; rows %q", rows)
 	}
 	a.pal.query = ""
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	tt.Type("web")
 	tt.Frame()
@@ -825,11 +825,11 @@ func TestFocusFollowsMouse(t *testing.T) {
 	// The panes swap places under the pointer standing still, and back.
 	var l *proto.Layout
 	s.Layout = l.Split("b", "a", "right", 0)
-	a.syncUI()
+	a.syncModel()
 	tt.Advance(time.Second)
 	tt.Frame()
 	s.Layout = l.Split("a", "b", "right", 0)
-	a.syncUI()
+	a.syncModel()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if got := a.focusOf(s); got != "a" {
@@ -916,7 +916,7 @@ func TestSidebarRowKeepsTime(t *testing.T) {
 		tt := ui.NewTester(a.view, 1100, 640)
 		a.st.Sessions[0].Name = name
 		a.st.Sessions[0].Since = tt.Now().Add(-3 * time.Hour).UnixMilli()
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		r, ok := tt.Find(locales.AgoHours(3))
 		if !ok {
@@ -955,7 +955,7 @@ func TestSidebarRowFitsNarrowSidebar(t *testing.T) {
 		s.Progress = -1
 		tt := ui.NewTester(a.view, 1100, 640)
 		s.Since = tt.Now().Add(-14 * time.Minute).UnixMilli()
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		shot(t, tt, "sidebar-row-fits-"+locale)
 		if _, ok := tt.Find(locales.In(locale).AgoMinutes(14)); !ok {
@@ -993,7 +993,7 @@ func TestSidebarSessionCount(t *testing.T) {
 		t.Errorf("the project's header has no count; texts %q", tt.Texts())
 	}
 	a.set.SidebarCount = false
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	if slices.Contains(tt.Texts(), "3") {
 		t.Errorf("with sidebar-session-count off, the project's header still has its count")
@@ -1026,7 +1026,7 @@ func TestSidebarRows(t *testing.T) {
 		}
 	}
 	a.set.SidebarRows = "compact"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 	shot(t, tt, "sidebar-rows-compact")
 	texts = strings.Join(tt.Texts(), "\n")
@@ -1104,12 +1104,12 @@ func TestSidebarSplitPanes(t *testing.T) {
 	shot(t, tt, "sidebar-split-panes-dark")
 	tt.SetDark(false)
 	a.set.SidebarRows = "compact"
-	a.syncUI()
+	a.syncModel()
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot(t, tt, "sidebar-split-panes-compact")
 	a.set.SidebarRows = "detailed"
-	a.syncUI()
+	a.syncModel()
 	tt.Frame()
 
 	// A click on a pane's row shows its session, with the pane focused:
@@ -1241,7 +1241,7 @@ func TestReactivityDiagnostics(t *testing.T) {
 		tt.Frame()
 		// Browser pane + Folder Picker + Palette + chained Confirmation dialog.
 		s.Panes[0].URL = proto.BlankURL
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		a.picker = folderPicker{open: true, host: a.local(), list: &proto.FSList{Dir: "/tmp/demo"}}
 		a.syncPicker()
@@ -1293,7 +1293,7 @@ func TestReactivityDiagnostics(t *testing.T) {
 				continue // asks the system whether it can notify: needs the app (as in TestSettingsPages)
 			}
 			a.ss.page = p.id
-			a.syncUI()
+			a.syncModel()
 			tt.Frame()
 		}
 		tt.SetDark(true)

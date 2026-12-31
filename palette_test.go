@@ -24,7 +24,7 @@ func TestPaletteKeywords(t *testing.T) {
 		"maximize": locales.In("zh-Hans").ActionZoomPane(),
 	} {
 		a.pal.query = ""
-		a.syncUI()
+		a.syncModel()
 		tt.Frame()
 		tt.Type(query)
 		tt.Frame()

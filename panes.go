@@ -102,7 +102,7 @@ func (a *App) setFocus(s *proto.Session, pane string) {
 	a.ensureTerm(pane)
 	a.touch(pane)
 	a.call(s.ID, "focus", proto.FocusParams{Session: s.ID, Pane: pane}, nil)
-	a.markState()
+	a.syncState()
 }
 
 // focusPane gives the keyboard to a pane, and remembers which pane has
@@ -278,7 +278,7 @@ func layoutAtPath(l *proto.Layout, path string) *proto.Layout {
 // panel takes while it shows.
 func (a *App) panes(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid string, right bool) {
 	ui.DynamicOn(func() string {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		return layoutShapeKey(a.session(sid))
 	}, func(_ string) {
 		s := a.session(sid)
@@ -306,7 +306,7 @@ func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrom
 		return
 	}
 	ratioOf := func() float32 {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		a.layoutDragSignal().Get()
 		s := a.session(sid)
 		if s == nil {
@@ -356,7 +356,9 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 	pressed := ui.NewSignal(false)
 
 	ui.DynamicOn(func() bool {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
 		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
@@ -470,7 +472,8 @@ func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome,
 	kind := p.PaneKind()
 
 	focusedFn := func() bool {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		a.focusSignal().Get()
 		cur := a.session(sid)
 		return cur != nil && a.focusOf(cur) == pid
 	}
@@ -804,7 +807,7 @@ func (a *App) movePane(sid, pane, target string, zone dropZone) {
 	if zone == zoneSwap {
 		a.pinPane(s.PaneByID(target))
 	}
-	a.markState()
+	a.syncState()
 }
 
 // paneFrame is where a pane's card is and how it shows, which its header
@@ -969,14 +972,14 @@ func paneDir(dir func() string) ui.Element {
 // paneHeader builds a terminal's header.
 func (a *App) paneHeader(sid, pid string, f paneFrame) {
 	getPane := func() *proto.Pane {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		if s := a.session(sid); s != nil {
 			return s.PaneByID(pid)
 		}
 		return nil
 	}
 	titleFn := func() string {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		s := a.session(sid)
 		if s == nil {
 			return ""
@@ -1090,8 +1093,7 @@ func (a *App) sidebarButtons(barReader ui.Reader[ui.TitleBar], chromeFn func() c
 func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 	closePane := func() { a.closePane(a.session(sid), pid, true) }
 	unsavedFn := func() bool {
-		a.stateRev.Get()
-		a.sideRev.Get()
+		a.editorsSignal().Get()
 		return multi && a.paneUnsaved(pid)
 	}
 	op := ui.AnimateTo(func() float32 { return b2f(show()) }, ui.Animation{Duration: 120 * time.Millisecond})
@@ -1107,13 +1109,13 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 			if multi {
 				zoom := func() { a.zoomPane(a.session(sid), pid) }
 				iconButtonFunc("zoom", func() *ui.SVG {
-					a.stateRev.Get()
+					a.stateSt().Get()
 					if s := a.session(sid); s != nil && s.Zoomed == pid {
 						return unzoomIcon
 					}
 					return zoomIcon
 				}, func() string {
-					a.stateRev.Get()
+					a.stateSt().Get()
 					if s := a.session(sid); s != nil && s.Zoomed == pid {
 						return a.tipLive(locales.PaneShowAll(), "pane.zoom")
 					}
@@ -1139,7 +1141,7 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 func (a *App) paneChips(pid string, icon bool) {
 	c := ui.Current()
 	ui.Dynamic(func() {
-		a.stateRev.Get()
+		a.stateSt().Get()
 		p := a.paneOf(pid)
 		if p == nil {
 			return
@@ -1228,9 +1230,8 @@ func (a *App) paneTerminal(sid, pid string) {
 	spinReady := ui.NewSignal(initSpin)
 	var cancelSpin func()
 	ui.Watch(func() bool {
-		a.stateRev.Get()
-		e := a.terms[pid]
-		return e != nil && e.term == nil && e.err == ""
+		ts := a.termsSignal().Get()[pid]
+		return a.terms[pid] != nil && ts.term == nil && ts.err == ""
 	}, func(waiting, _ bool) {
 		if cancelSpin != nil {
 			cancelSpin()
@@ -1269,19 +1270,20 @@ func (a *App) paneTerminal(sid, pid string) {
 	})
 	body.Children(func() {
 		ui.DynamicOn(func() termBodyKey {
-			a.stateRev.Get()
-			e := a.terms[pid]
+			ts := a.termsSignal().Get()[pid]
 			h := a.hostOf(pid)
+			hst := h.statusSignal().Get()
+			e := a.terms[pid]
 			var k termBodyKey
 			switch {
-			case e != nil && e.term != nil:
-				k.term = e.term
-			case e == nil && h.remote() && h.conn != connReady:
+			case ts.term != nil:
+				k.term = ts.term
+			case e == nil && h.remote() && hst.conn != connReady:
 				k.hostWaiting = true
-				k.hostConn = h.conn
-				k.hostBusy = h.busy
-			case e != nil && e.err != "":
-				k.err = e.err
+				k.hostConn = hst.conn
+				k.hostBusy = hst.busy
+			case ts.err != "":
+				k.err = ts.err
 			default:
 				k.showSpinner = spinReady.Get() || (e != nil && time.Since(e.started) > 250*time.Millisecond)
 			}
@@ -1330,7 +1332,7 @@ func (a *App) paneTerminal(sid, pid string) {
 				a.message(locales.PaneCantShow(), k.err, locales.CommonTryAgain(), func() {
 					a.dropTerm(pid)
 					a.ensureTerm(pid)
-					a.markState()
+					a.syncState()
 				})
 			case k.showSpinner:
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner().Label(locales.PaneAttaching()) })
@@ -1436,12 +1438,12 @@ func (a *App) replaceSession(h *host, ns proto.Session) {
 		if a.st.Sessions[i].ID == ns.ID {
 			a.st.Sessions[i] = ns
 			a.keepRenames(&a.st.Sessions[i])
-			a.markState()
+			a.syncState()
 			return
 		}
 	}
 	a.addPending(h, ns)
-	a.markState()
+	a.syncState()
 }
 
 func (a *App) closePane(s *proto.Session, pane string, ask bool) {
@@ -1525,7 +1527,7 @@ func (a *App) closePaneThen(s *proto.Session, pane string, ask, dontSave bool) {
 	a.dropWeb(pane)
 	a.dropEditor(pane)
 	a.call(pane, "pane.close", proto.IDParams{ID: pane}, nil)
-	a.markState()
+	a.syncState()
 	a.focusTerminal()
 }
 
@@ -1543,7 +1545,7 @@ func (a *App) zoomPane(s *proto.Session, pane string) {
 		a.setFocus(s, pane)
 	}
 	a.call(s.ID, "zoom", proto.FocusParams{Session: s.ID, Pane: pane}, nil)
-	a.markState()
+	a.syncState()
 	a.focusPane(pane)
 }
 

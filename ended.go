@@ -68,17 +68,25 @@ func (a *App) conversationsAnswered(h *host, list []proto.Conversation, gen uint
 		return
 	}
 	h.convs, h.convKnown = list, h.convGen == gen
-	a.markState()
+	a.syncState()
 }
 
 func (a *App) endedSections() {
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get()
-	}, func(_, _ uint64) {
+	ui.WatchFunc(func() struct{} {
+		a.stateSt().Get()
+		for _, h := range a.hostsSignal().Get() {
+			h.statusSignal().Get()
+		}
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		a.askConversations()
-	})
+	}, nil)
 	ui.Dynamic(func() {
-		a.stateRev.Get()
+		a.stateSt().Get()
+		for _, h := range a.hostsSignal().Get() {
+			h.statusSignal().Get()
+		}
+		a.endedAllSignal().Get()
 		a.prefsSt().Get()
 		a.setSt().Get()
 		// Those a pane runs now show as their sessions.
@@ -187,7 +195,7 @@ func (a *App) endedSection(key, title string, list []hostEnded, open *bool) {
 			)
 			more.OnClick(func() {
 				a.endedAll = true
-				a.markState()
+				a.syncState()
 			})
 			more.Children(func() {
 				ui.Text(locales.EndedShowAll(len(list))).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true))
@@ -299,7 +307,7 @@ func (a *App) archiveConversation(h *host, cv proto.Conversation, archived bool)
 		h.convs[i].Archived = archived
 	}
 	a.callOn(h, "conversation.archive", proto.ConversationParams{Agent: cv.Agent, ID: cv.ID, Archived: archived}, nil)
-	a.markState()
+	a.syncState()
 }
 
 // forgetConversation has a conversation's kerod forget it; the agent
@@ -307,7 +315,7 @@ func (a *App) archiveConversation(h *host, cv proto.Conversation, archived bool)
 func (a *App) forgetConversation(h *host, cv proto.Conversation) {
 	h.convs = slices.DeleteFunc(h.convs, func(o proto.Conversation) bool { return o.Agent == cv.Agent && o.ID == cv.ID })
 	a.callOn(h, "conversation.forget", proto.ConversationParams{Agent: cv.Agent, ID: cv.ID}, nil)
-	a.markState()
+	a.syncState()
 }
 
 // skillHint tells, while there's no conversation to list, that listing
@@ -315,9 +323,12 @@ func (a *App) forgetConversation(h *host, cv proto.Conversation) {
 // no kind of agent has it.
 func (a *App) skillHint() {
 	c := ui.Current()
-	ui.Watch(func() uint64 { return a.stateRev.Get() }, func(_, _ uint64) {
+	ui.WatchFunc(func() struct{} {
+		a.stateSt().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		a.refreshSkills(c.Now(), false)
-	})
+	}, nil)
 	ui.Show(func() bool {
 		states := a.skillsSignal().Get()
 		return len(states) > 0 && !slices.ContainsFunc(states, func(st cli.SkillState) bool { return st.State != "missing" })

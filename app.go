@@ -99,18 +99,24 @@ type App struct {
 	// quit asked while it runs asks nothing.
 	ending bool
 
-	// Reactive revision signals for retained MyGo 1.0 views, which read
-	// the plain fields below through them. A handler that knows what it
-	// changed bumps that domain's alone (markSide, markLayout, …), so
-	// unrelated views keep still; syncUI, which background results
-	// (update) and actions (run) go through, bumps them all.
-	stateRev ui.Signal[uint64]
-	sideRev  ui.Signal[uint64]
-
-	prefsStore     *ui.Store[prefs]
-	setStore       *ui.Store[settingsSnap]
-	layoutDragSig  *ui.Signal[layoutDragSnap]
-	pressHandleSig *ui.Signal[string]
+	// Reactive stores and domain signals for retained MyGo 1.0 views
+	// (see docs/adr/0002-retained-ui-reactive-state.md).
+	stateStore         *ui.Store[proto.State]
+	prefsStore         *ui.Store[prefs]
+	setStore           *ui.Store[settingsSnap]
+	loadedSig          *ui.Signal[bool]
+	selectedSig        *ui.Signal[string]
+	renamingSig        *ui.Signal[string]
+	renamingProjectSig *ui.Signal[string]
+	endedAllSig        *ui.Signal[bool]
+	focusSig           *ui.Signal[map[string]string]
+	keyPaneSig         *ui.Signal[string]
+	hostsSig           *ui.Signal[[]*host]
+	termsSig           *ui.Signal[map[string]termSnap]
+	stagedWebsSig      *ui.Signal[[]string]
+	editorsSig         *ui.Signal[map[string]editorSnap]
+	layoutDragSig      *ui.Signal[layoutDragSnap]
+	pressHandleSig     *ui.Signal[string]
 
 	toastSig     *ui.Signal[string]
 	copyTextSig  *ui.Signal[string]
@@ -247,11 +253,6 @@ func newApp() *App {
 	return a
 }
 
-func (a *App) bump(sig *ui.Signal[uint64]) { sig.Set(sig.Peek() + 1) }
-
-func (a *App) markState() { a.bump(&a.stateRev) }
-func (a *App) markSide()  { a.bump(&a.sideRev) }
-
 func (a *App) toastSignal() *ui.Signal[string] {
 	if a.toastSig == nil {
 		a.toastSig = ui.NewSignal(a.pendingToast)
@@ -327,27 +328,6 @@ func (a *App) syncQuickView() {
 func (a *App) setWorktreeAsk(w *worktreeAsk) {
 	a.wtAsk = w
 	a.wtAskSignal().Set(w)
-}
-
-// syncUI notifies retained views that app state may have changed.
-func (a *App) syncUI() {
-	a.syncPrefs()
-	a.syncSettingsState()
-	a.bump(&a.stateRev)
-	a.bump(&a.sideRev)
-	a.syncQuickView()
-	a.syncPeek()
-	a.syncPalette()
-	a.syncPicker()
-	a.find.sync()
-	a.confirmSignal().Set(a.confirm)
-	a.wtAskSignal().Set(a.wtAsk)
-	if a.ss.confirmSig != nil {
-		a.ss.confirmSig.Set(a.ss.confirm)
-	}
-	if a.pendingToast != "" {
-		a.toastSignal().Set(a.pendingToast)
-	}
 }
 
 func (a *App) setConfirm(cf *confirmation) {
@@ -449,7 +429,7 @@ func writePrefs(p prefs) error {
 func (a *App) update(fn func()) {
 	wrapped := func() {
 		fn()
-		a.syncUI()
+		a.syncModel()
 	}
 	if a.onUpdate != nil {
 		a.onUpdate(wrapped)
@@ -553,7 +533,7 @@ func (a *App) setState(h *host, st proto.State) {
 	}
 	a.notify(first)
 	a.updateTitle()
-	a.markState()
+	a.syncState()
 }
 
 // prunePanes drops app-side resources for panes that closed or whose
@@ -790,7 +770,7 @@ func (a *App) selectSession(id string) {
 	if changed {
 		a.savePrefs()
 	}
-	a.markState()
+	a.syncState()
 }
 
 // watching tells whether the user looks at the session: it's selected,
@@ -1254,8 +1234,8 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	a.syncPrefs()
 	a.syncSettingsState()
 	a.syncQuickView()
-	a.markSide()
-	a.markState()
+	a.syncSide()
+	a.syncState()
 	return saveErr
 }
 
@@ -1762,7 +1742,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 	}
 	a.st.Sessions = slices.DeleteFunc(a.st.Sessions, func(x proto.Session) bool { return x.ID == id })
 	a.callOn(h, "close", p, nil)
-	a.markState()
+	a.syncState()
 }
 
 // closeAllSessions closes every session of a group, leaving its
@@ -1789,7 +1769,7 @@ func (a *App) startRename(id string) {
 		return
 	}
 	a.renaming, a.renamingProject, a.renameBuf = id, "", s.DisplayName(a.set.SessionName)
-	a.markState()
+	a.syncState()
 }
 
 func (a *App) commitRename() {
@@ -1797,13 +1777,13 @@ func (a *App) commitRename() {
 	a.renaming = ""
 	s := a.session(id)
 	if s == nil || name == s.DisplayName(a.set.SessionName) {
-		a.markState()
+		a.syncState()
 		a.focusTerminal()
 		return
 	}
 	s.Name = name // at once; the daemon's state follows
 	a.call(id, "rename", proto.RenameParams{ID: id, Name: name}, nil)
-	a.markState()
+	a.syncState()
 	a.focusTerminal()
 	a.updateTitle()
 }
@@ -1814,7 +1794,7 @@ func (a *App) startProjectRename(id string) {
 			a.renaming, a.renamingProject, a.renameBuf = "", id, p.Name
 		}
 	}
-	a.markState()
+	a.syncState()
 }
 
 func (a *App) commitProjectRename() {
@@ -1826,7 +1806,7 @@ func (a *App) commitProjectRename() {
 			a.call(id, "project.rename", proto.ProjectParams{ID: id, Name: name}, nil)
 		}
 	}
-	a.markState()
+	a.syncState()
 	a.focusTerminal()
 }
 
@@ -1835,7 +1815,7 @@ func (a *App) moveSession(id, project string) {
 		s.Project = project
 	}
 	a.call(id, "move", proto.MoveParams{ID: id, Project: project, Index: -1}, nil)
-	a.markState()
+	a.syncState()
 }
 
 func (a *App) selectOffset(d int) {
