@@ -192,8 +192,10 @@ func sizedButtonAt(key, label, keys string, primary bool, height, radius float32
 
 // borderless returns the theme with kero's look: its accent, and no lines
 // around controls, which stand out by their fill: white fields and
-// buttons on soft panels.
-func borderless(pal *palette) *ui.Theme {
+// buttons on soft panels. The look itself is attached via lookKey so
+// components resolve palette tokens from ui.Current().Theme().
+func borderless(l *look) *ui.Theme {
+	pal := l.pal
 	base := ui.LightTheme()
 	if pal.dark {
 		base = ui.DarkTheme()
@@ -205,7 +207,7 @@ func borderless(pal *palette) *ui.Theme {
 	t.Surface = pal.control
 	t.SurfaceHover = pal.controlHover
 	t.SurfacePressed = pal.controlHover.Mix(pal.text, 0.06)
-	return &t
+	return lookKey.With(&t, l)
 }
 
 // toggle is kero's switch: a track that shows on and off alike, the
@@ -244,7 +246,7 @@ func toggle(on *ui.Signal[bool]) ui.Element {
 				s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, 0.22)},
 				s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 0.5, Color: s.RGBA(0, 0, 0, 0.06)},
 			),
-			s.Dynamic(func() s.Attr { return s.X(knobX.Get()) }),
+			s.X(knobX.Get),
 		)
 	})
 	return sw

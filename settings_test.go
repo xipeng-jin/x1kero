@@ -469,8 +469,8 @@ func TestSettingsSearch(t *testing.T) {
 	if a.ss.query != "font-size" {
 		t.Fatalf("⌘F then typing: query %q", a.ss.query)
 	}
-	if a.ss.page != "terminal" || !searchHits["Size"] || searchHits["Font"] {
-		t.Errorf("font-size: page %s, hits %v", a.ss.page, searchHits)
+	if a.ss.page != "terminal" || !a.ss.searchHits["Size"] || a.ss.searchHits["Font"] {
+		t.Errorf("font-size: page %s, hits %v", a.ss.page, a.ss.searchHits)
 	}
 	if tt.HasText("General") || !tt.HasText("Terminal") {
 		t.Errorf("sidebar of pages without finds; texts %q", tt.Texts())

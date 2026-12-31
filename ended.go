@@ -156,7 +156,7 @@ func (a *App) endedSection(key, title string, list []hostEnded, open *bool) {
 			style.Width(11),
 			style.Height(11),
 			style.TextColor(cTextFaint),
-			style.Dynamic(func() style.Attr { return style.Rotate(turn.Get()) }),
+			style.Rotate(turn.Get),
 		)
 	})
 	ui.Show(openSig.Get, func() {
@@ -314,23 +314,24 @@ func (a *App) forgetConversation(h *host, cv proto.Conversation) {
 // no kind of agent has it.
 func (a *App) skillHint() {
 	c := ui.Current()
-	if now := c.Now(); now.Sub(a.skillsAt) > 30*time.Second {
-		a.skillsAt = now
-		a.skillMissing = !slices.ContainsFunc(cli.SkillStates(), func(st cli.SkillState) bool { return st.State != "missing" })
-	}
-	if !a.skillMissing {
-		return
-	}
-	hint := ui.Row().Key("ended-hint").Style(
-		style.Margin(18, 0, 3, 0),
-		style.Padding(6, 6, 6, rowInset),
-		style.Radius(6),
-		palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
-	)
-	hint.OnClick(func() {
-		a.openSettings("agents")
+	ui.Watch(func() uint64 { return a.stateRev.Get() }, func(_, _ uint64) {
+		a.refreshSkills(c.Now(), false)
 	})
-	hint.Children(func() {
-		ui.Text(locales.EndedSetUpSkill()).Style(style.FontSize(12), style.TextColor(cTextFaint), style.Grow(1), style.MinWidth(0))
+	ui.Show(func() bool {
+		states := a.skillsSignal().Get()
+		return len(states) > 0 && !slices.ContainsFunc(states, func(st cli.SkillState) bool { return st.State != "missing" })
+	}, func() {
+		hint := ui.Row().Key("ended-hint").Style(
+			style.Margin(18, 0, 3, 0),
+			style.Padding(6, 6, 6, rowInset),
+			style.Radius(6),
+			palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
+		)
+		hint.OnClick(func() {
+			a.openSettings("agents")
+		})
+		hint.Children(func() {
+			ui.Text(locales.EndedSetUpSkill()).Style(style.FontSize(12), style.TextColor(cTextFaint), style.Grow(1), style.MinWidth(0))
+		})
 	})
 }

@@ -258,6 +258,14 @@ func (a *App) paneBrowser(sid, pid string, f paneFrame) {
 	}
 	e := a.ensureWeb(p)
 	tools := a.browserBar(sid, pid, e, f)
+	webHovered := ui.NewSignal(false)
+	tools.OnPressOutside(func() {
+		if webHovered.Peek() {
+			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+				a.setFocus(cur, pid)
+			}
+		}
+	})
 
 	ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(func() webBodyKey {
@@ -279,16 +287,9 @@ func (a *App) paneBrowser(sid, pid string, f paneFrame) {
 			case k.view == nil:
 				a.message(locales.BrowserCantShow(), k.err, "", nil)
 			default:
-				webHovered := ui.NewSignal(false)
 				web := a.bindRef(pid, ui.WebView(k.view).Key("web").Style(style.Grow(1)))
 				web.OnHover(func(in bool) { webHovered.Set(in) })
-				tools.OnPressOutside(func() {
-					if webHovered.Peek() {
-						if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
-							a.setFocus(cur, pid)
-						}
-					}
-				})
+				ui.OnCleanup(func() { webHovered.Set(false) })
 				web.OnFocus(func(focused bool) {
 					if focused && !e.focused {
 						e.focused = true
@@ -552,10 +553,26 @@ func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
 			}
 		})
 		in.Key("in").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).Label(locales.BrowserAddress())
-		if e.url == proto.BlankURL {
-			// With no page, the pane's keyboard is the address bar's.
-			a.bindRef(pid, in.Element)
-		}
+		ui.Watch(func() bool {
+			a.stateRev.Get()
+			return e.url == proto.BlankURL
+		}, func(blank, _ bool) {
+			if blank {
+				// With no page, the pane's keyboard is the address bar's.
+				a.refs[pid] = in.Element
+				if a.pendingFocus == pid {
+					a.pendingFocus = ""
+					in.Focus()
+				}
+			} else if a.refs[pid] == in.Element {
+				delete(a.refs, pid)
+			}
+		})
+		ui.OnCleanup(func() {
+			if a.refs[pid] == in.Element {
+				delete(a.refs, pid)
+			}
+		})
 	})
 
 	glow := ui.AnimateTo(func() float32 { return b2f(in.Focused()) }, ui.Animation{Duration: 120 * time.Millisecond})
@@ -637,9 +654,15 @@ func (a *App) browserError(e *webEntry) {
 func (a *App) browserFind(e *webEntry) {
 	c := ui.Current()
 	f := &a.find
-	if e.findText != f.query {
-		a.findInPage(e, false, false)
-	}
+	qSig := f.querySignal()
+	ui.Watch(func() string {
+		a.overlayRev.Get()
+		return f.query
+	}, func(q, _ string) {
+		if e.findText != q {
+			a.findInPage(e, false, false)
+		}
+	})
 	bar := ui.Row().Key("find").Style(
 		style.Position(style.Absolute),
 		style.Top(8),
@@ -653,9 +676,9 @@ func (a *App) browserFind(e *webEntry) {
 	).Label(locales.FindLabel())
 	floating(bar).Children(func() {
 		ui.Icon(searchIcon).Style(style.Width(13), style.Height(13), style.TextColor(cTextMuted), style.NoShrink(true))
-		in := ui.TextInputBase(&f.querySig).Placeholder(locales.FindPlaceholder())
+		in := ui.TextInputBase(qSig).Placeholder(locales.FindPlaceholder())
 		in.OnChange(func() {
-			f.query = f.querySig.Peek()
+			f.query = qSig.Peek()
 			a.findInPage(e, false, false)
 		})
 		in.OnSubmit(func() {
@@ -671,7 +694,7 @@ func (a *App) browserFind(e *webEntry) {
 		ui.Watch(func() uint64 {
 			return a.overlayRev.Get()
 		}, func(_, _ uint64) {
-			f.querySig.Set(f.query)
+			qSig.Set(f.query)
 			if f.focus {
 				f.focus = false
 				in.Focus()
@@ -681,7 +704,7 @@ func (a *App) browserFind(e *webEntry) {
 		ui.Text(func() string {
 			a.stateRev.Get()
 			a.overlayRev.Get()
-			q := f.querySig.Get()
+			q := qSig.Get()
 			switch {
 			case q == "":
 				return ""

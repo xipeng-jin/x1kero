@@ -309,7 +309,6 @@ func (a *App) pickerView() {
 		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
 		ui.Shortcut(ui.Cmd, ui.KeyEnter, openChosen)
 		ui.Shortcut(0, ui.KeyEnter, enterItem)
-		ui.Shortcut(0, ui.KeyTab, enterItem)
 
 		ui.ScrollView().Key("folders").Style(s.Grow(1), s.MinHeight(0), s.Padding(6)).TrackScroll(scroll).Children(func() {
 			ui.Dynamic(func() {

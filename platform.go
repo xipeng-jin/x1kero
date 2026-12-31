@@ -66,20 +66,16 @@ var ownControls = runtime.GOOS != "darwin"
 // managers on X11 do; nor under KWin on Wayland, whose own title bar has
 // them. KERO_WINDOW_CONTROLS=1 or 0 shows or hides them all the same.
 // followWindowButtons keeps it in step. Main thread only.
-var (
-	showControls    = ownControls
-	showControlsRev ui.Signal[uint64]
-)
+var showControlsSig = ui.NewSignal(ownControls)
 
-// followWindowButtons sets showControls, and again as the desktop's button
+// followWindowButtons sets showControlsSig, and again as the desktop's button
 // layout changes. Once the app is ready.
 func followWindowButtons() {
 	if !ownControls {
 		return
 	}
 	update := func() {
-		showControls = controlsWanted(os.Getenv, mygo.Theme.WindowButtons())
-		showControlsRev.Set(showControlsRev.Peek() + 1)
+		showControlsSig.Set(controlsWanted(os.Getenv, mygo.Theme.WindowButtons()))
 	}
 	update()
 	mygo.Theme.OnUpdated(update)
@@ -135,10 +131,7 @@ func windowControls(w *mygo.Window) {
 	if w == nil {
 		return
 	}
-	ui.Show(func() bool {
-		showControlsRev.Get()
-		return showControls
-	}, func() {
+	ui.Show(showControlsSig.Get, func() {
 		ui.Row().Key("window-controls").Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true), s.Margin(0, 0, 0, 6)).Children(func() {
 			controlButtons(w)
 		})
@@ -155,10 +148,7 @@ func (a *App) mainControls(edge func() float32) {
 	if a.win == nil {
 		return
 	}
-	ui.Show(func() bool {
-		showControlsRev.Get()
-		return showControls
-	}, func() {
+	ui.Show(showControlsSig.Get, func() {
 		ui.Row().Key("main-controls").Style(
 			s.Position(s.Absolute),
 			s.Right(func() s.Length { return s.Px(edge() + 10) }),
@@ -179,13 +169,10 @@ func (a *App) controlsRoom(gap float32) {
 	if a.win == nil {
 		return
 	}
-	ui.Show(func() bool {
-		showControlsRev.Get()
-		return showControls
-	}, func() {
+	ui.Show(showControlsSig.Get, func() {
 		// The gap before the room is in it: it narrows to nothing too.
 		ui.Box().Key("controls-room").Style(
-			s.Width(func() s.Length { return s.Px(max(controlsW+6+gap-a.side.barWSig.Get(), 0)) }),
+			s.Width(func() s.Length { return s.Px(max(controlsW+6+gap-a.side.barWSignal().Get(), 0)) }),
 			s.NoShrink(true),
 			s.Margin(0, 0, 0, -gap),
 		)

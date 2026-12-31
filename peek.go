@@ -34,8 +34,8 @@ type peek struct {
 	w, h          int
 }
 
-// peekable are the extensions of the images ui.DecodeBitmap reads.
-var peekable = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true}
+// peekable are the extensions of the images ui.DecodeBitmap reads (PNG, JPEG, GIF).
+var peekable = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true}
 
 // filePeekPath returns the host path of a file:// hyperlink. URL.Path is
 // already decoded once; decoding it again would corrupt literal percent

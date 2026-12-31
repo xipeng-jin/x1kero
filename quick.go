@@ -454,7 +454,6 @@ func (a *App) quickView() {
 					q.ref = ui.Element{}
 				}
 			})
-			termAccess(el, k.term)
 		case k.err != "":
 			a.message(locales.PaneCantShow(), k.err, locales.CommonTryAgain(), func() {
 				q.err = ""

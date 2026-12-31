@@ -633,7 +633,8 @@ func confirmDialog(pending **confirmation, rev *ui.Signal[uint64], onDismiss fun
 func (a *App) shortcuts() {
 	c := ui.Current()
 	blocked := func() bool {
-		return a.pal.open || a.picker.open || a.confirm != nil || a.wtAsk != nil
+		return a.pal.open || a.picker.open || a.confirm != nil || a.wtAsk != nil ||
+			a.renaming != "" || a.renamingProject != "" || a.side.files.edit != nil
 	}
 	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 	for i, k := range keys {

@@ -157,11 +157,8 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 						)
 					}),
 				).Children(func() {
-					ui.Icon(checkIcon).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Dynamic(func() s.Attr {
-						if value.Get() == opt {
-							return s.Attr{}
-						}
-						return s.Opacity(0)
+					ui.Icon(checkIcon).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Opacity(func() float32 {
+						return b2f(value.Get() == opt)
 					}))
 					ui.Text(label(opt)).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 				})
@@ -219,11 +216,8 @@ func menuRow(item ui.Element, label string, current func() bool, highlighted fun
 			return s.TextColor(pal.text)
 		}),
 	).Children(func() {
-		ui.Icon(checkIcon).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Dynamic(func() s.Attr {
-			if current() {
-				return s.Attr{}
-			}
-			return s.Opacity(0)
+		ui.Icon(checkIcon).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Opacity(func() float32 {
+			return b2f(current())
 		}))
 		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	})
@@ -232,11 +226,20 @@ func menuRow(item ui.Element, label string, current func() bool, highlighted fun
 // searchMenu is a search menu's state: open, what is typed, and the item
 // the arrows or the pointer are on.
 type searchMenu struct {
-	open    ui.Signal[bool]
-	query   ui.Signal[string]
-	hi      ui.Signal[int]
+	open    *ui.Signal[bool]
+	query   *ui.Signal[string]
+	hi      *ui.Signal[int]
 	hovered string
-	reveal  ui.Signal[uint64]
+	reveal  *ui.Signal[uint64]
+}
+
+func newSearchMenu() *searchMenu {
+	return &searchMenu{
+		open:   ui.NewSignal(false),
+		query:  ui.NewSignal(""),
+		hi:     ui.NewSignal(0),
+		reveal: ui.NewSignal[uint64](0),
+	}
 }
 
 // searchPopup chooses value among options as a pop-up button, whose menu
@@ -251,7 +254,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 	}
 	m := a.ss.menus[key]
 	if m == nil {
-		m = &searchMenu{}
+		m = newSearchMenu()
 		a.ss.menus[key] = m
 	}
 	trig := ui.ButtonBase().Key(key).Style(s.MaxWidth(width)).Label(value)
@@ -286,7 +289,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 
 	const edge, gap, inset = 8, 4, 3
 	size := c.Size()
-	ui.PopoverBase(trig, &m.open, func(panel ui.Element) {
+	ui.PopoverBase(trig, m.open, func(panel ui.Element) {
 		panel.Key(key + "-menu")
 		menuPanel(panel).Style(s.Margin(gap, 0, 0, 0), s.Width(max(width, 260)))
 
@@ -323,7 +326,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 		frame := ui.Row().Key("search").Style(s.Margin(inset, inset, menuPad+inset, inset), s.Cursor(s.CursorText))
 		frame.Children(func() {
 			ui.Icon(searchIcon).Style(s.Width(12), s.Height(12), s.TextColor(cTextFaint), s.NoShrink(true))
-			in = ui.TextInputBase(&m.query).
+			in = ui.TextInputBase(m.query).
 				Placeholder(locales.CommonSearch())
 			in.OnChange(func() {
 				m.hi.Set(0)

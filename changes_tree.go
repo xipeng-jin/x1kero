@@ -131,11 +131,16 @@ func (a *App) changesTree(s *proto.Session, cf *changesFrame) {
 		return treeKey{it.path, it.file < 0}
 	}, func(it treeItem, _ ui.ListRow) {
 		if it.file < 0 {
-			row := a.treeFolder(it.name, it.path, it.depth, it.open, false, func() {
+			folderKey := scope + "|" + it.path
+			openFn := func() bool {
+				a.sideRev.Get()
+				return !ch.treeClosed[folderKey]
+			}
+			row := a.treeFolder(it.name, it.path, it.depth, openFn, false, func() {
 				if ch.treeClosed == nil {
 					ch.treeClosed = map[string]bool{}
 				}
-				ch.treeClosed[scope+"|"+it.path] = it.open
+				ch.treeClosed[folderKey] = !ch.treeClosed[folderKey]
 				a.markSide()
 			})
 			drag(row, it.path)
@@ -206,7 +211,7 @@ func treeRow(depth int, current func() bool) ui.Element {
 
 // treeFolder is a folder of a tree, which a click folds or unfolds;
 // faded, it is one git ignores.
-func (a *App) treeFolder(name, tip string, depth int, open, faded bool, toggle func()) ui.Element {
+func (a *App) treeFolder(name, tip string, depth int, open func() bool, faded bool, toggle func()) ui.Element {
 	row := treeRow(depth, nil).Tooltip(tip)
 	if faded {
 		row.Style(style.Opacity(0.55))
@@ -218,9 +223,9 @@ func (a *App) treeFolder(name, tip string, depth int, open, faded bool, toggle f
 			style.Height(9),
 			style.TextColor(cTextFaint),
 			style.NoShrink(true),
-			style.Rotate(90*b2f(open)),
+			style.Rotate(func() float32 { return 90 * b2f(open()) }),
 		)
-		fileIconImage(name, true, open)
+		fileIconImageFunc(func() string { return name }, true, open)
 		ui.Text(name).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 	})
 	return row

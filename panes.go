@@ -457,7 +457,6 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 // the window, keeps clear of the traffic lights on macOS, and keeps room
 // for the window controls elsewhere (controlsRoom).
 func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, sid, pid string, top, left, right, multi bool) {
-	c := ui.Current()
 	s := a.session(sid)
 	if s == nil {
 		return
@@ -489,33 +488,25 @@ func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome,
 	draggingSig := ui.NewSignal(false)
 	zoneSig := ui.NewSignal(zoneNone)
 
-	// Spring in newly arrived panes, and shrink slightly while dragged.
-	arrivedSig := ui.NewSignal(a.arrived[pid])
-	if a.arrived[pid] {
-		delete(a.arrived, pid)
-		cancelArrived := c.After(16*time.Millisecond, func() { arrivedSig.Set(false) })
-		ui.OnCleanup(cancelArrived)
+	// Spring in newly arrived panes via style.Enter, and shrink slightly while dragged.
+	arrived := a.arrived[pid]
+	if arrived {
+		c := ui.Current()
+		c.Post(func() { delete(a.arrived, pid) })
 	}
+	dragSpring := ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.18}}
 	scaleAnim := ui.AnimateTo(func() float32 {
-		switch {
-		case draggingSig.Get():
+		if draggingSig.Get() {
 			return 0.985
-		case arrivedSig.Get():
-			return 0.94
-		default:
-			return 1
 		}
-	}, ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.18}})
+		return 1
+	}, dragSpring)
 	opAnim := ui.AnimateTo(func() float32 {
-		switch {
-		case draggingSig.Get():
+		if draggingSig.Get() {
 			return 0.55
-		case arrivedSig.Get():
-			return 0.3
-		default:
-			return 1
 		}
-	}, ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.18}})
+		return 1
+	}, dragSpring)
 
 	card := ui.Column().Key("pane-"+pid).Style(
 		style.Grow(1),
@@ -525,15 +516,15 @@ func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome,
 		style.Radius(14),
 		style.Overflow(style.Clip),
 		style.Background(bgColor.Get),
-		style.Dynamic(func() style.Attr {
-			sc := scaleAnim.Get()
-			op := opAnim.Get()
-			if sc == 1 && op == 1 {
-				return style.Attr{}
-			}
-			return style.Of(style.Scale(sc), style.Opacity(op))
-		}),
+		style.Scale(scaleAnim.Get),
+		style.Opacity(opAnim.Get),
 	)
+	if arrived {
+		card.Style(
+			style.Enter(style.Scale(0.94), style.Opacity(0.3)),
+			ui.Animate(&ui.Transition{Animation: dragSpring, Pose: true, Opacity: true}),
+		)
+	}
 	paned(card)
 	a.bindRef("card-"+pid, card)
 
@@ -714,14 +705,10 @@ func (a *App) dropPreview(zoneSig *ui.Signal[dropZone]) {
 		style.Padding(8),
 		style.Enter(style.Opacity(0)),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond}, Opacity: true}),
-		style.Dynamic(func() style.Attr {
-			return style.Of(
-				style.Left(style.Percent(l.Get())),
-				style.Top(style.Percent(t.Get())),
-				style.Width(style.Percent(w.Get())),
-				style.Height(style.Percent(h.Get())),
-			)
-		}),
+		style.Left(func() style.Length { return style.Percent(l.Get()) }),
+		style.Top(func() style.Length { return style.Percent(t.Get()) }),
+		style.Width(func() style.Length { return style.Percent(w.Get()) }),
+		style.Height(func() style.Length { return style.Percent(h.Get()) }),
 	).PassThrough(true)
 	o.Children(func() {
 		room := ui.Column().Style(
@@ -1111,7 +1098,7 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 	op := ui.AnimateTo(func() float32 { return b2f(show()) }, ui.Animation{Duration: 120 * time.Millisecond})
 
 	ui.Row().Key("controls").Style(style.Gap(0), style.Align(style.Center), style.Opacity(op.Get)).Children(func() {
-		ui.Show(show, func() {
+		ui.Show(func() bool { return show() || op.Get() > 0 }, func() {
 			iconButtonFunc("split-r", func() *ui.SVG { return splitRightIcon }, func() string {
 				a.prefsRev.Get()
 				return a.tip(locales.ActionSplitRight(), "pane.split.right")
@@ -1309,7 +1296,6 @@ func (a *App) paneTerminal(sid, pid string) {
 			switch {
 			case k.term != nil:
 				el := a.bindRef(pid, terminal.View(k.term).Key("term").Style(style.Width(style.Fill), style.Height(style.Fill)))
-				termAccess(el, k.term)
 				checkPeek := func() {
 					if link, isPath, at := k.term.HoveredLink(); isPath {
 						a.imagePeek(pid, link, at, el.Bounds())

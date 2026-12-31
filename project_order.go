@@ -25,7 +25,14 @@ type projectMove struct {
 	host  *host
 	id    string
 	at    int
-	atSig ui.Signal[int]
+	atSig *ui.Signal[int]
+}
+
+func (m *projectMove) atSignal() *ui.Signal[int] {
+	if m.atSig == nil {
+		m.atSig = ui.NewSignal(0)
+	}
+	return m.atSig
 }
 
 // hostProjects returns the ids of a host's projects, in the sidebar's order,
@@ -117,10 +124,10 @@ func (a *App) projectTarget(grp ui.Element, g group) {
 		from := slices.Index(ids, d.id)
 		if from >= 0 && place != from && place != from+1 {
 			a.projMove.at = place
-			a.projMove.atSig.Set(place + 1)
+			a.projMove.atSignal().Set(place + 1)
 		} else if a.projMove.at >= 0 {
 			a.projMove.at = -1
-			a.projMove.atSig.Set(0)
+			a.projMove.atSignal().Set(0)
 		}
 	}
 	grp.OnDragOver(func(d projectDrag, over bool) {
@@ -129,7 +136,7 @@ func (a *App) projectTarget(grp ui.Element, g group) {
 		}
 		if !over {
 			a.projMove.at = -1
-			a.projMove.atSig.Set(0)
+			a.projMove.atSignal().Set(0)
 		}
 	})
 	grp.OnDragMove(func(d projectDrag, at ui.Point) {
@@ -189,7 +196,7 @@ func (a *App) insertionLine(g group, gi int) {
 		return
 	}
 	ui.Dynamic(func() {
-		at := a.projMove.atSig.Get() - 1
+		at := a.projMove.atSignal().Get() - 1
 		if at < 0 || a.projMove.host != g.host {
 			return
 		}

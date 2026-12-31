@@ -45,7 +45,7 @@ type sideState struct {
 	drag    float32 // the viewer's width as a drag of its edge began, 0 while none
 	barDrag float32 // the sidebar's, as a drag of its edge began
 	barW    float32 // the sidebar's width as it shows, 0 while hidden
-	barWSig ui.Signal[float32]
+	barWSig *ui.Signal[float32]
 	// crowded tells that the window is too narrow for the sidebar beside
 	// the cards (minCards), which it then leaves to them, shown as it is,
 	// unless the user shows it anyway, forced, until the window widens.
@@ -64,6 +64,13 @@ type sideState struct {
 	// appearance or the terminals' themes change.
 	themes   codeThemes
 	themeKey string
+}
+
+func (s *sideState) barWSignal() *ui.Signal[float32] {
+	if s.barWSig == nil {
+		s.barWSig = ui.NewSignal(s.barW)
+	}
+	return s.barWSig
 }
 
 // sideView is a session's Changes Diff Viewer, open or closed.
@@ -312,18 +319,16 @@ func (a *App) rightSidebar() {
 	tabsW := func() float32 {
 		a.prefsRev.Get()
 		a.layoutRev.Get()
-		showControlsRev.Get()
 		w := a.rightWidth() - 10
-		if showControls && a.win != nil {
+		if showControlsSig.Get() && a.win != nil {
 			w -= controlsW + 8
 		}
 		return w
 	}
 	shownW := func() float32 {
-		showControlsRev.Get()
 		w := tabsW()
-		if showControls && a.win != nil {
-			return min(max(a.side.barWSig.Get()-a.side.edge-10-(controlsW+8), 0), w)
+		if showControlsSig.Get() && a.win != nil {
+			return min(max(a.side.barWSignal().Get()-a.side.edge-10-(controlsW+8), 0), w)
 		}
 		return w
 	}
@@ -526,7 +531,7 @@ func (a *App) showRightButton() {
 		a.prefsRev.Get()
 		a.sideRev.Get()
 		a.layoutRev.Get()
-		a.side.barWSig.Get()
+		a.side.barWSignal().Get()
 		return !a.rightShown()
 	}, func() {
 		iconButtonFunc("show-right", func() *ui.SVG { return sidebarRightIcon }, func() string {
@@ -773,9 +778,6 @@ func (a *App) changesNone(cf *changesFrame) bool {
 			a.sideMessage(locales.ChangesCantRead(), ch.err)
 		} else if c.Now().Sub(ch.switched) > 250*time.Millisecond {
 			ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
-		} else {
-			cancel := c.After(260*time.Millisecond, func() { a.markSide() })
-			ui.OnCleanup(cancel)
 		}
 	case len(res.Files) == 0 && cf.held:
 		// Another base's "no changes" would say the wrong thing.
@@ -809,7 +811,10 @@ func (a *App) changesSide() {
 			return
 		}
 		cf := a.syncChanges(s, c.Now())
-		if cf.held {
+		ch := &a.side.changes
+		if cf.title == "" && cf.list == nil && !(ch.err != "" && !ch.busy && ch.scope == cf.scope) && c.Now().Sub(ch.switched) <= 250*time.Millisecond {
+			cancelPoll = c.After(260*time.Millisecond, func() { a.markSide() })
+		} else if cf.held {
 			cancelPoll = c.After(400*time.Millisecond, func() { a.markSide() })
 		} else if sessionWorking(s) {
 			cancelPoll = c.After(5*time.Second, func() { a.markSide() })
@@ -881,7 +886,6 @@ type changesViewerKey struct {
 	hasList bool
 	empty   bool
 	title   string
-	held    bool
 }
 
 // changesViewer is the viewer of Changes: the diffs of the files the tab
@@ -903,7 +907,9 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 			return
 		}
 		cf := a.syncChanges(s, c.Now())
-		if cf.held {
+		if cf.title == "" && cf.list == nil && !(ch.err != "" && !ch.busy && ch.scope == cf.scope) && c.Now().Sub(ch.switched) <= 250*time.Millisecond {
+			cancelSync = c.After(260*time.Millisecond, func() { a.markSide() })
+		} else if cf.held {
 			cancelSync = c.After(400*time.Millisecond, func() { a.markSide() })
 		} else if cf.list != nil {
 			if a.syncFiles(cf.scope, cf.pane, cf.list.Root, cf.list.Files) {
@@ -1014,7 +1020,6 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 			hasList: cf.list != nil,
 			empty:   cf.list != nil && len(cf.list.Files) == 0,
 			title:   cf.title,
-			held:    cf.held,
 		}
 	}, func(k changesViewerKey) {
 		s := a.session(sid)
@@ -1335,21 +1340,30 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 					}
 				})
 				type diffOptsKey struct {
-					stateRev uint64
-					prefsRev uint64
-					sideRev  uint64
-					looksRev uint64
-					dark     bool
-					split    bool
+					family  string
+					size    float32
+					wrap    bool
+					split   bool
+					working bool
+					writing bool
+					look    *look
 				}
 				ui.Watch(func() diffOptsKey {
+					a.stateRev.Get()
+					a.prefsRev.Get()
+					a.sideRev.Get()
+					var working bool
+					if s := a.session(sid); s != nil {
+						working = sessionWorking(s)
+					}
 					return diffOptsKey{
-						stateRev: a.stateRev.Get(),
-						prefsRev: a.prefsRev.Get(),
-						sideRev:  a.sideRev.Get(),
-						looksRev: looksRev.Get(),
-						dark:     paletteFor().dark,
-						split:    a.diffSplit(widthFn()),
+						family:  a.termFamily(),
+						size:    a.set.FontSize,
+						wrap:    a.set.WrapLines,
+						split:   a.diffSplit(widthFn()),
+						working: working,
+						writing: sf.writing,
+						look:    lookFor(),
 					}
 				}, func(_, _ diffOptsKey) {
 					if s := a.session(sid); s != nil && sf.d == k.d {
@@ -1409,7 +1423,7 @@ func (a *App) fileHeader(scope, root string, f proto.GitFile, folding func(), re
 			style.Height(10),
 			style.TextColor(cTextFaint),
 			style.NoShrink(true),
-			style.Dynamic(func() style.Attr { return style.Rotate(turn.Get()) }),
+			style.Rotate(turn.Get),
 		)
 		a.statusBadge(f.Status)
 		dir, name := path.Split(f.Path)

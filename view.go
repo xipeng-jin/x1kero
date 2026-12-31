@@ -204,7 +204,7 @@ func (a *App) view() {
 		return [3]float32{rightWMemo.Get(), rightPadMemo.Get(), rowWMemo.Get()}
 	}, func(v, _ [3]float32) {
 		a.side.barW, a.side.edge, a.side.rowW = v[0], v[1], v[2]
-		a.side.barWSig.Set(v[0])
+		a.side.barWSignal().Set(v[0])
 	})
 
 	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
@@ -633,7 +633,7 @@ func (a *App) groupBody(g group, gi int, moving *ui.Signal[bool], n *int, agoTic
 				a.projMove.host, a.projMove.id = g.host, id
 			} else if a.projMove.id == id {
 				a.projMove.host, a.projMove.id, a.projMove.at = nil, "", -1
-				a.projMove.atSig.Set(0)
+				a.projMove.atSignal().Set(0)
 			}
 		})
 	}

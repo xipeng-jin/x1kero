@@ -92,6 +92,9 @@ type settingsState struct {
 	hostEdit        hostDraft                  // a host's, as the user edits it
 	tailnet         tailnetLook                // this machine on the tailnet, for the Hosts page
 	confirm         *confirmation              // a question, asked in this window
+	searchHits      map[string]bool
+	searchReveal    string
+	groupRows       int
 	// preview is the Terminal page's sample terminal, made once
 	// previewLoad, which waits for terminal.Load off the main thread,
 	// gives its result; previewText is its text, for assistive technology.
@@ -100,7 +103,8 @@ type settingsState struct {
 	previewRev   ui.Signal[uint64]
 	previewText  string
 	previewFont  terminal.Font
-	previewTheme terminal.Theme
+	previewLight terminal.Theme
+	previewDark  terminal.Theme
 	previewError error
 }
 
@@ -141,6 +145,8 @@ func (a *App) openSettings(page string) {
 			a.ss.preview = nil
 		}
 		a.ss.previewLoad, a.ss.previewText, a.ss.previewError = nil, "", nil
+		a.ss.menus = nil
+		a.ss.scrolls = nil
 		a.setWin = nil
 		a.setRecording("") // the menus take their shortcuts back
 		a.ss.query = ""
@@ -180,6 +186,7 @@ func (a *App) refreshUpdates() {
 
 func (a *App) refreshAgents() {
 	a.ss.cliPath = cliInstalled()
+	a.refreshSkills(time.Now(), true)
 }
 
 // refreshService asks kerod how it is, off the main thread.
@@ -395,9 +402,8 @@ func (a *App) settingsView() {
 							style.Height(headerH),
 							ui.LiveOpacity(edgeAnim),
 						).PassThrough(true)
-						ui.Effect(func() {
-							pal := paletteFor()
-							edge.Material(glass.ScrollEdge{Hard: true, Background: pal.card})
+						edge.MaterialFunc(func() ui.Material {
+							return glass.ScrollEdge{Hard: true, Background: paletteFor().card}
 						})
 						ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(headerH), style.Align(style.Center), style.Padding(0, 10, 0, 24)).DragWindow().Children(func() {
 							ui.Text(page.title()).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
@@ -430,7 +436,7 @@ func (a *App) settingsView() {
 // It returns what searchResults does.
 func (a *App) searchSettings() map[string][]string {
 	found := searchResults(a.ss.query, a.set.Shortcuts)
-	searchHits, searchReveal = nil, ""
+	a.ss.searchHits, a.ss.searchReveal = nil, ""
 	if found == nil {
 		a.ss.revealed = ""
 		return nil
@@ -445,14 +451,14 @@ func (a *App) searchSettings() map[string][]string {
 		}
 	}
 	labels := found[a.ss.page]
-	searchHits = map[string]bool{}
+	a.ss.searchHits = map[string]bool{}
 	for _, l := range labels {
-		searchHits[l] = true
+		a.ss.searchHits[l] = true
 	}
 	// The first find comes into view once for each query and page, after
 	// which the page scrolls as the user likes.
 	if at := a.ss.query + "\x00" + a.ss.page; len(labels) > 0 && a.ss.revealed != at {
-		a.ss.revealed, searchReveal = at, labels[0]
+		a.ss.revealed, a.ss.searchReveal = at, labels[0]
 	}
 	return found
 }
@@ -595,7 +601,7 @@ func (a *App) settingsGroupFunc(title string, note func() string, fn func()) {
 			a.groupTitle(title)
 		}
 		if fn != nil { // a group of a note alone has no panel
-			groupRows = 0
+			a.ss.groupRows = 0
 			ui.Column().Style(style.Radius(12), style.Background(cChip), style.Padding(4, 16)).Children(fn)
 		}
 		ui.Show(func() bool { return note() != "" }, func() {
@@ -603,10 +609,6 @@ func (a *App) settingsGroupFunc(title string, note func() string, fn func()) {
 		})
 	})
 }
-
-// groupRows counts the rows of the group being built, so that a divider
-// goes between them, as in macOS's Settings.
-var groupRows int
 
 func settingDivider() {
 	ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(palColor(func(pal *palette) style.Color {
@@ -620,7 +622,7 @@ func (a *App) settingRow(label, detail string, control func()) {
 }
 
 func (a *App) settingRowFunc(label string, detail func() string, control func()) {
-	if groupRows++; groupRows > 1 {
+	if a.ss.groupRows++; a.ss.groupRows > 1 {
 		settingDivider()
 	}
 	a.settingRowBody(label, func() string { return label }, detail, control)
@@ -1392,7 +1394,6 @@ func (a *App) terminalPage() {
 // terminalPreview uses the terminals' renderer for the font, cell geometry,
 // and colors of the window's appearance.
 func (a *App) terminalPreview() {
-	c := ui.Current()
 	curTheme := func() *terminal.Theme {
 		a.settingsRev.Get()
 		pal := paletteFor()
@@ -1410,30 +1411,30 @@ func (a *App) terminalPreview() {
 		return style.Px(3 * rowHeight)
 	}
 
-	ui.Watch(func() [3]uint64 {
-		var dark uint64
-		if c.Theme().Dark {
-			dark = 1
+	type previewSyncKey struct {
+		settingsRev uint64
+		looks       *looks
+	}
+	ui.Watch(func() previewSyncKey {
+		var l *looks
+		if a.looksSig != nil {
+			l = a.looksSig.Get()
 		}
-		return [3]uint64{a.settingsRev.Get(), looksRev.Get(), dark}
-	}, func(_, _ [3]uint64) {
+		return previewSyncKey{settingsRev: a.settingsRev.Get(), looks: l}
+	}, func(_, _ previewSyncKey) {
 		light, dark := a.termThemes()
-		th := light
-		if paletteFor().dark {
-			th = dark
-		}
 		font := a.termFont()
 		if a.ss.preview == nil && a.ss.previewError == nil {
-			a.makePreview(c, font, th)
+			a.makePreview(font, light, dark)
 		}
 		if a.ss.preview != nil {
 			if !reflect.DeepEqual(font, a.ss.previewFont) {
 				a.ss.preview.SetFont(font)
 				a.ss.previewFont = font
 			}
-			if *th != a.ss.previewTheme {
-				a.ss.preview.SetTheme(th, th)
-				a.ss.previewTheme = *th
+			if *light != a.ss.previewLight || *dark != a.ss.previewDark {
+				a.ss.preview.SetTheme(light, dark)
+				a.ss.previewLight, a.ss.previewDark = *light, *dark
 			}
 		}
 	})
@@ -1483,20 +1484,21 @@ func (a *App) terminalPreview() {
 // makePreview makes the Terminal page's sample terminal once terminal.Load
 // returns, which it waits for off the main thread: a development build
 // downloads libghostty-vt the first time.
-func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme) {
+func (a *App) makePreview(font terminal.Font, light, dark *terminal.Theme) {
+	c := ui.Current()
 	if a.ss.previewLoad == nil {
 		loaded := make(chan error, 1)
 		a.ss.previewLoad = loaded
+		win := a.setWin
 		go func() {
 			loaded <- terminal.Load()
 			c.Post(func() {
+				if win != nil && a.setWin != win {
+					return
+				}
 				if a.ss.preview == nil && a.ss.previewError == nil {
-					light, dark := a.termThemes()
-					curTh := light
-					if paletteFor().dark {
-						curTh = dark
-					}
-					a.makePreview(c, a.termFont(), curTh)
+					l, d := a.termThemes()
+					a.makePreview(a.termFont(), l, d)
 				}
 			})
 		}()
@@ -1513,7 +1515,7 @@ func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme)
 		conn := &previewConn{done: make(chan struct{})}
 		preview, err = terminal.New(terminal.Options{
 			Conn: conn, ResizeByConn: true,
-			Font: font, Theme: th, DarkTheme: th,
+			Font: font, Theme: light, DarkTheme: dark,
 			Padding: terminal.Padding{X: -1, Y: -1}, Scrollback: -1,
 		})
 		if err != nil {
@@ -1533,7 +1535,7 @@ func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme)
 	a.ss.preview = preview
 	a.ss.previewText = strings.TrimSpace(preview.Text())
 	a.ss.previewFont = font
-	a.ss.previewTheme = *th
+	a.ss.previewLight, a.ss.previewDark = *light, *dark
 	a.ss.previewRev.Set(a.ss.previewRev.Peek() + 1)
 }
 
@@ -1811,7 +1813,7 @@ func (a *App) agentsPage() {
 	a.settingsGroup(locales.SetCli(), locales.SetCliDetail(), func() {
 		ui.Dynamic(func() {
 			a.settingsRev.Get()
-			groupRows = 0
+			a.ss.groupRows = 0
 			detail := locales.SetCliNotInstalled()
 			if a.ss.cliPath != "" {
 				detail = a.ss.cliPath
@@ -1828,11 +1830,18 @@ func (a *App) agentsPage() {
 			})
 		})
 	})
+	skillsRefreshed := false
+	ui.Watch(func() uint64 { return a.settingsRev.Get() }, func(_, _ uint64) {
+		if !skillsRefreshed {
+			skillsRefreshed = true
+			a.refreshSkills(c.Now(), true)
+		}
+	})
 	a.settingsGroup(locales.SetSkills(), locales.SetSkillsDetail(), func() {
 		ui.Dynamic(func() {
-			a.settingsRev.Get()
-			groupRows = 0
-			for _, st := range cli.SkillStates() {
+			states := a.skillsSignal().Get()
+			a.ss.groupRows = 0
+			for _, st := range states {
 				st := st
 				name := map[string]string{"claude": "Claude Code", "codebuddy": "CodeBuddy Code", "agents": "Codex, OpenCode, Pi"}[st.Agent]
 				detail := map[string]string{"current": locales.SetSkillInstalled(), "outdated": locales.SetSkillOutdated(), "missing": locales.SetSkillMissing(), "unreadable": locales.SetSkillUnreadable()}[st.State] + " · " + proto.ShortDir(st.Dir)
@@ -1843,6 +1852,7 @@ func (a *App) agentsPage() {
 							if err := cli.RemoveSkill(agent); err != nil {
 								c.Toast(err.Error())
 							}
+							a.refreshSkills(c.Now(), true)
 							a.markSettings()
 						})
 					}
@@ -1855,6 +1865,7 @@ func (a *App) agentsPage() {
 							if err := cli.InstallSkill(agent); err != nil {
 								c.Toast(err.Error())
 							}
+							a.refreshSkills(c.Now(), true)
 							a.markSettings()
 						})
 					}
@@ -2065,8 +2076,8 @@ func (a *App) keyboardPage() {
 		for _, act := range actions.All {
 			keys := actions.Glyphs(actions.Keys(act, a.set.Shortcuts)) + " " + actions.Glyphs(actions.EditorKeys(act, a.set.Shortcuts))
 			found := q == "" || strings.Contains(strings.ToLower(actionTitle(act.ID)), q) || strings.Contains(strings.ToLower(act.Title), q) || strings.Contains(strings.ToLower(keys), q) || strings.Contains(act.ID, q)
-			if searchHits != nil {
-				found = found && searchHits[strings.TrimSuffix(actionTitle(act.ID), "…")]
+			if a.ss.searchHits != nil {
+				found = found && a.ss.searchHits[strings.TrimSuffix(actionTitle(act.ID), "…")]
 			}
 			if act.Menu == menu && found {
 				acts = append(acts, act)

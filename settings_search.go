@@ -213,26 +213,17 @@ func searchResults(query string, shortcuts map[string]string) map[string][]strin
 	return out
 }
 
-// The search's finds on the page shown, by label, which settingRow and
-// settingsGroup highlight as they build; nil while not searching. The
-// Settings window is the only view that builds them, and sets these
-// before it does.
-var (
-	searchHits   map[string]bool
-	searchReveal string // the find to scroll to, in this build only
-)
-
 // searchHighlight marks a find of the search behind el, a row or a
 // title, as a tint wider than it by dx on each side, and taller by dy.
 func (a *App) searchHighlight(el ui.Element, label string, dx, dy float32) {
 	t := ui.AnimateTo(func() float32 {
 		a.ss.searchRev.Get()
-		return b2f(searchHits[label])
+		return b2f(a.ss.searchHits[label])
 	}, ui.Animation{Duration: 180 * time.Millisecond})
 
 	ui.Watch(func() string {
 		rev := a.ss.searchRev.Get()
-		if label == searchReveal {
+		if label == a.ss.searchReveal {
 			return label + "\x00" + strconv.FormatUint(rev, 10)
 		}
 		return ""

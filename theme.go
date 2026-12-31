@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"sync/atomic"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
@@ -258,10 +257,10 @@ type looks struct {
 	light, dark *look
 }
 
-var (
-	currentLooks atomic.Pointer[looks]
-	looksRev     ui.Signal[uint64]
-)
+// lookKey attaches a window's resolved *look directly onto its *ui.Theme
+// so lookFor / paletteFor read from ui.Current().Theme() with no
+// package-level theme globals shared across windows or test instances.
+var lookKey = ui.NewThemeKey[*look]()
 
 // looks returns the window's looks, as the settings choose them: the
 // theme of each appearance, kero's (the background's) or a Ghostty one.
@@ -274,32 +273,39 @@ func (a *App) looks() *looks {
 // themes the settings choose changed.
 func (a *App) loadLooks() (*looks, bool) {
 	key := a.set.LightTheme + "\x00" + a.set.DarkTheme
-	if l := currentLooks.Load(); l != nil && l.key == key {
+	if l := a.looksCache; l != nil && l.key == key {
 		return l, false
 	}
 	l := &looks{key: key, light: lookNamed(a.set.LightTheme, false), dark: lookNamed(a.set.DarkTheme, true)}
-	currentLooks.Store(l)
+	a.looksCache = l
 	return l, true
 }
 
-// syncLooks updates currentLooks and notifies theme readers when the
+// syncLooks updates a's cached looks and notifies theme readers when the
 // configured themes changed. Call from init, handlers, or Watch apply.
 func (a *App) syncLooks() {
-	if _, changed := a.loadLooks(); changed {
-		looksRev.Set(looksRev.Peek() + 1)
+	l, changed := a.loadLooks()
+	if a.looksSig == nil {
+		a.looksSig = ui.NewSignal(l)
+		return
+	}
+	if changed {
+		a.looksSig.Set(l)
 	}
 }
 
 // watchWindowThemes keeps c's light and dark themes synced with a's look.
 func (a *App) watchWindowThemes() {
 	c := ui.Current()
-	ui.Watch(func() *looks {
+	ui.Watch(func() [2]string {
 		a.prefsRev.Get()
-		looksRev.Get()
-		return a.looks()
-	}, func(l, _ *looks) {
-		if l != nil {
-			c.SetThemes(borderless(l.light.pal), borderless(l.dark.pal))
+		if a.looksSig != nil {
+			a.looksSig.Get()
+		}
+		return [2]string{a.set.LightTheme, a.set.DarkTheme}
+	}, func(_, _ [2]string) {
+		if l := a.looks(); l != nil {
+			c.SetThemes(borderless(l.light), borderless(l.dark))
 		}
 	})
 }
@@ -308,17 +314,11 @@ func (a *App) watchWindowThemes() {
 // appearance. Reading it inside a binding or effect follows appearance
 // and theme changes.
 func lookFor() *look {
-	c := ui.Current()
-	looksRev.Get()
-	dark := c.Theme().Dark
-	l := currentLooks.Load()
-	switch {
-	case l == nil:
-		return keroLook("paper", dark)
-	case dark:
-		return l.dark
+	t := ui.Current().Theme()
+	if l, ok := lookKey.Lookup(t); ok && l != nil {
+		return l
 	}
-	return l.light
+	return keroLook("paper", t.Dark)
 }
 
 // lookNamed is the look of a theme: one of kero's by its name, else a
@@ -409,7 +409,7 @@ func glowOf(c s.Color) ui.LinearGradient {
 func ghosttyLook(th *terminal.Theme) *look {
 	bl, bc, bh := oklch(th.Background)
 	accent := th.Cursor
-	if accent == (s.Color{}) {
+	if !accent.IsSet() {
 		accent = th.Foreground
 	}
 	if _, c, _ := oklch(accent); c < 0.05 {

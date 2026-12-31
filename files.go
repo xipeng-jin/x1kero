@@ -128,13 +128,17 @@ func (a *App) filesSide() {
 	c := ui.Current()
 	fs := &a.side.files
 	// Mounting the Files tab bumps gen so folders list anew.
-	fs.gen++
-	fs.swallowRelease = ""
+	mounted := false
 
 	var cancelPoll func()
 	ui.Watch(func() uint64 {
 		return a.stateRev.Get() + a.sideRev.Get()
 	}, func(_, _ uint64) {
+		if !mounted {
+			mounted = true
+			fs.gen++
+			fs.swallowRelease = ""
+		}
 		if cancelPoll != nil {
 			cancelPoll()
 			cancelPoll = nil
@@ -296,9 +300,6 @@ func (a *App) filesSide() {
 				}
 			}
 			walk(root, "", 0)
-			if fs.swallowRelease != "" && !slices.ContainsFunc(items, func(it fileItem) bool { return !it.Dir && it.path == fs.swallowRelease }) {
-				fs.swallowRelease = ""
-			}
 			return items
 		}, nil)
 
@@ -306,8 +307,6 @@ func (a *App) filesSide() {
 			k := it.rel
 			if it.edit {
 				k += "\x00edit"
-			} else if it.Dir && it.open {
-				k += "\x00open"
 			}
 			return treeKey{k, it.Dir}
 		}, func(it fileItem, _ ui.ListRow) {
@@ -318,11 +317,15 @@ func (a *App) filesSide() {
 				ui.Text(it.err).Style(style.FontSize(12), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Padding(4, 8, 4, 6+12*float32(it.depth)+28)).Tooltip(it.err)
 			case it.Dir:
 				key := filesKey(h, it.path)
-				row := a.treeFolder(it.Name, it.rel, it.depth, it.open, it.Ignored, func() {
+				openFn := func() bool {
+					a.sideRev.Get()
+					return fs.open[key]
+				}
+				row := a.treeFolder(it.Name, it.rel, it.depth, openFn, it.Ignored, func() {
 					if fs.open == nil {
 						fs.open = map[string]bool{}
 					}
-					if it.open {
+					if fs.open[key] {
 						delete(fs.open, key)
 					} else {
 						fs.open[key] = true
@@ -591,14 +594,21 @@ type fileBodyKey struct {
 // fileBody is a file's text in its editor, or what says why it shows
 // none. What shows takes the pane's keyboard (bound under pid).
 func (a *App) fileBody(sid, pid string) {
+	// Ensure the editor buffer is created/reloaded off the render pass.
+	ui.Watch(func() [2]uint64 {
+		return [2]uint64{a.stateRev.Get(), a.sideRev.Get()}
+	}, func(_, _ [2]uint64) {
+		if p := a.paneOf(pid); p != nil {
+			a.ensureEditor(p)
+		}
+	})
 	ui.DynamicOn(func() fileBodyKey {
 		a.stateRev.Get()
 		a.sideRev.Get()
-		p := a.paneOf(pid)
-		if p == nil {
+		ep := a.editors[pid]
+		if ep == nil {
 			return fileBodyKey{}
 		}
-		ep := a.ensureEditor(p)
 		fv := ep.file
 		h := a.hostOf(pid)
 		k := fileBodyKey{
@@ -615,11 +625,10 @@ func (a *App) fileBody(sid, pid string) {
 		}
 		return k
 	}, func(k fileBodyKey) {
-		p := a.paneOf(pid)
-		if p == nil {
+		ep := a.editors[pid]
+		if ep == nil {
 			return
 		}
-		ep := a.ensureEditor(p)
 		fv := ep.file
 		h := a.hostOf(pid)
 		say := func(fn func()) {
@@ -654,15 +663,18 @@ func (a *App) fileBody(sid, pid string) {
 			ed := a.bindRef(pid, editor.View(k.st).Key("text-"+k.path).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)))
 			a.onEditorKeys(ed, "editor.save")
 			type editorOptsKey struct {
-				prefsRev uint64
-				looksRev uint64
-				dark     bool
+				family string
+				size   float32
+				wrap   bool
+				look   *look
 			}
 			ui.Watch(func() editorOptsKey {
+				a.prefsRev.Get()
 				return editorOptsKey{
-					prefsRev: a.prefsRev.Get(),
-					looksRev: looksRev.Get(),
-					dark:     paletteFor().dark,
+					family: a.termFamily(),
+					size:   a.set.FontSize,
+					wrap:   a.set.WrapLines,
+					look:   lookFor(),
 				}
 			}, func(_, _ editorOptsKey) {
 				applyOpts(paletteFor())
@@ -986,12 +998,10 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 		doubleClick: func() { a.pinPane(a.paneOf(pid)) },
 		title: func() {
 			fileIconImageFunc(nameFn, false, nil)
-			paneTitle(nameFn, f).Style(style.MinWidth(0), style.Dynamic(func() style.Attr {
+			paneTitle(nameFn, f).Style(style.MinWidth(0), style.Italic(func() bool {
 				a.stateRev.Get()
-				if p := a.paneOf(pid); p != nil && p.Preview {
-					return style.Italic(true)
-				}
-				return style.Attr{}
+				p := a.paneOf(pid)
+				return p != nil && p.Preview
 			}))
 			// Alone in its session the pane has no close button to say it.
 			if !f.multi {
@@ -1017,7 +1027,7 @@ func (a *App) editorHeader(sid, pid string, f paneFrame) {
 			showTools := func() bool { return show() || !f.multi }
 			op := ui.AnimateTo(func() float32 { return b2f(showTools()) }, ui.Animation{Duration: 120 * time.Millisecond})
 			ui.Row().Key("file-actions").Style(style.Align(style.Center), style.Opacity(op.Get)).Children(func() {
-				ui.Show(showTools, func() {
+				ui.Show(func() bool { return showTools() || op.Get() > 0 }, func() {
 					a.wrapButton()
 					ui.Show(func() bool {
 						a.stateRev.Get()

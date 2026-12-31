@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
+	"kero/internal/cli"
 	"kero/internal/client"
 	"kero/internal/proto"
 	"kero/internal/settings"
@@ -165,11 +166,13 @@ type App struct {
 	find    findState
 	confirm *confirmation
 	wtAsk   *worktreeAsk
-	// endedAll shows all of the sidebar's Ended; skillMissing tells, as
-	// of skillsAt, that no kind of agent has Kero's skill (ended.go).
+	// endedAll shows all of the sidebar's Ended; skillsSig caches
+	// cli.SkillStates() so view renders never do synchronous filesystem I/O.
 	endedAll     bool
-	skillMissing bool
+	skillsSig    *ui.Signal[[]cli.SkillState]
 	skillsAt     time.Time
+	looksCache   *looks
+	looksSig     *ui.Signal[*looks]
 	sideDrag     float32 // the width as a drag of the sidebar's edge began
 	pendingToast string
 
@@ -254,8 +257,38 @@ func (a *App) setConfirm(cf *confirmation) {
 }
 
 func (a *App) copyToClipboard(text string) {
+	if a.win != nil && !a.winOpen {
+		mygo.Clipboard.WriteText(text)
+		return
+	}
 	a.copyText = text
 	a.markOverlay()
+}
+
+// skillsSignal returns the signal holding cached cli.SkillStates().
+func (a *App) skillsSignal() *ui.Signal[[]cli.SkillState] {
+	if a.skillsSig == nil {
+		a.skillsSig = ui.NewSignalFunc([]cli.SkillState(nil), slices.Equal)
+	}
+	return a.skillsSig
+}
+
+// refreshSkills updates skillsSig from cli.SkillStates when forced or stale.
+// Call from handlers, Watch apply, or window setup—never from a view body.
+func (a *App) refreshSkills(now time.Time, force bool) {
+	if !force && !a.skillsAt.IsZero() && now.Sub(a.skillsAt) <= 30*time.Second {
+		return
+	}
+	a.skillsAt = now
+	a.skillsSignal().Set(cli.SkillStates())
+}
+
+func (a *App) termRightClick() terminal.RightClickAction {
+	return map[string]terminal.RightClickAction{
+		"menu":        terminal.RightClickContextMenu,
+		"paste":       terminal.RightClickPaste,
+		"copyOrPaste": terminal.RightClickCopyOrPaste,
+	}[a.set.RightClick]
 }
 
 func prefsPath() string { return filepath.Join(proto.Dir(), "app.json") }
@@ -919,7 +952,7 @@ func (a *App) termOptions(id string, conn *gated) terminal.Options {
 		NoBlink:       !a.set.CursorBlink,
 		OptionAsAlt:   a.set.OptionAsAlt,
 		ClipboardRead: map[string]terminal.ClipboardAccess{"ask": terminal.ClipboardAsk, "allow": terminal.ClipboardAllow, "deny": terminal.ClipboardDeny}[a.set.Clipboard],
-		RightClick:    map[string]terminal.RightClickAction{"menu": terminal.RightClickContextMenu, "paste": terminal.RightClickPaste, "copyOrPaste": terminal.RightClickCopyOrPaste}[a.set.RightClick],
+		RightClick:    a.termRightClick(),
 		// The pane's card shows under it, dimmed when the user is in
 		// another pane.
 		Transparent: true,
@@ -1039,7 +1072,7 @@ func (a *App) apply(s settings.Settings, save bool) error {
 		!slices.Equal(old.FontFeatures, s.FontFeatures)
 	themes := old.LightTheme != s.LightTheme || old.DarkTheme != s.DarkTheme
 	anew := old.Cursor != s.Cursor || old.CursorBlink != s.CursorBlink || old.OptionAsAlt != s.OptionAsAlt ||
-		old.Clipboard != s.Clipboard || old.RightClick != s.RightClick || old.PaddingColor != s.PaddingColor
+		old.Clipboard != s.Clipboard || old.PaddingColor != s.PaddingColor
 	light, dark := a.termThemes()
 	retune := func(t *terminal.Terminal) {
 		if font {
@@ -1060,6 +1093,9 @@ func (a *App) apply(s settings.Settings, save bool) error {
 				mode = terminal.CopyOnSelectClipboard
 			}
 			t.SetCopyOnSelect(mode)
+		}
+		if old.RightClick != s.RightClick {
+			t.SetRightClick(a.termRightClick())
 		}
 	}
 	for id, e := range a.terms {
@@ -1786,7 +1822,7 @@ func (a *App) toggleSessionPanes(id string) {
 		a.prefs.Expanded[id] = true
 	}
 	a.savePrefs()
-	a.markState()
+	a.markPrefs()
 }
 
 func (a *App) toggleProject(id string) {
@@ -1795,7 +1831,7 @@ func (a *App) toggleProject(id string) {
 		delete(a.prefs.Collapsed, id)
 	}
 	a.savePrefs()
-	a.markState()
+	a.markPrefs()
 }
 
 // quitApp quits the app; tests set it.

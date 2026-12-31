@@ -77,8 +77,8 @@ func (a *App) hostsPage() {
 			inAddr.Style(style.Font("monospace"))
 
 			inName := textField("host-name", nameSig, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130)
-			ui.Effect(func() {
-				inName.Placeholder(locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get())))
+			inName.Placeholder(func() string {
+				return locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get()))
 			})
 			inName.OnChange(func() { d.name = nameSig.Peek() })
 			inName.OnSubmit(add)
@@ -174,6 +174,14 @@ func (a *App) listenGroup() {
 			_, _, addr := listenInfo()
 			return addr != ""
 		}, func() {
+			c := ui.Current()
+			copied := ui.NewSignal(false)
+			var cancelCopied func()
+			ui.OnCleanup(func() {
+				if cancelCopied != nil {
+					cancelCopied()
+				}
+			})
 			// The address to add elsewhere, in a field of its own to copy.
 			ui.Row().Style(style.Margin(0, 0, 12, 0), style.Height(controlH+6), style.Padding(0, 3, 0, 10), style.Gap(8), style.Align(style.Center), style.Radius(7), style.Background(cControl)).Children(func() {
 				ui.Text(func() string {
@@ -183,28 +191,26 @@ func (a *App) listenGroup() {
 					return addr
 				}).Style(style.Font("monospace"), style.FontSize(12.5), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1)).Selectable()
 				iconButtonFunc("copy-listen", func() *ui.SVG {
-					a.settingsRev.Get()
-					a.stateRev.Get()
-					if time.Since(a.ss.tailnet.copied) < 1500*time.Millisecond {
+					if copied.Get() {
 						return checkIcon
 					}
 					return copyIcon
 				}, func() string {
-					a.settingsRev.Get()
-					a.stateRev.Get()
-					if time.Since(a.ss.tailnet.copied) < 1500*time.Millisecond {
+					if copied.Get() {
 						return locales.ToastCopied()
 					}
 					return locales.HostCopyAddress()
 				}, func() {
 					_, _, addr := listenInfo()
-					a.copyToClipboard(addr)
-					a.ss.tailnet.copied = time.Now()
-					a.markSettings()
-					go func() {
-						time.Sleep(1500 * time.Millisecond)
-						a.update(func() {}) // the check mark goes
-					}()
+					c.WriteClipboard(addr)
+					c.Toast(locales.ToastCopied())
+					copied.Set(true)
+					if cancelCopied != nil {
+						cancelCopied()
+					}
+					cancelCopied = c.After(1500*time.Millisecond, func() {
+						copied.Set(false)
+					})
 				})
 			})
 		})
@@ -361,8 +367,8 @@ func (a *App) hostEditor(h *host) {
 			inAddr.Style(style.Font("monospace"))
 
 			inName := textField("edit-name", nameSig, locales.SetHostNamePlaceholder(defaultHostName(d.addr)), 130)
-			ui.Effect(func() {
-				inName.Placeholder(locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get())))
+			inName.Placeholder(func() string {
+				return locales.SetHostNamePlaceholder(defaultHostName(addrSig.Get()))
 			})
 			inName.OnChange(func() { d.name = nameSig.Peek() })
 			inName.OnSubmit(save)
