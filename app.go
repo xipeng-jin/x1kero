@@ -104,15 +104,36 @@ type App struct {
 	// changed bumps that domain's alone (markSide, markLayout, …), so
 	// unrelated views keep still; syncUI, which background results
 	// (update) and actions (run) go through, bumps them all.
-	stateRev     ui.Signal[uint64]
-	prefsRev     ui.Signal[uint64]
-	layoutRev    ui.Signal[uint64]
-	sideRev      ui.Signal[uint64]
-	overlayRev   ui.Signal[uint64]
-	settingsRev  ui.Signal[uint64]
-	quickRev     ui.Signal[uint64]
-	peekRev      ui.Signal[uint64]
-	toastRev     ui.Signal[uint64]
+	stateRev    ui.Signal[uint64]
+	prefsRev    ui.Signal[uint64]
+	layoutRev   ui.Signal[uint64]
+	sideRev     ui.Signal[uint64]
+	settingsRev ui.Signal[uint64]
+
+	toastSig     *ui.Signal[string]
+	copyTextSig  *ui.Signal[string]
+	confirmSig   *ui.Signal[*confirmation]
+	wtAskSig     *ui.Signal[*worktreeAsk]
+	peekBmSig    *ui.Signal[*ui.Bitmap]
+	peekNameSig  *ui.Signal[string]
+	quickViewSig *ui.Signal[quickViewKey]
+
+	palOpenSig   *ui.Signal[bool]
+	palQuerySig  *ui.Signal[string]
+	palOnlySig   *ui.Signal[bool]
+	palIndexSig  *ui.Signal[int]
+	palRevealSig *ui.Signal[uint64]
+	palConvsSig  *ui.Signal[[]hostConversation]
+
+	pickerOpenSig   *ui.Signal[bool]
+	pickerHostSig   *ui.Signal[*host]
+	pickerListSig   *ui.Signal[*proto.FSList]
+	pickerErrSig    *ui.Signal[string]
+	pickerQuerySig  *ui.Signal[string]
+	pickerHiddenSig *ui.Signal[bool]
+	pickerIndexSig  *ui.Signal[int]
+	pickerRevealSig *ui.Signal[uint64]
+
 	pendingFocus string
 
 	// hosts are the kerods the app shows, this machine's first; st is
@@ -230,30 +251,111 @@ func (a *App) markState()    { a.bump(&a.stateRev) }
 func (a *App) markPrefs()    { a.syncLooks(); a.bump(&a.prefsRev) }
 func (a *App) markLayout()   { a.bump(&a.layoutRev) }
 func (a *App) markSide()     { a.bump(&a.sideRev) }
-func (a *App) markOverlay()  { a.bump(&a.overlayRev) }
 func (a *App) markSettings() { a.bump(&a.settingsRev) }
-func (a *App) markQuick()    { a.bump(&a.quickRev) }
-func (a *App) markPeek()     { a.bump(&a.peekRev) }
 
-// syncUI notifies all retained views that app state may have changed.
+func (a *App) toastSignal() *ui.Signal[string] {
+	if a.toastSig == nil {
+		a.toastSig = ui.NewSignal(a.pendingToast)
+	}
+	return a.toastSig
+}
+
+func (a *App) copyTextSignal() *ui.Signal[string] {
+	if a.copyTextSig == nil {
+		a.copyTextSig = ui.NewSignal(a.copyText)
+	}
+	return a.copyTextSig
+}
+
+func (a *App) confirmSignal() *ui.Signal[*confirmation] {
+	if a.confirmSig == nil {
+		a.confirmSig = ui.NewSignal(a.confirm)
+	}
+	return a.confirmSig
+}
+
+func (a *App) wtAskSignal() *ui.Signal[*worktreeAsk] {
+	if a.wtAskSig == nil {
+		a.wtAskSig = ui.NewSignal(a.wtAsk)
+	}
+	return a.wtAskSig
+}
+
+func (a *App) peekBmSignal() *ui.Signal[*ui.Bitmap] {
+	if a.peekBmSig == nil {
+		a.peekBmSig = ui.NewSignal(a.peek.bm)
+	}
+	return a.peekBmSig
+}
+
+func (a *App) peekNameSignal() *ui.Signal[string] {
+	if a.peekNameSig == nil {
+		a.peekNameSig = ui.NewSignal(a.peek.name)
+	}
+	return a.peekNameSig
+}
+
+func (a *App) syncPeek() {
+	a.peekNameSignal().Set(a.peek.name)
+	a.peekBmSignal().Set(a.peek.bm)
+}
+
+func (a *App) quickViewSignal() *ui.Signal[quickViewKey] {
+	if a.quickViewSig == nil {
+		a.quickViewSig = ui.NewSignal(a.currentQuickViewKey())
+	}
+	return a.quickViewSig
+}
+
+func (a *App) currentQuickViewKey() quickViewKey {
+	q := &a.quick
+	var k quickViewKey
+	if q.e != nil && q.e.term != nil {
+		k.term = q.e.term
+	} else {
+		k.err = q.err
+		if q.e != nil && q.e.err != "" {
+			k.err = q.e.err
+		}
+	}
+	return k
+}
+
+func (a *App) syncQuickView() {
+	a.quickViewSignal().Set(a.currentQuickViewKey())
+}
+
+func (a *App) setWorktreeAsk(w *worktreeAsk) {
+	a.wtAsk = w
+	a.wtAskSignal().Set(w)
+}
+
+// syncUI notifies retained views that app state may have changed.
 func (a *App) syncUI() {
 	a.syncLooks()
 	a.bump(&a.stateRev)
 	a.bump(&a.prefsRev)
 	a.bump(&a.layoutRev)
 	a.bump(&a.sideRev)
-	a.bump(&a.overlayRev)
 	a.bump(&a.settingsRev)
-	a.bump(&a.quickRev)
-	a.bump(&a.peekRev)
+	a.syncQuickView()
+	a.syncPeek()
+	a.syncPalette()
+	a.syncPicker()
+	a.find.sync()
+	a.confirmSignal().Set(a.confirm)
+	a.wtAskSignal().Set(a.wtAsk)
+	if a.ss.confirmSig != nil {
+		a.ss.confirmSig.Set(a.ss.confirm)
+	}
 	if a.pendingToast != "" {
-		a.bump(&a.toastRev)
+		a.toastSignal().Set(a.pendingToast)
 	}
 }
 
 func (a *App) setConfirm(cf *confirmation) {
 	a.confirm = cf
-	a.markOverlay()
+	a.confirmSignal().Set(cf)
 }
 
 func (a *App) copyToClipboard(text string) {
@@ -262,7 +364,7 @@ func (a *App) copyToClipboard(text string) {
 		return
 	}
 	a.copyText = text
-	a.markOverlay()
+	a.copyTextSignal().Set(text)
 }
 
 // skillsSignal returns the signal holding cached cli.SkillStates().
@@ -1154,7 +1256,7 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	}
 	a.markPrefs()
 	a.markSettings()
-	a.markQuick()
+	a.syncQuickView()
 	a.markSide()
 	a.markState()
 	return saveErr
@@ -1371,7 +1473,7 @@ func (a *App) callOn(h *host, method string, params any, done func(err error)) {
 
 func (a *App) toast(msg string) {
 	a.pendingToast = msg
-	a.bump(&a.toastRev)
+	a.toastSignal().Set(msg)
 }
 
 // cliInstallResult reports the result in the window that started the install.

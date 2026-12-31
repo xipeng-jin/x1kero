@@ -298,8 +298,7 @@ func (a *App) hostRow(h *host, sep bool) {
 			})
 			iconButton("reconnect", reloadIcon, locales.HostReconnect(), func() { a.reconnectHost(h) })
 			iconButton("remove", closeIcon, locales.HostRemove(), func() {
-				a.ss.confirm = a.removeHostConfirmation(h)
-				a.markSettings()
+				a.setSettingsConfirm(a.removeHostConfirmation(h))
 			})
 		})
 		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(0, 0, 0, 26)).Children(func() {

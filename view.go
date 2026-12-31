@@ -90,10 +90,11 @@ func (a *App) view() {
 	a.watchWindowThemes()
 
 	// Deliver toasts queued by app logic or background goroutines.
-	ui.Watch(a.toastRev.Get, func(_, _ uint64) {
-		if a.pendingToast != "" {
-			c.Toast(a.pendingToast)
+	ui.Watch(a.toastSignal().Get, func(msg, _ string) {
+		if msg != "" {
+			c.Toast(msg)
 			a.pendingToast = ""
+			a.toastSignal().Set("")
 		}
 	})
 	a.shortcuts()
@@ -117,7 +118,7 @@ func (a *App) view() {
 
 	// Schedule unsaved backup whenever editor/viewer state changes.
 	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get() + a.overlayRev.Get()
+		return a.stateRev.Get() + a.sideRev.Get()
 	}, func(_, _ uint64) {
 		a.backupEdits()
 	})
@@ -212,8 +213,12 @@ func (a *App) view() {
 	row.Children(func() {
 		fileDragOver := ui.NewSignal(false)
 		canDropFiles := func() bool {
+			a.stateRev.Get()
+			a.prefsRev.Get()
 			h := a.local()
-			return h.conn == connReady && h.cl != nil && !a.prefs.SidebarHidden && !a.pal.open && !a.picker.open && (a.confirm == nil || !a.confirm.open)
+			cf := a.confirmSignal().Get()
+			return h.conn == connReady && h.cl != nil && !a.prefs.SidebarHidden &&
+				!a.palOpenSignal().Get() && !a.pickerOpenSignal().Get() && (cf == nil || !cf.open)
 		}
 		side := ui.Row().Style(
 			style.Width(func() style.Length { return style.Px(chromeMemo.Get().sideW) }),
@@ -221,9 +226,6 @@ func (a *App) view() {
 			style.Align(style.Stretch),
 			style.Overflow(style.ClipX),
 			style.Dynamic(func() style.Attr {
-				a.stateRev.Get()
-				a.prefsRev.Get()
-				a.overlayRev.Get()
 				if fileDragOver.Get() && canDropFiles() {
 					return style.Background(paletteFor().accent.Alpha(0.08))
 				}
@@ -241,11 +243,8 @@ func (a *App) view() {
 			h := a.local()
 			go a.openProjectDirs(h, h.cl, slices.Clone(files), true)
 		}
-		ui.Effect(func() {
-			a.stateRev.Get()
-			a.prefsRev.Get()
-			a.overlayRev.Get()
-			if canDropFiles() {
+		ui.Watch(canDropFiles, func(ok, _ bool) {
+			if ok {
 				side.OnFileDragOver(onFileDragOver)
 				side.OnFileDrop(onFileDrop)
 			} else {
@@ -256,9 +255,6 @@ func (a *App) view() {
 		var dropBorderCol style.Color
 		var dropBorderOn bool
 		ui.Effect(func() {
-			a.stateRev.Get()
-			a.prefsRev.Get()
-			a.overlayRev.Get()
 			dropBorderOn = fileDragOver.Get() && canDropFiles()
 			dropBorderCol = paletteFor().accent.Alpha(0.55)
 			side.Repaint()

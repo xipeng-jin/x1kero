@@ -1244,10 +1244,10 @@ func TestReactivityDiagnostics(t *testing.T) {
 		a.syncUI()
 		tt.Frame()
 		a.picker = folderPicker{open: true, host: a.local(), list: &proto.FSList{Dir: "/tmp/demo"}}
-		a.markOverlay()
+		a.syncPicker()
 		tt.Frame()
 		a.picker.open = false
-		a.markOverlay()
+		a.syncPicker()
 		tt.Frame()
 		a.openPalette()
 		tt.Frame()

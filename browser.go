@@ -39,6 +39,7 @@ type webEntry struct {
 	// The find bar's matches: a search runs off the main thread, and the
 	// last asked for wins.
 	found    mygo.FindResult
+	foundSig *ui.Signal[mygo.FindResult]
 	findSeq  int
 	findText string
 	// loads are kero browser's calls waiting for the page's load to end.
@@ -49,6 +50,13 @@ type webEntry struct {
 	// staged lays the page out unseen, for kero browser screenshot of a
 	// pane never shown, which has no size, and so no picture.
 	staged bool
+}
+
+func (e *webEntry) foundSignal() *ui.Signal[mygo.FindResult] {
+	if e.foundSig == nil {
+		e.foundSig = ui.NewSignal(e.found)
+	}
+	return e.foundSig
 }
 
 // browserUA makes the page look like Safari's on macOS: sites serve a bare
@@ -308,8 +316,7 @@ func (a *App) paneBrowser(sid, pid string, f paneFrame) {
 					a.browserError(e)
 				})
 				ui.Show(func() bool {
-					a.overlayRev.Get()
-					return a.find.pane == pid
+					return a.find.paneSignal().Get() == pid
 				}, func() {
 					a.browserFind(e)
 				})
@@ -655,10 +662,7 @@ func (a *App) browserFind(e *webEntry) {
 	c := ui.Current()
 	f := &a.find
 	qSig := f.querySignal()
-	ui.Watch(func() string {
-		a.overlayRev.Get()
-		return f.query
-	}, func(q, _ string) {
+	ui.Watch(qSig.Get, func(q, _ string) {
 		if e.findText != q {
 			a.findInPage(e, false, false)
 		}
@@ -691,10 +695,7 @@ func (a *App) browserFind(e *webEntry) {
 				f.input = nil
 			}
 		})
-		ui.Watch(func() uint64 {
-			return a.overlayRev.Get()
-		}, func(_, _ uint64) {
-			qSig.Set(f.query)
+		ui.Watch(f.focusSignal().Get, func(_, _ uint64) {
 			if f.focus {
 				f.focus = false
 				in.Focus()
@@ -702,16 +703,15 @@ func (a *App) browserFind(e *webEntry) {
 			}
 		})
 		ui.Text(func() string {
-			a.stateRev.Get()
-			a.overlayRev.Get()
 			q := qSig.Get()
+			found := e.foundSignal().Get()
 			switch {
 			case q == "":
 				return ""
-			case e.found.Matches == 0:
+			case found.Matches == 0:
 				return locales.FindNoMatches()
 			default:
-				return locales.FindCount(itoa(e.found.Active), itoa(e.found.Matches))
+				return locales.FindCount(itoa(found.Active), itoa(found.Matches))
 			}
 		}).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(cTextFaint), style.SingleLine(true), style.MinWidth(56), style.TextAlign(style.End), style.Margin(0, 4, 0, 0))
 		iconButton("previous", chevronUpIcon, a.tip(locales.ActionFindPrevious(), "find.previous"), func() { a.findInPage(e, true, true) })
@@ -735,7 +735,7 @@ func (a *App) findInPage(e *webEntry, next, back bool) {
 	seq, page := e.findSeq, e.view.Page()
 	if q == "" {
 		e.found = mygo.FindResult{}
-		a.markOverlay()
+		e.foundSignal().Set(e.found)
 		go page.StopFindInPage()
 		return
 	}
@@ -744,6 +744,7 @@ func (a *App) findInPage(e *webEntry, next, back bool) {
 		a.update(func() {
 			if err == nil && e.findSeq == seq {
 				e.found = res
+				e.foundSignal().Set(res)
 			}
 		})
 	}()

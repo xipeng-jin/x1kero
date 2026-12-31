@@ -299,9 +299,9 @@ func TestUnwritableBackupIsSaid(t *testing.T) {
 	// The toasts the window shows, as it shows them.
 	var said []string
 	tt := ui.NewTester(func() {
-		ui.Watch(func() uint64 { return a.toastRev.Get() }, func(_, _ uint64) {
-			if a.pendingToast != "" {
-				said = append(said, a.pendingToast)
+		ui.Watch(a.toastSignal().Get, func(msg, _ string) {
+			if msg != "" {
+				said = append(said, msg)
 			}
 		})
 		a.view()

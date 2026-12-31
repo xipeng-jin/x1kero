@@ -123,7 +123,7 @@ func (a *App) showQuick() {
 	q.win.Show()
 	q.win.Focus()
 	a.reportView()
-	a.markQuick()
+	a.syncQuickView()
 }
 
 // hideQuick slides the quick terminal back up, which gives the keyboard
@@ -137,7 +137,7 @@ func (a *App) hideQuick() {
 	r := q.win.Bounds()
 	a.slideQuick(r, r.Y, r.Y-r.Height, q.win.Hide)
 	a.reportView()
-	a.markQuick()
+	a.syncQuickView()
 }
 
 // slideQuick moves the panel, as big as r, from the top edge from to to,
@@ -229,14 +229,14 @@ func (a *App) attachQuick() {
 				q.creating = false
 				if err != nil {
 					q.err = err.Error()
-					a.markQuick()
+					a.syncQuickView()
 					return
 				}
 				a.addPending(h, s)
 				a.prefs.QuickSession = s.ID
 				a.savePrefs()
 				a.attachQuick()
-				a.markQuick()
+				a.syncQuickView()
 				a.update(func() {}) // the sidebar shows it
 			})
 		}()
@@ -252,7 +252,7 @@ func (a *App) attachQuick() {
 		// attachQuick again then.
 		if q.err == "" {
 			q.err = locales.QuickPaneIsBrowser()
-			a.markQuick()
+			a.syncQuickView()
 			a.update(func() {})
 		}
 		return
@@ -265,7 +265,7 @@ func (a *App) attachQuick() {
 	a.dropQuick()
 	e := &termEntry{started: time.Now()}
 	q.e, q.pane = e, p.ID
-	a.markQuick()
+	a.syncQuickView()
 	id := p.ID
 	dialer := h.dialer()
 	go func() {
@@ -274,7 +274,7 @@ func (a *App) attachQuick() {
 			q.win.Update(func() {
 				if q.e == e {
 					e.err = err.Error()
-					a.markQuick()
+					a.syncQuickView()
 				}
 			})
 			return
@@ -302,7 +302,7 @@ func (a *App) attachQuick() {
 				stream.Close()
 				if q.e == e {
 					e.err = err.Error()
-					a.markQuick()
+					a.syncQuickView()
 				}
 				reg <- nil
 				return
@@ -315,7 +315,7 @@ func (a *App) attachQuick() {
 			// given another.
 			go stream.Claim()
 			a.focusQuick()
-			a.markQuick()
+			a.syncQuickView()
 			reg <- term
 		})
 		term := <-reg
@@ -347,7 +347,7 @@ func (a *App) dropQuick() {
 		q.e.stream.Close()
 	}
 	q.e, q.pane = nil, ""
-	a.markQuick()
+	a.syncQuickView()
 }
 
 // quickChanged follows a state of kerod: the quick terminal attaches
@@ -416,19 +416,7 @@ func (a *App) quickView() {
 	a.quickShortcuts()
 	c.Root().Style(style.Background(func() style.Color { return lookFor().term.Background }))
 
-	ui.DynamicOn(func() quickViewKey {
-		a.quickRev.Get()
-		var k quickViewKey
-		if q.e != nil && q.e.term != nil {
-			k.term = q.e.term
-		} else {
-			k.err = q.err
-			if q.e != nil && q.e.err != "" {
-				k.err = q.e.err
-			}
-		}
-		return k
-	}, func(k quickViewKey) {
+	ui.DynamicOn(a.quickViewSignal().Get, func(k quickViewKey) {
 		switch {
 		case k.term != nil:
 			el := terminal.View(k.term).Key("term").Style(style.Width(style.Fill), style.Height(style.Fill))

@@ -38,51 +38,27 @@ func (a *App) newWorktreeSession() {
 	if a.set.WorktreeBase == "current" {
 		p.Base = "HEAD"
 	}
-	a.wtAsk = &worktreeAsk{open: true, host: h, p: p}
-	a.markOverlay()
+	a.setWorktreeAsk(&worktreeAsk{open: true, host: h, p: p})
 }
 
 func (a *App) worktreeView() {
+	wtSig := a.wtAskSignal()
 	openSig := ui.NewSignal(false)
 	ui.Watch(func() bool {
-		a.overlayRev.Get()
-		return a.wtAsk != nil && a.wtAsk.open
+		w := wtSig.Get()
+		return w != nil && w.open
 	}, func(v, _ bool) {
 		openSig.Set(v)
 	})
 	ui.Watch(openSig.Get, func(open, prev bool) {
 		if prev && !open && a.wtAsk != nil {
 			a.wtAsk.open = false
-			a.wtAsk = nil
-			a.markOverlay()
+			a.setWorktreeAsk(nil)
 			a.focusTerminal()
 		}
 	})
 
 	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
-		w := a.wtAsk
-		if w == nil {
-			return
-		}
-		branchSig := ui.NewSignal(w.branch)
-		submit := func() {
-			w.branch = branchSig.Peek()
-			if branch := strings.TrimSpace(w.branch); branch != "" {
-				w.open = false
-				openSig.Set(false)
-				w.p.Worktree = branch
-				host, p := w.host, w.p
-				a.wtAsk = nil
-				a.markOverlay()
-				a.create(host, p, p.Project)
-				a.focusTerminal()
-			}
-		}
-		cancel := func() {
-			w.open = false
-			openSig.Set(false)
-		}
-
 		backdrop.Style(style.Background(cOverlay))
 		panel.Key("worktree").Style(
 			style.Width(420),
@@ -93,21 +69,44 @@ func (a *App) worktreeView() {
 		).Label(locales.WorktreeTitle())
 		floating(panel)
 
-		ui.Text(locales.WorktreeTitle()).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
-		detail := locales.WorktreeDetailDefault()
-		if w.p.Base == "HEAD" {
-			detail = locales.WorktreeDetailCurrent()
-		}
-		ui.Text(detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
-		ui.Row().Style(style.Margin(8, 0, 0, 0)).Children(func() {
-			in := textField("branch", branchSig, locales.WorktreeBranch(), 0)
-			in.OnChange(func() { w.branch = branchSig.Peek() })
-			in.OnSubmit(submit)
-			in.AutoFocus()
-		})
-		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
-			button("cancel", locales.CommonCancel(), "esc", false, cancel)
-			button("ok", locales.WorktreeCreate(), "↩", true, submit)
+		ui.DynamicOn(wtSig.Get, func(w *worktreeAsk) {
+			if w == nil || !w.open {
+				return
+			}
+			branchSig := ui.NewSignal(w.branch)
+			submit := func() {
+				w.branch = branchSig.Peek()
+				if branch := strings.TrimSpace(w.branch); branch != "" {
+					w.open = false
+					openSig.Set(false)
+					w.p.Worktree = branch
+					host, p := w.host, w.p
+					a.setWorktreeAsk(nil)
+					a.create(host, p, p.Project)
+					a.focusTerminal()
+				}
+			}
+			cancel := func() {
+				w.open = false
+				openSig.Set(false)
+			}
+
+			ui.Text(locales.WorktreeTitle()).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
+			detail := locales.WorktreeDetailDefault()
+			if w.p.Base == "HEAD" {
+				detail = locales.WorktreeDetailCurrent()
+			}
+			ui.Text(detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
+			ui.Row().Style(style.Margin(8, 0, 0, 0)).Children(func() {
+				in := textField("branch", branchSig, locales.WorktreeBranch(), 0)
+				in.OnChange(func() { w.branch = branchSig.Peek() })
+				in.OnSubmit(submit)
+				in.AutoFocus()
+			})
+			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
+				button("cancel", locales.CommonCancel(), "esc", false, cancel)
+				button("ok", locales.WorktreeCreate(), "↩", true, submit)
+			})
 		})
 	})
 }

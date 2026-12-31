@@ -123,7 +123,7 @@ func (a *App) clearPeek(paneID string) {
 	}
 	a.closePeek()
 	a.peek = peek{}
-	a.markPeek()
+	a.syncPeek()
 }
 
 // localPeek decodes the image of a path of this machine, as of its
@@ -154,7 +154,7 @@ func (a *App) localPeek(paneID, link string) bool {
 				if a.peek.path == path && a.peek.mod.Equal(mod) {
 					a.peek.bm = bm
 					a.showPeekBitmap()
-					a.markPeek()
+					a.syncPeek()
 				}
 			})
 		}()
@@ -193,7 +193,7 @@ func (a *App) remotePeek(h *host, paneID, link string) {
 			if a.peek.path == key {
 				a.peek.bm = bm
 				a.showPeekBitmap()
-				a.markPeek()
+				a.syncPeek()
 			}
 		})
 	}()
@@ -260,14 +260,9 @@ func (a *App) peekView() {
 	c := ui.Current()
 	a.watchWindowThemes()
 	c.Root().Style(style.Background(style.Transparent))
-	ui.Dynamic(func() {
-		a.peekRev.Get()
-		bm := a.peek.bm
-		if bm == nil {
-			return
-		}
-		w, h := peekSize(bm)
-		pw, ph := bm.Size()
+	bmSig := a.peekBmSignal()
+	nameSig := a.peekNameSignal()
+	ui.Show(func() bool { return bmSig.Get() != nil }, func() {
 		ui.Column().Style(
 			style.Width(style.Fill),
 			style.Height(style.Fill),
@@ -276,10 +271,32 @@ func (a *App) peekView() {
 			style.Radius(10),
 			style.Background(cPopover),
 		).Children(func() {
-			ui.Image(bm).Fit(ui.Contain).Style(style.Width(w), style.Height(h), style.Radius(5))
+			ui.Image(func() ui.ImageSource { return bmSig.Get() }).Fit(ui.Contain).Style(
+				style.Width(func() style.Length {
+					if bm := bmSig.Get(); bm != nil {
+						w, _ := peekSize(bm)
+						return style.Px(w)
+					}
+					return style.Px(1)
+				}),
+				style.Height(func() style.Length {
+					if bm := bmSig.Get(); bm != nil {
+						_, h := peekSize(bm)
+						return style.Px(h)
+					}
+					return style.Px(1)
+				}),
+				style.Radius(5),
+			)
 			ui.Row().Style(style.Height(peekCaption), style.AlignSelf(style.Stretch), style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Text(a.peek.name).Style(style.FontSize(11.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-				ui.Text(itoa(pw)+" × "+itoa(ph)).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(cTextFaint), style.SingleLine(true), style.NoShrink(true))
+				ui.Text(nameSig).Style(style.FontSize(11.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				ui.Text(func() string {
+					if bm := bmSig.Get(); bm != nil {
+						pw, ph := bm.Size()
+						return itoa(pw) + " × " + itoa(ph)
+					}
+					return ""
+				}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(cTextFaint), style.SingleLine(true), style.NoShrink(true))
 			})
 		})
 	})

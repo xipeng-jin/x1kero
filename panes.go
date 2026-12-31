@@ -1323,8 +1323,7 @@ func (a *App) paneTerminal(sid, pid string) {
 					}
 				})
 				ui.Show(func() bool {
-					a.overlayRev.Get()
-					return a.find.pane == pid
+					return a.find.paneSignal().Get() == pid
 				}, func() {
 					if p := a.paneOf(pid); p != nil {
 						a.findBar(p, k.term)

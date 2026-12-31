@@ -20,11 +20,21 @@ import (
 type findState struct {
 	pane     string // the pane searched; "" while the bar is closed
 	query    string
+	paneSig  *ui.Signal[string]
 	querySig *ui.Signal[string]
+	focusSig *ui.Signal[uint64]
+	stepSig  *ui.Signal[uint64]
 	// focus has the field take the keyboard, its text selected, as the
 	// bar opens.
 	focus bool
 	input *ui.TextInputElement
+}
+
+func (f *findState) paneSignal() *ui.Signal[string] {
+	if f.paneSig == nil {
+		f.paneSig = ui.NewSignal(f.pane)
+	}
+	return f.paneSig
 }
 
 func (f *findState) querySignal() *ui.Signal[string] {
@@ -32,6 +42,28 @@ func (f *findState) querySignal() *ui.Signal[string] {
 		f.querySig = ui.NewSignal(f.query)
 	}
 	return f.querySig
+}
+
+func (f *findState) focusSignal() *ui.Signal[uint64] {
+	if f.focusSig == nil {
+		f.focusSig = ui.NewSignal[uint64](0)
+	}
+	return f.focusSig
+}
+
+func (f *findState) stepSignal() *ui.Signal[uint64] {
+	if f.stepSig == nil {
+		f.stepSig = ui.NewSignal[uint64](0)
+	}
+	return f.stepSig
+}
+
+func (f *findState) sync() {
+	f.querySignal().Set(f.query)
+	f.paneSignal().Set(f.pane)
+	if f.focus {
+		f.focusSignal().Set(f.focusSignal().Peek() + 1)
+	}
 }
 
 // openFind opens the find bar over the pane the user is in, or gives the
@@ -51,8 +83,7 @@ func (a *App) openFind() {
 		}
 	}
 	a.find.pane, a.find.focus = id, true
-	a.find.querySignal().Set(a.find.query)
-	a.markOverlay()
+	a.find.sync()
 }
 
 // findStep goes to the next match, toward older output, or the previous
@@ -86,7 +117,7 @@ func (a *App) findStep(back bool) {
 	} else {
 		t.SearchNext()
 	}
-	a.markOverlay()
+	a.find.stepSignal().Set(a.find.stepSignal().Peek() + 1)
 }
 
 // closeFind closes the find bar, its highlights going, and gives the
@@ -98,11 +129,12 @@ func (a *App) closeFind() {
 	pane := a.find.pane
 	if e := a.webs[pane]; e != nil && e.view != nil {
 		e.findText, e.found = "", mygo.FindResult{}
+		e.foundSignal().Set(e.found)
 		e.findSeq++
 		go e.view.Page().StopFindInPage()
 	}
 	a.find.pane = ""
-	a.markOverlay()
+	a.find.sync()
 	if pane != "" {
 		a.focusPane(pane)
 	}
@@ -147,10 +179,7 @@ func (a *App) findBar(p *proto.Pane, t *terminal.Terminal) {
 
 	// A terminal attached anew, as settings change, searches again.
 	qSig := f.querySignal()
-	ui.Watch(func() string {
-		a.overlayRev.Get()
-		return f.query
-	}, func(q, _ string) {
+	ui.Watch(qSig.Get, func(q, _ string) {
 		if q != "" && t.SearchStatus().Text != q {
 			t.Search(q)
 			pollSearch()
@@ -192,21 +221,19 @@ func (a *App) findBar(p *proto.Pane, t *terminal.Terminal) {
 				f.input = nil
 			}
 		})
-		ui.Watch(func() uint64 {
-			return a.overlayRev.Get()
-		}, func(_, _ uint64) {
-			qSig.Set(f.query)
+		ui.Watch(f.focusSignal().Get, func(_, _ uint64) {
 			if f.focus {
 				f.focus = false
 				in.Focus()
 				in.SetTextSelection(0, utf8.RuneCountInString(f.query))
 			}
+		})
+		ui.Watch(f.stepSignal().Get, func(_, _ uint64) {
 			bumpSearch()
 		})
 
 		ui.Text(func() string {
 			searchRev.Get()
-			a.overlayRev.Get()
 			q := qSig.Get()
 			if q == "" {
 				return ""

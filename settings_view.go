@@ -92,6 +92,7 @@ type settingsState struct {
 	hostEdit        hostDraft                  // a host's, as the user edits it
 	tailnet         tailnetLook                // this machine on the tailnet, for the Hosts page
 	confirm         *confirmation              // a question, asked in this window
+	confirmSig      *ui.Signal[*confirmation]
 	searchHits      map[string]bool
 	searchReveal    string
 	groupRows       int
@@ -239,6 +240,18 @@ func durationWords(d time.Duration) string {
 		return locales.DurHours(int(math.Round(d.Hours())))
 	}
 	return locales.DurDays(int(d.Hours() / 24))
+}
+
+func (a *App) settingsConfirmSignal() *ui.Signal[*confirmation] {
+	if a.ss.confirmSig == nil {
+		a.ss.confirmSig = ui.NewSignal(a.ss.confirm)
+	}
+	return a.ss.confirmSig
+}
+
+func (a *App) setSettingsConfirm(cf *confirmation) {
+	a.ss.confirm = cf
+	a.settingsConfirmSignal().Set(cf)
 }
 
 func (a *App) settingsView() {
@@ -428,7 +441,7 @@ func (a *App) settingsView() {
 			})
 		})
 	})
-	confirmDialog(&a.ss.confirm, &a.settingsRev, a.markSettings)
+	confirmDialog(&a.ss.confirm, a.settingsConfirmSignal(), nil)
 }
 
 // searchSettings applies the sidebar's search: it shows a page with
@@ -1938,13 +1951,12 @@ func (a *App) advancedPage() {
 			return a.ss.service
 		}, func() {
 			button("svc-restart", locales.CommonRestart(), "", false, func() {
-				a.ss.confirm = &confirmation{
+				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.ConfirmRestartServiceTitle(),
 					detail: locales.RestartServiceDetail(),
 					action: locales.CommonRestart(), destroy: true,
 					run: func() { a.restartDaemon(); time.AfterFunc(2*time.Second, func() { a.update(a.refreshService) }) },
-				}
-				a.markSettings()
+				})
 			})
 		})
 		a.settingRow(locales.SetLog(), proto.ShortDir(filepath.Join(proto.Dir(), "kerod.log")), func() {
@@ -1961,7 +1973,7 @@ func (a *App) advancedPage() {
 		})
 		a.settingRow(locales.SetReset(), locales.SetResetDetail(), func() {
 			button("reset", locales.SetResetButton(), "", false, func() {
-				a.ss.confirm = &confirmation{
+				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.SetResetTitle(), detail: locales.SetResetConfirmDetail(), action: locales.SetResetAction(), destroy: true,
 					run: func() {
 						if err := a.applySettings(settings.Default()); err != nil {
@@ -1969,8 +1981,7 @@ func (a *App) advancedPage() {
 						}
 						a.markSettings()
 					},
-				}
-				a.markSettings()
+				})
 			})
 		})
 	})
