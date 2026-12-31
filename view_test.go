@@ -26,6 +26,7 @@ import (
 	"kero/internal/actions"
 	"kero/internal/git"
 	"kero/internal/proto"
+	"kero/internal/settings"
 
 	"kero/locales"
 )
@@ -1182,7 +1183,7 @@ func TestDoubleClickSidebarNewSession(t *testing.T) {
 }
 
 // Retained views must not leak untracked signal reads, owned writes, static
-// effects, or disposed memos across normal UI transitions.
+// effects, store writes, or disposed memos across normal UI transitions.
 func TestReactivityDiagnostics(t *testing.T) {
 	check := func(t *testing.T, name string, tt *ui.Tester) {
 		t.Helper()
@@ -1195,6 +1196,9 @@ func TestReactivityDiagnostics(t *testing.T) {
 		if got := tt.StaticEffects(); len(got) > 0 {
 			t.Errorf("%s: static effects: %v", name, got)
 		}
+		if got := tt.StoreWrites(); len(got) > 0 {
+			t.Errorf("%s: store writes: %v", name, got)
+		}
 		if got := tt.DisposedMemos(); len(got) > 0 {
 			t.Errorf("%s: disposed memos: %v", name, got)
 		}
@@ -1203,6 +1207,11 @@ func TestReactivityDiagnostics(t *testing.T) {
 	t.Run("main", func(t *testing.T) {
 		a := testApp(t)
 		a.local().conn = connReady
+		a.set.SessionHistory = true
+		a.local().convs = []proto.Conversation{
+			{Agent: "claude", ID: "c1", Title: "Fix auth", Dir: "/tmp/demo", Updated: time.Now().UnixMilli()},
+			{Agent: "codex", ID: "c2", Title: "Old task", Dir: "/tmp/demo", Updated: time.Now().Add(-time.Hour).UnixMilli(), Archived: true},
+		}
 		s, fv := withEditorPane(a, "e1", "/tmp/demo/internal/auth.go", "internal/auth.go", false)
 		g := &proto.GitInfo{Root: "/tmp/demo", Branch: "main", Default: "main", Files: 1, Added: 1}
 		s.Panes[0].Git, s.Panes[1].Git = g, g
@@ -1211,6 +1220,7 @@ func TestReactivityDiagnostics(t *testing.T) {
 		ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
 		ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "main.go", Status: "modified", Added: 1}}}
 		ch.fetched = time.Now()
+		a.syncModel()
 
 		tt := ui.NewTester(a.view, 1280, 720)
 		tt.Frame()
@@ -1221,8 +1231,17 @@ func TestReactivityDiagnostics(t *testing.T) {
 		if fv.st.Theme == lightTheme {
 			t.Error("Editor Pane theme did not update on dark mode switch")
 		}
-		// Diff Viewer: loaded diff must switch theme on appearance change and
-		// switch split/unified layout on resize.
+		// Steady-state status update on a session must not trigger subtree remakes.
+		remakesBefore := len(tt.Remakes())
+		s.Panes[0].Status = proto.Working
+		s.Panes[0].Message = "running tests"
+		s.Status = proto.Working
+		a.syncState()
+		tt.Frame()
+		if delta := len(tt.Remakes()) - remakesBefore; delta > 2 {
+			t.Errorf("steady-state status update caused %d remakes (want <= 2): %v", delta, tt.Remakes()[remakesBefore:])
+		}
+		// Diff Viewer: loaded diff must switch theme on appearance change.
 		a.toggleSide(sideChanges)
 		tt.Frame()
 		sf := ch.files[scope+"|main.go"]
@@ -1237,12 +1256,71 @@ func TestReactivityDiagnostics(t *testing.T) {
 		if sf.d.Theme == darkDiffTheme {
 			t.Error("Diff Viewer theme did not update on light mode switch")
 		}
+		// Editor Find bar open, type, and close.
+		a.openFind()
+		tt.Frame()
+		tt.Type("main")
+		tt.Frame()
+		a.closeFind()
+		tt.Frame()
+
+		// Files tab.
 		a.toggleSide(sideFiles)
 		tt.Frame()
-		// Browser pane + Folder Picker + Palette + chained Confirmation dialog.
-		s.Panes[0].URL = proto.BlankURL
+
+		// Inline session and project rename flows.
+		a.startRename(s.ID)
+		tt.Frame()
+		a.renaming = ""
+		a.renamingSignal().Set("")
+		tt.Frame()
+		if len(a.st.Projects) > 0 {
+			a.startProjectRename(a.st.Projects[0].ID)
+			tt.Frame()
+			a.renamingProject = ""
+			a.renamingProjectSignal().Set("")
+			tt.Frame()
+		}
+
+		// Project drag insertion indicator.
+		a.projMove.host = a.local()
+		a.projMove.atSignal().Set(1)
+		tt.Frame()
+		a.projMove.host = nil
+		a.projMove.atSignal().Set(0)
+		tt.Frame()
+
+		// Ended/Archived sections open & close.
+		a.prefs.EndedOpen = true
+		a.prefs.ArchivedOpen = true
+		a.syncPrefs()
+		tt.Frame()
+		a.prefs.EndedOpen = false
+		a.syncPrefs()
+		tt.Frame()
+
+		// Browser pane + browser find bar.
+		s.Panes[0].URL = "https://example.com"
+		a.webs[s.Panes[0].ID] = &webEntry{url: "https://example.com", title: "Example"}
+		a.setFocus(s, s.Panes[0].ID)
 		a.syncModel()
 		tt.Frame()
+		a.openFind()
+		tt.Frame()
+		tt.Type("hello")
+		tt.Frame()
+		a.closeFind()
+		tt.Frame()
+
+		// Worktree dialog open & close.
+		a.wtAsk = &worktreeAsk{open: true, branch: "feat-x", host: a.local()}
+		a.wtAskSignal().Set(a.wtAsk)
+		tt.Frame()
+		a.wtAsk = nil
+		a.wtAskSignal().Set(nil)
+		tt.Frame()
+
+		// Folder Picker + Palette + chained Confirmation dialog.
 		a.picker = folderPicker{open: true, host: a.local(), list: &proto.FSList{Dir: "/tmp/demo"}}
 		a.syncPicker()
 		tt.Frame()
@@ -1286,6 +1364,8 @@ func TestReactivityDiagnostics(t *testing.T) {
 	t.Run("settings", func(t *testing.T) {
 		a := testApp(t)
 		a.ss.draft = map[string]string{}
+		a.hosts = append(a.hosts, &host{name: "devbox", conn: connReady, cfg: settings.Host{Name: "devbox", Addr: "me@devbox"}})
+		a.syncModel()
 		tt := ui.NewTester(a.settingsView, 820, 900)
 		tt.Frame()
 		for _, p := range settingsPages {
@@ -1296,6 +1376,45 @@ func TestReactivityDiagnostics(t *testing.T) {
 			a.syncModel()
 			tt.Frame()
 		}
+		// Hosts page with inline host editor open.
+		a.ss.page = "hosts"
+		a.ss.hostEdit = hostDraft{editing: "devbox", name: "devbox", addr: "me@devbox"}
+		a.syncModel()
+		tt.Frame()
+		a.ss.hostEdit = hostDraft{}
+		a.syncModel()
+		tt.Frame()
+
+		// Keyboard page shortcut recording.
+		a.ss.page = "keyboard"
+		a.ss.recording = "pane.split.right"
+		a.syncModel()
+		tt.Frame()
+		a.ss.recording = ""
+		a.syncModel()
+		tt.Frame()
+
+		// Settings search query + clear.
+		a.ss.query = "font"
+		a.syncModel()
+		tt.Frame()
+		a.ss.query = ""
+		a.syncModel()
+		tt.Frame()
+
+		// Search popup (font family) open & close.
+		a.ss.page = "terminal"
+		a.syncModel()
+		tt.Frame()
+		if m := a.ss.menus["font"]; m != nil {
+			m.open.Set(true)
+			tt.Frame()
+			m.query.Set("mono")
+			tt.Frame()
+			m.open.Set(false)
+			tt.Frame()
+		}
+
 		tt.SetDark(true)
 		tt.Frame()
 		check(t, "settings", tt)
@@ -1304,6 +1423,12 @@ func TestReactivityDiagnostics(t *testing.T) {
 	t.Run("quick", func(t *testing.T) {
 		a := testApp(t)
 		tt := ui.NewTester(a.quickView, 640, 300)
+		tt.Frame()
+		a.quick.err = "connection lost"
+		a.syncQuickView()
+		tt.Frame()
+		a.quick.err = ""
+		a.syncQuickView()
 		tt.Frame()
 		tt.SetDark(true)
 		tt.Frame()
@@ -1320,6 +1445,7 @@ func TestReactivityDiagnostics(t *testing.T) {
 		}
 		a.peek.name = "shot.png"
 		a.peek.bm = bm
+		a.syncPeek()
 		tt := ui.NewTester(a.peekView, peekMinW, 60)
 		tt.Frame()
 		tt.SetDark(true)
