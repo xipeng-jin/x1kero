@@ -841,7 +841,13 @@ func (a *App) changesSide() {
 		list := cf.list
 		ui.Column().Key("bases").Style(style.NoShrink(true), style.Padding(0, 12, 6, 12), style.Gap(6), style.Align(style.Stretch)).Children(func() {
 			if len(cf.bases) > 1 {
-				segmentedBound("base", &ch.base, &a.sideRev, cf.bases, cf.labels, true, func() { a.markSide() })
+				segmentedField("base", func() string {
+					a.sideRev.Get()
+					return ch.base
+				}, cf.bases, cf.labels, true, func(v string) {
+					ch.base = v
+					a.markSide()
+				})
 			}
 			i := max(slices.Index(cf.bases, cf.base), 0)
 			ui.Row().Style(style.Height(28), style.Gap(8), style.Align(style.Center)).Children(func() {

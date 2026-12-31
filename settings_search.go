@@ -2,7 +2,6 @@ package main
 
 import (
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -217,14 +216,13 @@ func searchResults(query string, shortcuts map[string]string) map[string][]strin
 // title, as a tint wider than it by dx on each side, and taller by dy.
 func (a *App) searchHighlight(el ui.Element, label string, dx, dy float32) {
 	t := ui.AnimateTo(func() float32 {
-		a.ss.searchRev.Get()
-		return b2f(a.ss.searchHits[label])
+		return b2f(a.ss.searchHitsSignal().Get()[label])
 	}, ui.Animation{Duration: 180 * time.Millisecond})
 
 	ui.Watch(func() string {
-		rev := a.ss.searchRev.Get()
-		if label == a.ss.searchReveal {
-			return label + "\x00" + strconv.FormatUint(rev, 10)
+		r := a.ss.searchRevealSignal().Get()
+		if label != "" && r == label {
+			return r
 		}
 		return ""
 	}, func(v, _ string) {

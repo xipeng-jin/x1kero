@@ -168,32 +168,12 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 	return trig
 }
 
-// popupBound binds a *T field (synced via rev) to popup, invoking onChange
-// when the user picks a new option.
-func popupBound[T comparable](key string, ptr *T, rev *ui.Signal[uint64], options []T, label func(T) string, width float32, onChange func()) ui.Element {
-	sig := mirror(rev, func() T { return *ptr })
+// popupField binds a reactive value reader and writer to popup.
+func popupField[T comparable](key string, read func() T, options []T, label func(T) string, width float32, write func(T)) ui.Element {
+	sig := bindSignal(read)
 	return popup(key, sig, options, label, width).OnChange(func() {
-		*ptr = sig.Peek()
-		if onChange != nil {
-			onChange()
-		}
+		write(sig.Peek())
 	})
-}
-
-// mirror is a signal of what read returns from plain app fields, for a
-// control to bind: read again whenever rev, which announces those fields'
-// changes, is bumped. With a nil rev it keeps its first value.
-func mirror[T comparable](rev *ui.Signal[uint64], read func() T) *ui.Signal[T] {
-	sig := ui.NewSignal(read())
-	if rev != nil {
-		ui.Watch(func() T {
-			rev.Get()
-			return read()
-		}, func(v, _ T) {
-			sig.Set(v)
-		})
-	}
-	return sig
 }
 
 // menuPanel styles a menu: rounded, lifted off the window.
@@ -348,12 +328,30 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 			m.reveal.Set(m.reveal.Peek() + 1)
 		})
 
-		ui.Dynamic(func() {
+		type searchOption struct {
+			opt, label string
+		}
+		itemsMemo := ui.NewMemoFunc(func() []searchOption {
 			shown, labels := filtered()
-			if len(shown) == 0 {
-				ui.Text(locales.CommonNoResults()).Style(s.FontSize(13), s.TextColor(cTextFaint), s.Padding(6, 12))
-				return
+			out := make([]searchOption, len(shown))
+			for i, o := range shown {
+				out[i] = searchOption{opt: o, label: labels[i]}
 			}
+			return out
+		}, func(a, b []searchOption) bool { return slices.Equal(a, b) })
+		selectedOpt := ui.NewMemo(func() string {
+			items := itemsMemo.Get()
+			if len(items) == 0 {
+				return ""
+			}
+			hi := min(max(m.hi.Get(), 0), len(items)-1)
+			return items[hi].opt
+		})
+		isHi := ui.NewSelector(selectedOpt)
+
+		ui.Show(func() bool { return len(itemsMemo.Get()) == 0 }, func() {
+			ui.Text(locales.CommonNoResults()).Style(s.FontSize(13), s.TextColor(cTextFaint), s.Padding(6, 12))
+		}, func() {
 			ui.ScrollView().Key("items").Style(s.MaxHeight(func() s.Length {
 				b := trig.Bounds()
 				h := size.Get().Height
@@ -361,25 +359,29 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 				listH := min(300, room-(2*menuPad+2*inset+controlH+2+menuPad))
 				return s.Px(max(listH, menuItemH))
 			})).Children(func() {
-				for i, o := range shown {
-					idx, opt, lbl := i, o, labels[i]
+				ui.For(itemsMemo, func(it searchOption) string { return it.opt }, func(it searchOption) {
+					opt, lbl := it.opt, it.label
 					row := ui.Row().Key(opt).Label(lbl)
 					row.OnHover(func(in bool) {
 						if in && m.hovered != opt {
 							m.hovered = opt
-							m.hi.Set(idx)
+							items := itemsMemo.Peek()
+							if idx := slices.IndexFunc(items, func(o searchOption) bool { return o.opt == opt }); idx >= 0 {
+								m.hi.Set(idx)
+							}
 						}
 					})
-					row.OnClick(func() { pick(idx) })
-					menuRow(row, lbl, func() bool { return opt == value() }, func() bool {
-						hi := min(max(m.hi.Get(), 0), len(shown)-1)
-						return idx == hi
+					row.OnClick(func() {
+						items := itemsMemo.Peek()
+						if idx := slices.IndexFunc(items, func(o searchOption) bool { return o.opt == opt }); idx >= 0 {
+							pick(idx)
+						}
 					})
+					menuRow(row, lbl, func() bool { return opt == value() }, func() bool { return isHi.Is(opt) })
 					ui.Watch(func() uint64 {
 						rev := m.reveal.Get()
-						hi := min(max(m.hi.Get(), 0), len(shown)-1)
-						if idx == hi {
-							return rev + 1
+						if rev > 0 && isHi.Is(opt) {
+							return rev
 						}
 						return 0
 					}, func(v, _ uint64) {
@@ -387,7 +389,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 							row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 					})
-				}
+				})
 			})
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: gap, EdgeMargin: edge, SwallowOutside: true})

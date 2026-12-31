@@ -104,9 +104,8 @@ type App struct {
 	// changed bumps that domain's alone (markSide, markLayout, …), so
 	// unrelated views keep still; syncUI, which background results
 	// (update) and actions (run) go through, bumps them all.
-	stateRev    ui.Signal[uint64]
-	sideRev     ui.Signal[uint64]
-	settingsRev ui.Signal[uint64]
+	stateRev ui.Signal[uint64]
+	sideRev  ui.Signal[uint64]
 
 	prefsStore     *ui.Store[prefs]
 	setStore       *ui.Store[settingsSnap]
@@ -250,9 +249,8 @@ func newApp() *App {
 
 func (a *App) bump(sig *ui.Signal[uint64]) { sig.Set(sig.Peek() + 1) }
 
-func (a *App) markState()    { a.bump(&a.stateRev) }
-func (a *App) markSide()     { a.bump(&a.sideRev) }
-func (a *App) markSettings() { a.syncSettingsStore(); a.bump(&a.settingsRev) }
+func (a *App) markState() { a.bump(&a.stateRev) }
+func (a *App) markSide()  { a.bump(&a.sideRev) }
 
 func (a *App) toastSignal() *ui.Signal[string] {
 	if a.toastSig == nil {
@@ -334,10 +332,9 @@ func (a *App) setWorktreeAsk(w *worktreeAsk) {
 // syncUI notifies retained views that app state may have changed.
 func (a *App) syncUI() {
 	a.syncPrefs()
-	a.syncSettingsStore()
+	a.syncSettingsState()
 	a.bump(&a.stateRev)
 	a.bump(&a.sideRev)
-	a.bump(&a.settingsRev)
 	a.syncQuickView()
 	a.syncPeek()
 	a.syncPalette()
@@ -1255,7 +1252,7 @@ func (a *App) apply(s settings.Settings, save bool) error {
 		a.syncHosts()
 	}
 	a.syncPrefs()
-	a.markSettings()
+	a.syncSettingsState()
 	a.syncQuickView()
 	a.markSide()
 	a.markState()
@@ -1331,7 +1328,7 @@ func (a *App) reloadConfig() {
 		if changed && len(problems) > 0 {
 			a.toast(locales.ToastConfigProblems(len(problems)))
 		}
-		a.markSettings()
+		a.syncSettingsState()
 	})
 }
 
@@ -1481,7 +1478,7 @@ func (a *App) cliInstallResult(fromSettings bool, msg string) {
 	if fromSettings && a.setWin != nil {
 		a.refreshAgents()
 		a.ss.toast = msg
-		a.markSettings()
+		a.syncSettingsState()
 		return
 	}
 	a.toast(msg)

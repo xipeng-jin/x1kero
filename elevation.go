@@ -252,14 +252,10 @@ func toggle(on *ui.Signal[bool]) ui.Element {
 	return sw
 }
 
-// toggleBound binds a *bool field (synced via rev) to a toggle keyed key,
-// invoking onChange when the user flips it.
-func toggleBound(key string, ptr *bool, rev *ui.Signal[uint64], onChange func()) ui.Element {
-	sig := mirror(rev, func() bool { return *ptr })
+// toggleField binds a reactive bool reader and writer to a toggle keyed key.
+func toggleField(key string, read func() bool, write func(bool)) ui.Element {
+	sig := bindSignal(read)
 	return toggle(sig).Key(key).OnChange(func() {
-		*ptr = sig.Peek()
-		if onChange != nil {
-			onChange()
-		}
+		write(sig.Peek())
 	})
 }
