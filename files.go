@@ -669,11 +669,11 @@ func (a *App) fileBody(sid, pid string) {
 				look   *look
 			}
 			ui.Watch(func() editorOptsKey {
-				a.prefsRev.Get()
+				s := a.setSt().Get().Settings
 				return editorOptsKey{
 					family: a.termFamily(),
-					size:   a.set.FontSize,
-					wrap:   a.set.WrapLines,
+					size:   s.FontSize,
+					wrap:   s.WrapLines,
 					look:   lookFor(),
 				}
 			}, func(_, _ editorOptsKey) {

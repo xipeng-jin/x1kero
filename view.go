@@ -136,13 +136,10 @@ func (a *App) view() {
 	// frame, which whole pixels turn into hops and holds, a shake as it
 	// settles. This one lands in about 13 frames, moving in every one.
 	sideProgress := ui.AnimateTo(func() float32 {
-		a.prefsRev.Get()
-		return b2f(!a.prefs.SidebarHidden)
+		return b2f(!a.prefsSt().Get().SidebarHidden)
 	}, sidebarMotion)
 	chromeMemo := ui.NewMemo(func() chrome {
-		a.prefsRev.Get()
-		a.layoutRev.Get()
-		return chromeFor(sideProgress.Get(), a.prefs.SidebarWidth, barReader.Get())
+		return chromeFor(sideProgress.Get(), a.prefsSt().Get().SidebarWidth, barReader.Get())
 	})
 	ui.Watch(chromeMemo.Get, func(ch, _ chrome) {
 		a.chrome = ch
@@ -151,12 +148,11 @@ func (a *App) view() {
 	// In a window too narrow for the right sidebar beside the cards, it gets
 	// out of their way, coming back as the window widens, unless shown anyway.
 	crowdedMemo := ui.NewMemo(func() bool {
-		a.prefsRev.Get()
-		a.layoutRev.Get()
+		p := a.prefsSt().Get()
 		winW := sizeReader.Get().Width
 		leftW := float32(0)
-		if !a.prefs.SidebarHidden {
-			leftW = a.prefs.SidebarWidth
+		if !p.SidebarHidden {
+			leftW = p.SidebarWidth
 		}
 		return winW > 0 && winW-leftW-a.rightWidth() < minCards
 	})
@@ -168,15 +164,14 @@ func (a *App) view() {
 		a.markSide()
 	})
 	rightProgress := ui.AnimateTo(func() float32 {
-		a.prefsRev.Get()
+		p := a.prefsSt().Get()
 		a.sideRev.Get()
 		crowded := crowdedMemo.Get()
-		return b2f(a.prefs.Side != "" && (!crowded || a.side.forced))
+		return b2f(p.Side != "" && (!crowded || a.side.forced))
 	}, sidebarMotion)
 	rightWMemo := ui.NewMemo(func() float32 {
 		a.stateRev.Get()
-		a.prefsRev.Get()
-		a.layoutRev.Get()
+		a.prefsSt().Get()
 		p := rightProgress.Get()
 		if a.workSession() == nil {
 			return 0
@@ -185,8 +180,7 @@ func (a *App) view() {
 		return float32(math.Round(float64(rw * min(max(p, 0), 1))))
 	})
 	rightPadMemo := ui.NewMemo(func() float32 {
-		a.prefsRev.Get()
-		a.layoutRev.Get()
+		a.prefsSt().Get()
 		right := rightWMemo.Get()
 		rw := a.rightWidth()
 		if rw <= 0 {
@@ -214,10 +208,10 @@ func (a *App) view() {
 		fileDragOver := ui.NewSignal(false)
 		canDropFiles := func() bool {
 			a.stateRev.Get()
-			a.prefsRev.Get()
+			p := a.prefsSt().Get()
 			h := a.local()
 			cf := a.confirmSignal().Get()
-			return h.conn == connReady && h.cl != nil && !a.prefs.SidebarHidden &&
+			return h.conn == connReady && h.cl != nil && !p.SidebarHidden &&
 				!a.palOpenSignal().Get() && !a.pickerOpenSignal().Get() && (cf == nil || !cf.open)
 		}
 		side := ui.Row().Style(
@@ -267,17 +261,14 @@ func (a *App) view() {
 		side.Children(func() {
 			ui.Column().Style(
 				style.Width(func() style.Length {
-					a.prefsRev.Get()
-					a.layoutRev.Get()
-					return style.Px(a.prefs.SidebarWidth)
+					return style.Px(a.prefsSt().Get().SidebarWidth)
 				}),
 				style.NoShrink(true),
 				style.Dynamic(func() style.Attr {
-					a.prefsRev.Get()
-					a.layoutRev.Get()
+					sw := a.prefsSt().Get().SidebarWidth
 					ch := chromeMemo.Get()
 					return style.Of(
-						style.Margin(0, 0, 0, ch.sideW-a.prefs.SidebarWidth),
+						style.Margin(0, 0, 0, ch.sideW-sw),
 						style.Opacity(0.4+0.6*ch.shown),
 					)
 				}),
@@ -312,15 +303,13 @@ func (a *App) view() {
 			).Children(func() {
 				ui.Column().Style(
 					style.Width(func() style.Length {
-						a.prefsRev.Get()
-						a.layoutRev.Get()
+						a.prefsSt().Get()
 						return style.Px(a.rightWidth())
 					}),
 					style.NoShrink(true),
 					style.Align(style.Stretch),
 					style.Opacity(func() float32 {
-						a.prefsRev.Get()
-						a.layoutRev.Get()
+						a.prefsSt().Get()
 						rw := a.rightWidth()
 						if rw <= 0 {
 							return 1
@@ -368,7 +357,7 @@ func (a *App) resizeHandle() {
 	// pane is a browser: its page cannot hold it while the button is down.
 	ui.DynamicOn(func() bool {
 		a.stateRev.Get()
-		a.layoutRev.Get()
+		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
 		h := ui.Box().Key("resize").Style(style.Position(style.Absolute), style.Left(-4), style.Top(0), style.Bottom(0), style.Width(9), style.Cursor(style.CursorResizeColumn))
@@ -417,7 +406,7 @@ func (a *App) onWidthDrag(h ui.Element, d widthDrag) {
 			if ev.Clicks == 2 {
 				d.reset()
 				a.savePrefs()
-				a.markLayout()
+				a.syncPrefs()
 				return
 			}
 			dragging, startX, startW = true, ev.Window.X, d.start()
@@ -428,7 +417,7 @@ func (a *App) onWidthDrag(h ui.Element, d widthDrag) {
 			}
 			*d.live = startW + d.grow*(ev.Window.X-startX)
 			d.set(*d.live)
-			a.markLayout()
+			a.syncPrefs()
 		case ui.PointerRelease, ui.PointerCancel:
 			if d.pressed != nil {
 				d.pressed.Set(false)
@@ -437,7 +426,7 @@ func (a *App) onWidthDrag(h ui.Element, d widthDrag) {
 				dragging = false
 				*d.live = 0
 				a.savePrefs()
-				a.markLayout()
+				a.syncPrefs()
 			}
 			if d.handle != "" {
 				a.handlePressUp(d.handle)
@@ -507,12 +496,10 @@ func (a *App) sidebar(barReader ui.Reader[ui.TitleBar], agoTick *ui.Signal[int])
 			ui.Spacer()
 		}
 		iconButtonFunc("hide-sidebar", func() *ui.SVG { return sidebarIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.SidebarHide(), "sidebar.toggle")
+			return a.tipLive(locales.SidebarHide(), "sidebar.toggle")
 		}, a.toggleSidebar)
 		iconButtonFunc("new-session", func() *ui.SVG { return plusIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.ActionNewSession(), "session.new")
+			return a.tipLive(locales.ActionNewSession(), "session.new")
 		}, func() { a.newSession("") })
 	})
 	// The space between and below the rows moves the window, as the top
@@ -524,7 +511,8 @@ func (a *App) sidebar(barReader ui.Reader[ui.TitleBar], agoTick *ui.Signal[int])
 	list.Children(func() {
 		ui.Dynamic(func() {
 			a.stateRev.Get()
-			a.prefsRev.Get()
+			a.prefsSt().Get()
+			a.setSt().Get()
 			n := 0  // the rows shown, for ⌘1–9 (Ctrl+1–9 elsewhere)
 			gi := 0 // the groups shown, the first of which sits higher
 			// This machine's projects first, unlabeled; then each host's,
@@ -558,8 +546,7 @@ func (a *App) sidebar(barReader ui.Reader[ui.TitleBar], agoTick *ui.Signal[int])
 			}
 		})
 		ui.Show(func() bool {
-			a.prefsRev.Get()
-			return a.set.SessionHistory
+			return a.setSt().Get().SessionHistory
 		}, func() {
 			a.endedSections()
 		})
@@ -690,12 +677,10 @@ func (a *App) groupBody(g group, gi int, moving *ui.Signal[bool], n *int, agoTic
 		return hoveredSig.Get() && a.projMove.id == ""
 	}
 	turn := ui.AnimateTo(func() float32 {
-		a.prefsRev.Get()
-		return 90 * (1 - b2f(a.prefs.Collapsed[key]))
+		return 90 * (1 - b2f(a.prefsSt().Get().Collapsed[key]))
 	}, ui.Snappy)
 	chevOp := ui.AnimateTo(func() float32 {
-		a.prefsRev.Get()
-		return b2f(isHovered() || a.prefs.Collapsed[key])
+		return b2f(isHovered() || a.prefsSt().Get().Collapsed[key])
 	}, ui.Animation{Duration: 120 * time.Millisecond})
 
 	hdr.Children(func() {
@@ -992,8 +977,7 @@ func (a *App) panesToggle(s *proto.Session, expanded bool) {
 		label = locales.SidebarHidePanes()
 	}
 	turn := ui.AnimateTo(func() float32 {
-		a.prefsRev.Get()
-		return 90 * b2f(a.prefs.Expanded[sid])
+		return 90 * b2f(a.prefsSt().Get().Expanded[sid])
 	}, ui.Snappy)
 	b := ui.ButtonBase().Key("panes").Style(
 		style.Height(18),
@@ -1234,21 +1218,18 @@ func (a *App) sessionMenu(m *ui.Menu, s *proto.Session) {
 func (a *App) sidebarFooter() {
 	ui.Row().Style(style.Height(36), style.NoShrink(true), style.Padding(0, 12, 4, 12), style.Gap(2), style.Align(style.Center)).DragWindow().Children(func() {
 		iconButtonFunc("open-project", func() *ui.SVG { return folderIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.ActionOpenProject(), "project.open")
+			return a.tipLive(locales.ActionOpenProject(), "project.open")
 		}, a.openProject)
 		iconButtonFunc("palette", func() *ui.SVG { return searchIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.ActionGoToSession(), "palette.open")
+			return a.tipLive(locales.ActionGoToSession(), "palette.open")
 		}, a.openPalette)
 		iconButtonFunc("settings", func() *ui.SVG { return gearIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.SettingsTitle(), "settings.open")
+			return a.tipLive(locales.SettingsTitle(), "settings.open")
 		}, func() { a.openSettings("") })
 		ui.Spacer()
 		ui.Dynamic(func() {
 			a.stateRev.Get()
-			a.prefsRev.Get()
+			a.setSt().Get()
 			switch a.local().conn {
 			case connReady:
 				if a.daemonStale() {

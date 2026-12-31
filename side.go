@@ -158,7 +158,7 @@ func (a *App) sideTab() string {
 func (a *App) showTab(tab string) {
 	a.prefs.Side, a.prefs.SideTab = tab, tab
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 	a.markSide()
 }
 
@@ -186,7 +186,7 @@ func (a *App) toggleSide(tab string) {
 		}
 	}
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 	a.markSide()
 }
 
@@ -202,7 +202,7 @@ func (a *App) toggleRight() {
 		a.side.forced = a.side.crowded
 	}
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 	a.markSide()
 }
 
@@ -283,7 +283,7 @@ func (a *App) rightHandle(rightFn func() float32) {
 	// pane is a browser: its page cannot hold it while the button is down.
 	ui.DynamicOn(func() bool {
 		a.stateRev.Get()
-		a.layoutRev.Get()
+		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
 		h := ui.Box().Key("resize-right").Style(
@@ -312,13 +312,12 @@ func (a *App) rightHandle(rightFn func() float32) {
 // title bar as the left sidebar's, then the tab's view.
 func (a *App) rightSidebar() {
 	tabFn := func() string {
-		a.prefsRev.Get()
+		a.prefsSt().Get()
 		a.sideRev.Get()
 		return a.sideTab()
 	}
 	tabsW := func() float32 {
-		a.prefsRev.Get()
-		a.layoutRev.Get()
+		a.prefsSt().Get()
 		w := a.rightWidth() - 10
 		if showControlsSig.Get() && a.win != nil {
 			w -= controlsW + 8
@@ -351,8 +350,7 @@ func (a *App) rightSidebar() {
 				a.tabButton(sideFiles, locales.SideFiles(), tabFn)
 				ui.Spacer()
 				iconButtonFunc("hide-right", func() *ui.SVG { return sidebarRightIcon }, func() string {
-					a.prefsRev.Get()
-					return a.tip(locales.RightSidebarHide(), "rightSidebar.toggle")
+					return a.tipLive(locales.RightSidebarHide(), "rightSidebar.toggle")
 				}, a.toggleRight)
 			})
 		})
@@ -477,8 +475,7 @@ func (a *App) sideEdge(rowWFn func() float32) {
 // room for the window's controls (controlsRoom).
 func (a *App) viewerCard(sid string, rowWFn func() float32) {
 	widthFn := func() float32 {
-		a.prefsRev.Get()
-		a.layoutRev.Get()
+		a.prefsSt().Get()
 		return a.sideWidth(rowWFn())
 	}
 	card := ui.Column().Key("side").Style(
@@ -528,15 +525,13 @@ func (a *App) viewerHeader(sid string, svg *ui.SVG, title string, dirty func() b
 // shows it.
 func (a *App) showRightButton() {
 	ui.Show(func() bool {
-		a.prefsRev.Get()
+		a.prefsSt().Get()
 		a.sideRev.Get()
-		a.layoutRev.Get()
 		a.side.barWSignal().Get()
 		return !a.rightShown()
 	}, func() {
 		iconButtonFunc("show-right", func() *ui.SVG { return sidebarRightIcon }, func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.RightSidebarShow(), "rightSidebar.toggle")
+			return a.tipLive(locales.RightSidebarShow(), "rightSidebar.toggle")
 		}, a.toggleRight)
 	})
 }
@@ -799,9 +794,12 @@ func (a *App) changesNone(cf *changesFrame) bool {
 func (a *App) changesSide() {
 	c := ui.Current()
 	var cancelPoll func()
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get() + a.prefsRev.Get()
-	}, func(_, _ uint64) {
+	ui.WatchFunc(func() struct{} {
+		a.stateRev.Get()
+		a.sideRev.Get()
+		a.setSt().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		if cancelPoll != nil {
 			cancelPoll()
 			cancelPoll = nil
@@ -819,7 +817,7 @@ func (a *App) changesSide() {
 		} else if sessionWorking(s) {
 			cancelPoll = c.After(5*time.Second, func() { a.markSide() })
 		}
-	})
+	}, nil)
 	ui.OnCleanup(func() {
 		if cancelPoll != nil {
 			cancelPoll()
@@ -829,7 +827,7 @@ func (a *App) changesSide() {
 	ui.Dynamic(func() {
 		a.stateRev.Get()
 		a.sideRev.Get()
-		a.prefsRev.Get()
+		a.setSt().Get()
 		s := a.workSession()
 		if s == nil {
 			return
@@ -895,9 +893,12 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 	ch := &a.side.changes
 
 	var cancelSync func()
-	ui.Watch(func() uint64 {
-		return a.stateRev.Get() + a.sideRev.Get() + a.prefsRev.Get()
-	}, func(_, _ uint64) {
+	ui.WatchFunc(func() struct{} {
+		a.stateRev.Get()
+		a.sideRev.Get()
+		a.setSt().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
 		if cancelSync != nil {
 			cancelSync()
 			cancelSync = nil
@@ -916,7 +917,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 				cancelSync = c.After(50*time.Millisecond, func() { a.markSide() })
 			}
 		}
-	})
+	}, nil)
 	ui.OnCleanup(func() {
 		if cancelSync != nil {
 			cancelSync()
@@ -971,7 +972,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		ui.Dynamic(func() {
 			a.stateRev.Get()
 			a.sideRev.Get()
-			a.prefsRev.Get()
+			a.setSt().Get()
 			s := a.session(sid)
 			if s == nil {
 				return
@@ -982,7 +983,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 			}
 		})
 		splitFn := func() bool {
-			a.prefsRev.Get()
+			a.setSt().Get()
 			return a.diffSplit(widthFn())
 		}
 		iconButtonFunc("layout", func() *ui.SVG {
@@ -1009,7 +1010,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 	ui.DynamicOn(func() changesViewerKey {
 		a.stateRev.Get()
 		a.sideRev.Get()
-		a.prefsRev.Get()
+		a.setSt().Get()
 		s := a.session(sid)
 		if s == nil {
 			return changesViewerKey{}
@@ -1036,7 +1037,7 @@ func (a *App) changesViewer(sid string, widthFn func() float32) {
 		rowsMemo := ui.NewMemoFunc(func() []changeRow {
 			a.stateRev.Get()
 			a.sideRev.Get()
-			a.prefsRev.Get()
+			a.setSt().Get()
 			cur := a.session(sid)
 			if cur == nil {
 				return nil
@@ -1241,14 +1242,12 @@ func (a *App) fileCollapsed(scope string, f proto.GitFile) bool {
 // wrapping them, as wrap-lines keeps.
 func (a *App) wrapButton() {
 	iconButtonFunc("wrap", func() *ui.SVG {
-		a.prefsRev.Get()
-		if a.set.WrapLines {
+		if a.setSt().Get().WrapLines {
 			return unwrapIcon
 		}
 		return wrapIcon
 	}, func() string {
-		a.prefsRev.Get()
-		if a.set.WrapLines {
+		if a.setSt().Get().WrapLines {
 			return locales.ViewerNoWrap()
 		}
 		return locales.ViewerWrap()
@@ -1350,16 +1349,16 @@ func (a *App) fileDiff(sid, scope string, f proto.GitFile, widthFn func() float3
 				}
 				ui.Watch(func() diffOptsKey {
 					a.stateRev.Get()
-					a.prefsRev.Get()
 					a.sideRev.Get()
+					s := a.setSt().Get().Settings
 					var working bool
-					if s := a.session(sid); s != nil {
-						working = sessionWorking(s)
+					if sess := a.session(sid); sess != nil {
+						working = sessionWorking(sess)
 					}
 					return diffOptsKey{
 						family:  a.termFamily(),
-						size:    a.set.FontSize,
-						wrap:    a.set.WrapLines,
+						size:    s.FontSize,
+						wrap:    s.WrapLines,
 						split:   a.diffSplit(widthFn()),
 						working: working,
 						writing: sf.writing,

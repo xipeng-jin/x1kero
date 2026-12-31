@@ -298,11 +298,11 @@ func (a *App) syncLooks() {
 func (a *App) watchWindowThemes() {
 	c := ui.Current()
 	ui.Watch(func() [2]string {
-		a.prefsRev.Get()
+		s := a.setSt().Get().Settings
 		if a.looksSig != nil {
 			a.looksSig.Get()
 		}
-		return [2]string{a.set.LightTheme, a.set.DarkTheme}
+		return [2]string{s.LightTheme, s.DarkTheme}
 	}, func(_, _ [2]string) {
 		if l := a.looks(); l != nil {
 			c.SetThemes(borderless(l.light), borderless(l.dark))

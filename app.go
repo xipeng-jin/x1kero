@@ -105,10 +105,13 @@ type App struct {
 	// unrelated views keep still; syncUI, which background results
 	// (update) and actions (run) go through, bumps them all.
 	stateRev    ui.Signal[uint64]
-	prefsRev    ui.Signal[uint64]
-	layoutRev   ui.Signal[uint64]
 	sideRev     ui.Signal[uint64]
 	settingsRev ui.Signal[uint64]
+
+	prefsStore     *ui.Store[prefs]
+	setStore       *ui.Store[settingsSnap]
+	layoutDragSig  *ui.Signal[layoutDragSnap]
+	pressHandleSig *ui.Signal[string]
 
 	toastSig     *ui.Signal[string]
 	copyTextSig  *ui.Signal[string]
@@ -248,10 +251,8 @@ func newApp() *App {
 func (a *App) bump(sig *ui.Signal[uint64]) { sig.Set(sig.Peek() + 1) }
 
 func (a *App) markState()    { a.bump(&a.stateRev) }
-func (a *App) markPrefs()    { a.syncLooks(); a.bump(&a.prefsRev) }
-func (a *App) markLayout()   { a.bump(&a.layoutRev) }
 func (a *App) markSide()     { a.bump(&a.sideRev) }
-func (a *App) markSettings() { a.bump(&a.settingsRev) }
+func (a *App) markSettings() { a.syncSettingsStore(); a.bump(&a.settingsRev) }
 
 func (a *App) toastSignal() *ui.Signal[string] {
 	if a.toastSig == nil {
@@ -332,10 +333,9 @@ func (a *App) setWorktreeAsk(w *worktreeAsk) {
 
 // syncUI notifies retained views that app state may have changed.
 func (a *App) syncUI() {
-	a.syncLooks()
+	a.syncPrefs()
+	a.syncSettingsStore()
 	a.bump(&a.stateRev)
-	a.bump(&a.prefsRev)
-	a.bump(&a.layoutRev)
 	a.bump(&a.sideRev)
 	a.bump(&a.settingsRev)
 	a.syncQuickView()
@@ -1254,7 +1254,7 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	if !slices.Equal(old.Hosts, s.Hosts) && a.win != nil {
 		a.syncHosts()
 	}
-	a.markPrefs()
+	a.syncPrefs()
 	a.markSettings()
 	a.syncQuickView()
 	a.markSide()
@@ -1904,7 +1904,7 @@ func (a *App) jumpToAttention() {
 func (a *App) toggleSidebar() {
 	a.prefs.SidebarHidden = !a.prefs.SidebarHidden
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 }
 
 // toggleSessionPanes shows or hides the panes of a split session under
@@ -1924,7 +1924,7 @@ func (a *App) toggleSessionPanes(id string) {
 		a.prefs.Expanded[id] = true
 	}
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 }
 
 func (a *App) toggleProject(id string) {
@@ -1933,7 +1933,7 @@ func (a *App) toggleProject(id string) {
 		delete(a.prefs.Collapsed, id)
 	}
 	a.savePrefs()
-	a.markPrefs()
+	a.syncPrefs()
 }
 
 // quitApp quits the app; tests set it.

@@ -455,7 +455,7 @@ func (a *App) paletteView() {
 
 		itemsMemo := ui.NewMemoFunc(func() []paletteItem {
 			a.stateRev.Get()
-			a.prefsRev.Get()
+			a.setSt().Get()
 			onlySig.Get()
 			convsSig.Get()
 			return a.filteredPaletteItems(querySig.Get())

@@ -390,7 +390,7 @@ func quickActionAllowed(id string) bool {
 // to the shell (for example Ctrl+D, which would end it).
 func (a *App) quickShortcuts() {
 	ui.Dynamic(func() {
-		a.prefsRev.Get()
+		a.setSt().Get()
 		for _, act := range actions.All {
 			if quickActionAllowed(act.ID) {
 				continue

@@ -49,15 +49,13 @@ func (a *App) gitChip(card ui.Element, pid string) {
 			style.Align(style.Center),
 			style.Shrink(8),
 			style.Dynamic(func() style.Attr {
-				a.prefsRev.Get()
 				pal := paletteFor()
-				if a.prefs.Side == sideChanges {
+				if a.prefsSt().Get().Side == sideChanges {
 					return style.Background(pal.rowHover)
 				}
 				return style.Hover(style.Background(pal.rowHover))
 			}),
 		).Label(summary).Tooltip(func() string {
-			a.prefsRev.Get()
 			return summary() + "\n" + a.tip(locales.GitShowChanges(), "changes.toggle")
 		})
 		b.Children(func() {

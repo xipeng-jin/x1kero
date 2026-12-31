@@ -79,7 +79,8 @@ func (a *App) endedSections() {
 	})
 	ui.Dynamic(func() {
 		a.stateRev.Get()
-		a.prefsRev.Get()
+		a.prefsSt().Get()
+		a.setSt().Get()
 		// Those a pane runs now show as their sessions.
 		running := map[proto.AgentSession]bool{}
 		for _, s := range a.st.Sessions {
@@ -121,7 +122,7 @@ func (a *App) endedSection(key, title string, list []hostEnded, open *bool) {
 	}
 	openSig := ui.NewSignal(*open)
 	ui.Watch(func() bool {
-		a.prefsRev.Get()
+		a.prefsSt().Get()
 		return *open
 	}, func(v, _ bool) {
 		openSig.Set(v)
@@ -146,7 +147,7 @@ func (a *App) endedSection(key, title string, list []hostEnded, open *bool) {
 		*open = !*open
 		openSig.Set(*open)
 		a.savePrefs()
-		a.markPrefs()
+		a.syncPrefs()
 	})
 	hdr.ContextMenu(func(m *ui.Menu) { a.endedSectionMenu(m, key, list) })
 	hdr.Children(func() {

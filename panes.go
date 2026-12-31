@@ -188,6 +188,7 @@ func (a *App) restoreFocus() {
 
 func (a *App) handlePressDown(key string) {
 	a.pressHandle = key
+	a.pressHandleSignal().Set(key)
 }
 
 func (a *App) handlePressUp(key string) {
@@ -195,6 +196,7 @@ func (a *App) handlePressUp(key string) {
 		return
 	}
 	a.pressHandle = ""
+	a.pressHandleSignal().Set("")
 	if !a.keepsFocus() {
 		a.restoreFocus()
 	}
@@ -305,7 +307,7 @@ func (a *App) layoutNode(barReader ui.Reader[ui.TitleBar], chromeFn func() chrom
 	}
 	ratioOf := func() float32 {
 		a.stateRev.Get()
-		a.layoutRev.Get()
+		a.layoutDragSignal().Get()
 		s := a.session(sid)
 		if s == nil {
 			return 0.5
@@ -355,7 +357,7 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 
 	ui.DynamicOn(func() bool {
 		a.stateRev.Get()
-		a.layoutRev.Get()
+		a.pressHandleSignal().Get()
 		return a.keepsFocus()
 	}, func(keep bool) {
 		var d ui.Element
@@ -409,7 +411,7 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 				if ev.Clicks == 2 {
 					l.Ratio = 0.5
 					a.saveLayout(s)
-					a.markLayout()
+					a.syncLayoutDrag()
 					return
 				}
 				dragging = true
@@ -436,7 +438,7 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 				if size > 0 {
 					a.layoutDrag.ratio = startRatio + float64(delta/size)
 					l.Ratio = math.Min(math.Max(a.layoutDrag.ratio, proto.MinRatio), proto.MaxRatio)
-					a.markLayout()
+					a.syncLayoutDrag()
 				}
 			case ui.PointerRelease, ui.PointerCancel:
 				pressed.Set(false)
@@ -444,7 +446,7 @@ func (a *App) divider(sid, path string, isRow bool, key string) {
 					dragging = false
 					a.layoutDrag.session, a.layoutDrag.split = "", ""
 					a.saveLayout(s)
-					a.markLayout()
+					a.syncLayoutDrag()
 				}
 				a.handlePressUp(key)
 			}
@@ -473,8 +475,8 @@ func (a *App) paneCard(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome,
 		return cur != nil && a.focusOf(cur) == pid
 	}
 	dimsFn := func() bool {
-		a.prefsRev.Get()
-		return multi && kind != proto.BrowserPane && a.set.DimUnfocused
+		dim := a.setSt().Get().DimUnfocused
+		return multi && kind != proto.BrowserPane && dim
 	}
 	bgColor := ui.AnimateColorTo(func() style.Color {
 		pal := paletteFor()
@@ -975,13 +977,12 @@ func (a *App) paneHeader(sid, pid string, f paneFrame) {
 	}
 	titleFn := func() string {
 		a.stateRev.Get()
-		a.prefsRev.Get()
 		s := a.session(sid)
 		if s == nil {
 			return ""
 		}
 		if !f.multi {
-			return s.DisplayName(a.set.SessionName)
+			return s.DisplayName(a.setSt().Get().SessionName)
 		}
 		if p := s.PaneByID(pid); p != nil {
 			return p.PaneName()
@@ -1074,12 +1075,10 @@ func (a *App) sidebarButtons(barReader ui.Reader[ui.TitleBar], chromeFn func() c
 			}),
 		).Children(func() {
 			iconButtonFunc("show-sidebar", func() *ui.SVG { return sidebarIcon }, func() string {
-				a.prefsRev.Get()
-				return a.tip(locales.SidebarShow(), "sidebar.toggle")
+				return a.tipLive(locales.SidebarShow(), "sidebar.toggle")
 			}, a.toggleSidebar)
 			iconButtonFunc("new-session-2", func() *ui.SVG { return plusIcon }, func() string {
-				a.prefsRev.Get()
-				return a.tip(locales.ActionNewSession(), "session.new")
+				return a.tipLive(locales.ActionNewSession(), "session.new")
 			}, func() { a.newSession("") })
 		})
 	})
@@ -1100,12 +1099,10 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 	ui.Row().Key("controls").Style(style.Gap(0), style.Align(style.Center), style.Opacity(op.Get)).Children(func() {
 		ui.Show(func() bool { return show() || op.Get() > 0 }, func() {
 			iconButtonFunc("split-r", func() *ui.SVG { return splitRightIcon }, func() string {
-				a.prefsRev.Get()
-				return a.tip(locales.ActionSplitRight(), "pane.split.right")
+				return a.tipLive(locales.ActionSplitRight(), "pane.split.right")
 			}, func() { a.splitPane(a.session(sid), pid, "right") })
 			iconButtonFunc("split-d", func() *ui.SVG { return splitDownIcon }, func() string {
-				a.prefsRev.Get()
-				return a.tip(locales.ActionSplitDown(), "pane.split.down")
+				return a.tipLive(locales.ActionSplitDown(), "pane.split.down")
 			}, func() { a.splitPane(a.session(sid), pid, "down") })
 			if multi {
 				zoom := func() { a.zoomPane(a.session(sid), pid) }
@@ -1117,16 +1114,14 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 					return zoomIcon
 				}, func() string {
 					a.stateRev.Get()
-					a.prefsRev.Get()
 					if s := a.session(sid); s != nil && s.Zoomed == pid {
-						return a.tip(locales.PaneShowAll(), "pane.zoom")
+						return a.tipLive(locales.PaneShowAll(), "pane.zoom")
 					}
-					return a.tip(locales.ActionZoomPane(), "pane.zoom")
+					return a.tipLive(locales.ActionZoomPane(), "pane.zoom")
 				}, zoom)
 				ui.Show(func() bool { return !unsavedFn() }, func() {
 					iconButtonFunc("close", func() *ui.SVG { return closeIcon }, func() string {
-						a.prefsRev.Get()
-						return a.tip(locales.PaneClose(), "pane.close")
+						return a.tipLive(locales.PaneClose(), "pane.close")
 					}, closePane)
 				})
 			}
@@ -1134,8 +1129,7 @@ func (a *App) paneControls(sid, pid string, show func() bool, multi bool) {
 	})
 	ui.Show(unsavedFn, func() {
 		closeButton("close", func() string {
-			a.prefsRev.Get()
-			return a.tip(locales.PaneClose(), "pane.close")
+			return a.tipLive(locales.PaneClose(), "pane.close")
 		}, func() bool { return true }, closePane)
 	})
 }

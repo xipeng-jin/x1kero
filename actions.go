@@ -350,6 +350,12 @@ func (a *App) tip(title, id string) string {
 	return title
 }
 
+// tipLive is tip, subscribed to settings shortcut changes for reactive bindings.
+func (a *App) tipLive(title, id string) string {
+	a.setSt().Get()
+	return a.tip(title, id)
+}
+
 // onEditorKeys has el, an editor's element, take the keys an action takes
 // in editors (actions.EditorKeys), running it. Its own shortcut is the
 // menus', which get keys before any view: none while the user types a
