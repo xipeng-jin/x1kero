@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -38,6 +39,7 @@ type webEntry struct {
 	// The find bar's matches: a search runs off the main thread, and the
 	// last asked for wins.
 	found    mygo.FindResult
+	foundSig *ui.Signal[mygo.FindResult]
 	findSeq  int
 	findText string
 	// loads are kero browser's calls waiting for the page's load to end.
@@ -47,7 +49,15 @@ type webEntry struct {
 	iconURL string
 	// staged lays the page out unseen, for kero browser screenshot of a
 	// pane never shown, which has no size, and so no picture.
-	staged bool
+	staged   bool
+	stateSig *ui.Signal[webSnap]
+}
+
+func (e *webEntry) foundSignal() *ui.Signal[mygo.FindResult] {
+	if e.foundSig == nil {
+		e.foundSig = ui.NewSignal(e.found)
+	}
+	return e.foundSig
 }
 
 // browserUA makes the page look like Safari's on macOS: sites serve a bare
@@ -222,6 +232,7 @@ func (a *App) openBrowser(url string) {
 	at := a.focusOf(s)
 	if e := a.webs[at]; e != nil && url == "" {
 		e.focusAddress = true
+		a.syncWebs()
 		return
 	}
 	if url == "" {
@@ -236,99 +247,187 @@ func (a *App) focusAddress() {
 	if s := a.session(a.selected); s != nil {
 		if e := a.webs[a.focusOf(s)]; e != nil {
 			e.focusAddress = true
+			a.syncWebs()
 		}
 	}
 }
 
+type webBodyKey struct {
+	blank bool
+	view  *mygo.WebView
+	err   string
+}
+
 // paneBrowser is a browser pane: its toolbar, which is its header, over
-// its page; it reports whether the pane is being dragged by its toolbar.
-func (a *App) paneBrowser(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, f paneFrame) (dragging bool) {
-	e := a.ensureWeb(p)
-	ref := a.paneRef(p.ID)
-	// What the page was as the build began: the address bar, which holds
-	// the pane's handle while there is no page, may go to one as it
-	// builds, and the page then takes the handle in the next build.
-	blank := e.url == proto.BlankURL
-	var tools ui.Element
-	tools, dragging = a.browserBar(c, pal, s, p, e, f)
-	if blank && e.url != proto.BlankURL {
-		c.Invalidate()
+// its page.
+func (a *App) paneBrowser(sid, pid string, f paneFrame) {
+	p := a.paneOf(pid)
+	if p == nil {
+		return
 	}
-	ui.Box(c.Key("body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		switch {
-		case blank:
-			// Nothing to show yet: the address bar asks.
-			ui.Column(c).Fill().Center().Gap(10).Children(func() {
-				ui.Icon(c, globeIcon).Size(36, 36).TextColor(pal.textFaint)
-				ui.Text(c, locales.BrowserBlank()).FontSize(13).TextColor(pal.textMuted)
-			})
-		case e.view == nil:
-			a.message(c, pal, locales.BrowserCantShow(), e.err, "", nil)
-		default:
-			web := ui.WebView(c.Key("web"), e.view).Grow(1).Bind(ref)
-			// The page took the keyboard as it was clicked: the pane is
-			// the one the user is in.
-			if web.Hovered() && tools.PressedOutside() && a.focusOf(s) != p.ID {
-				a.setFocus(s, p.ID)
-			}
-			// The focus came to its element, from the keyboard or the
-			// app: the page takes it.
-			switch {
-			case ref.Focused(c) && !e.focused:
-				e.focused = true
-				e.view.Focus()
-				if a.focusOf(s) != p.ID {
-					a.setFocus(s, p.ID)
-				}
-			case !ref.Focused(c):
-				e.focused = false
-			}
-			if e.err != "" {
-				a.browserError(c, pal, e)
-			}
-			if a.find.pane == p.ID {
-				a.browserFind(c, pal, e)
+	e := a.ensureWeb(p)
+	tools := a.browserBar(sid, pid, e, f)
+	webHovered := ui.NewSignal(false)
+	tools.OnPressOutside(func() {
+		if webHovered.Peek() {
+			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+				a.setFocus(cur, pid)
 			}
 		}
 	})
-	return dragging
+
+	ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		ui.DynamicOn(func() webBodyKey {
+			st := e.stateSignal().Get()
+			blank := st.url == proto.BlankURL
+			k := webBodyKey{blank: blank, view: st.view}
+			if !blank && st.view == nil {
+				k.err = st.err
+			}
+			return k
+		}, func(k webBodyKey) {
+			switch {
+			case k.blank:
+				// Nothing to show yet: the address bar asks.
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+					ui.Icon(globeIcon).Style(style.Width(36), style.Height(36), style.TextColor(cTextFaint))
+					ui.Text(locales.BrowserBlank()).Style(style.FontSize(13), style.TextColor(cTextMuted))
+				})
+			case k.view == nil:
+				a.message(locales.BrowserCantShow(), k.err, "", nil)
+			default:
+				web := a.bindRef(pid, ui.WebView(k.view).Key("web").Style(style.Grow(1)))
+				web.OnHover(func(in bool) { webHovered.Set(in) })
+				ui.OnCleanup(func() { webHovered.Set(false) })
+				web.OnFocus(func(focused bool) {
+					if focused && !e.focused {
+						e.focused = true
+						k.view.Focus()
+						if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+							a.setFocus(cur, pid)
+						}
+					} else if !focused {
+						e.focused = false
+					}
+				})
+				ui.Show(func() bool {
+					return e.stateSignal().Get().err != ""
+				}, func() {
+					a.browserError(e)
+				})
+				ui.Show(func() bool {
+					return a.find.paneSignal().Get() == pid
+				}, func() {
+					a.browserFind(e)
+				})
+			}
+		})
+	})
 }
 
 // browserBar is a browser pane's header: back, forward, reload and the
 // address bar, which the pane is dragged by, then the pane's buttons. As
 // a terminal's header, it drags the window where it is empty, and keeps
 // clear of the traffic lights and the sidebar's buttons.
-func (a *App) browserBar(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, e *webEntry, f paneFrame) (ui.Element, bool) {
-	// The first button's icon starts where a header's title does.
-	h := ui.Row(c.Key("hdr")).Height(headerH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, a.headerStart(f)-6).Gap(2)
-	if h.Pressed() && !f.focused {
-		a.setFocus(s, p.ID)
-		a.focusPane(p.ID)
-	}
-	dragging := false
-	h.Children(func() {
-		if f.top && f.left {
-			a.sidebarButtons(c, pal, f.bar, f.shown)
+func (a *App) browserBar(sid, pid string, e *webEntry, f paneFrame) ui.Element {
+	c := ui.Current()
+	// Loading ends with an event, which a page that never ends loading sends
+	// late: look again meanwhile.
+	var cancelPoll func()
+	var pollLoading func()
+	pollLoading = func() {
+		if cancelPoll != nil {
+			cancelPoll()
+			cancelPoll = nil
 		}
-		navButton(c, "back", chevronLeftIcon, locales.BrowserBack(), e.back, pal, func() { e.view.Page().GoBack() })
-		navButton(c, "forward", chevronIcon, locales.BrowserForward(), e.fwd, pal, func() { e.view.Page().GoForward() })
 		if e.loading {
-			navButton(c, "stop", closeIcon, locales.BrowserStop(), true, pal, func() { e.view.Page().Stop(); e.loading = false })
-			// Loading ends with an event, which a page that never ends
-			// loading sends late: look again meanwhile.
-			c.After(500 * time.Millisecond)
-			e.syncNav()
-		} else {
-			navButton(c, "reload", reloadIcon, locales.BrowserReload(), e.view != nil && e.url != proto.BlankURL, pal, func() {
-				e.view.Page().Reload()
-				e.loading = true
+			cancelPoll = c.After(500*time.Millisecond, func() {
+				cancelPoll = nil
+				was := e.loading
+				e.syncNav()
+				if e.loading != was {
+					a.syncWebs()
+				}
+				pollLoading()
 			})
 		}
-		gap := ui.Box(c.Key("drag-l")).Width(8).Shrink(0).AlignSelf(ui.Stretch)
-		dragging = a.addressBar(c, pal, s, p, e, f.multi)
+	}
+	ui.Watch(func() bool {
+		return e.stateSignal().Get().loading
+	}, func(loading, _ bool) {
+		if loading {
+			pollLoading()
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancelPoll != nil {
+			cancelPoll()
+		}
+	})
+
+	// The first button's icon starts where a header's title does.
+	h := ui.Row().Key("hdr").Style(
+		style.Height(headerH),
+		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Gap(2),
+		style.Dynamic(func() style.Attr {
+			return style.Padding(0, 10, 0, a.headerStart(f)-6)
+		}),
+	)
+	h.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+				a.setFocus(cur, pid)
+				a.focusPane(pid)
+			}
+		}
+	})
+	h.Children(func() {
+		if f.top && f.left {
+			a.sidebarButtons(f.barReader, f.chromeFn)
+		}
+		navButton("back", chevronLeftIcon, locales.BrowserBack(), func() bool {
+			return e.stateSignal().Get().back
+		}, func() {
+			if e.view != nil {
+				e.view.Page().GoBack()
+			}
+		})
+		navButton("forward", chevronIcon, locales.BrowserForward(), func() bool {
+			return e.stateSignal().Get().fwd
+		}, func() {
+			if e.view != nil {
+				e.view.Page().GoForward()
+			}
+		})
+		ui.Show(func() bool {
+			return e.stateSignal().Get().loading
+		}, func() {
+			navButton("stop", closeIcon, locales.BrowserStop(), func() bool { return true }, func() {
+				if e.view != nil {
+					e.view.Page().Stop()
+				}
+				e.loading = false
+				a.syncWebs()
+			})
+		}, func() {
+			navButton("reload", reloadIcon, locales.BrowserReload(), func() bool {
+				st := e.stateSignal().Get()
+				return st.view != nil && st.url != proto.BlankURL
+			}, func() {
+				if e.view != nil {
+					e.view.Page().Reload()
+				}
+				e.loading = true
+				a.syncWebs()
+			})
+		})
+		gap := ui.Box().Key("drag-l").Style(style.Width(8), style.NoShrink(true), style.AlignSelf(style.Stretch))
+		a.addressBar(sid, pid, e, f)
 		// The room the address bar leaves moves the window, and zooms it
 		// on a double click.
-		rest := ui.Box(c.Key("drag")).Grow(1).MinWidth(8).AlignSelf(ui.Stretch)
+		rest := ui.Box().Key("drag").Style(style.Grow(1), style.MinWidth(8), style.AlignSelf(style.Stretch))
 		if f.top {
 			gap.DragWindow()
 			rest.DragWindow()
@@ -336,159 +435,286 @@ func (a *App) browserBar(c *ui.Context, pal *palette, s *proto.Session, p *proto
 		// The room past the address bar takes the buttons as they show.
 		// The button that shows the right sidebar sits by the pane's own,
 		// as one row of buttons.
-		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Children(func() {
-			a.paneControls(c, pal, s, p, f.showControls(dragging), f.multi)
-			if f.top && f.right {
-				a.showRightButton(c, pal)
+		ui.Row().Key("buttons").Style(style.Align(style.Center)).Children(func() {
+			a.paneControls(sid, pid, f.showControls, f.multi)
+			if f.top && f.right != nil {
+				ui.Show(f.right, a.showRightButton)
 			}
 		})
-		if f.top && f.right {
-			a.controlsRoom(c, 2)
+		if f.top && f.right != nil {
+			ui.Show(f.right, func() { a.controlsRoom(2) })
 		}
 	})
-	return h, dragging
+	return h
 }
 
 // navButton is a toolbar's button, faint while it can do nothing.
-func navButton(c *ui.Context, key string, svg *ui.SVG, label string, enabled bool, pal *palette, fn func()) {
-	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label).Disabled(!enabled)
-	switch {
-	case !enabled:
-		b.TextColor(pal.textFaint.Alpha(0.6))
-	case b.Pressed():
-		b.Background(pal.rowHover.Alpha(0.12))
-	case b.Hovered():
-		b.Background(pal.rowHover).TextColor(pal.text)
-	}
-	b.Children(func() { ui.Icon(c, svg).Size(15, 15) })
-	if enabled && b.Clicked() {
-		fn()
-	}
+func navButton(key string, svg *ui.SVG, label string, enabled func() bool, fn func()) {
+	b := ui.ButtonBase().Key(key).Style(
+		style.Width(28),
+		style.Height(26),
+		style.Radius(6),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Dynamic(func() style.Attr {
+			pal := paletteFor()
+			if !enabled() {
+				return style.TextColor(pal.textFaint.Alpha(0.6))
+			}
+			return style.Of(
+				style.TextColor(pal.textMuted),
+				style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+				style.Pressed(style.Background(pal.rowHover.Alpha(0.12))),
+			)
+		}),
+	).Label(label).Tooltip(label).Disabled(func() bool { return !enabled() })
+	b.Children(func() { ui.Icon(svg).Style(style.Width(15), style.Height(15)) })
+	b.OnClick(func() {
+		if enabled() && fn != nil {
+			fn()
+		}
+	})
 }
 
 // addressBar is where the page's URL shows, and the user types another, or
 // words to search for. With several panes, its globe is the pane's handle,
-// as a terminal's title is: it reports whether it is being dragged.
-func (a *App) addressBar(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, e *webEntry, multi bool) (dragging bool) {
-	blank := e.url == proto.BlankURL
-	// It takes the room up to a width that reads well, and leaves the
-	// rest to move the window by.
-	frame := ui.Row(c.Key("address")).Grow(100).MinWidth(120).MaxWidth(760).Height(28).Padding(0, 10, 0, 4).Gap(3).Radius(8).
-		AlignItems(ui.Center).Background(pal.chip).Cursor(ui.CursorText)
-	var in ui.Element
-	frame.Children(func() {
-		grip := ui.Row(c.Key("grip")).Size(22, 22).Radius(6).Center().Shrink(0).TextColor(pal.textFaint)
-		if multi {
-			grip.Drag(paneDrag{s.ID, p.ID}).Tooltip(locales.PaneDragTip())
-			dragging = grip.Dragging()
-			switch {
-			case dragging:
-				floating(grip.Background(pal.popover), pal)
-			case grip.Hovered():
-				grip.Background(pal.rowHover).TextColor(pal.textMuted).Cursor(ui.CursorGrab)
-			}
-		}
-		grip.Children(func() {
-			if icon := a.favicon(e); icon != nil && !blank {
-				ui.Image(c, icon).Size(14, 14).Radius(3)
-			} else {
-				ui.Icon(c, globeIcon).Size(13, 13)
-			}
-		})
-		in = ui.TextInputBase(c.Key("in"), &e.address).Grow(1).MinWidth(0).FontSize(12.5).
-			Placeholder(locales.BrowserAddress()).Label(locales.BrowserAddress())
-		if blank {
-			// With no page, the pane's keyboard is the address bar's.
-			in.Bind(a.paneRef(p.ID))
+// as a terminal's title is.
+func (a *App) addressBar(sid, pid string, e *webEntry, f paneFrame) {
+	addrSig := ui.NewSignal(e.address)
+	ui.Watch(func() string {
+		return e.stateSignal().Get().address
+	}, func(addr, _ string) {
+		if !e.editing {
+			addrSig.Set(addr)
 		}
 	})
-	focused := in.Focused()
-	e.editing = focused
-	glow := frame.Animate("glow", b2f(focused), 120*time.Millisecond)
-	if glow > 0 {
-		frame.Shadow(0, 0, 0, 3*glow, pal.accent.Alpha(0.3*glow))
-	}
-	if frame.Pressed() && !focused {
-		in.Focus()
-	}
-	if e.focusAddress {
-		e.focusAddress = false
-		in.Focus().SetTextSelection(0, utf8.RuneCountInString(e.address))
-		if a.focusOf(s) != p.ID {
-			a.setFocus(s, p.ID)
+
+	// It takes the room up to a width that reads well, and leaves the
+	// rest to move the window by.
+	frame := ui.Row().Key("address").Style(
+		style.Grow(100),
+		style.MinWidth(120),
+		style.MaxWidth(760),
+		style.Height(28),
+		style.Padding(0, 10, 0, 4),
+		style.Gap(3),
+		style.Radius(8),
+		style.Align(style.Center),
+		style.Background(cChip),
+		style.Cursor(style.CursorText),
+	)
+	var in *ui.TextInputElement
+	frame.Children(func() {
+		grip := ui.Row().Key("grip").Style(
+			style.Width(22),
+			style.Height(22),
+			style.Radius(6),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.NoShrink(true),
+			style.TextColor(cTextFaint),
+		)
+		if f.multi {
+			grip.Drag(paneDrag{sid, pid}).Tooltip(locales.PaneDragTip())
+			grip.OnDragging(func(d bool) { f.dragging.Set(d) })
+			grip.Style(style.Dynamic(func() style.Attr {
+				pal := paletteFor()
+				if f.dragging.Get() {
+					return style.Background(pal.popover)
+				}
+				return style.Hover(style.Background(pal.rowHover), style.TextColor(pal.textMuted), style.Cursor(style.CursorGrab))
+			}))
 		}
-	}
-	if focused && a.focusOf(s) != p.ID {
-		a.setFocus(s, p.ID)
-	}
-	if in.Submitted() && e.address != "" {
-		e.load(e.address)
-		// The page takes the keyboard, through its element, which the
-		// field gives the focus up to.
-		e.focused = false
-		a.focusPane(p.ID)
-		a.tellPage(p.ID, e)
-	}
+		grip.Children(func() {
+			ui.Show(func() bool {
+				st := e.stateSignal().Get()
+				return st.url != proto.BlankURL && st.favicon != nil
+			}, func() {
+				ui.Image(func() ui.ImageSource {
+					return e.stateSignal().Get().favicon
+				}).Style(style.Width(14), style.Height(14), style.Radius(3))
+			}, func() {
+				ui.Icon(globeIcon).Style(style.Width(13), style.Height(13))
+			})
+		})
+		in = ui.TextInputBase(addrSig).Placeholder(locales.BrowserAddress())
+		in.OnChange(func() {
+			e.address = addrSig.Peek()
+		})
+		in.OnSubmit(func() {
+			e.address = addrSig.Peek()
+			if e.address != "" {
+				e.load(e.address)
+				addrSig.Set(e.address)
+				// The page takes the keyboard, through its element, which the
+				// field gives the focus up to.
+				e.focused = false
+				a.tellPage(pid, e)
+				a.syncWebs()
+				a.focusPane(pid)
+			}
+		})
+		in.Key("in").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).Label(locales.BrowserAddress())
+		ui.Watch(func() bool {
+			return e.stateSignal().Get().url == proto.BlankURL
+		}, func(blank, _ bool) {
+			if blank {
+				// With no page, the pane's keyboard is the address bar's.
+				a.refs[pid] = in.Element
+				if a.pendingFocus == pid {
+					a.pendingFocus = ""
+					in.Focus()
+				}
+			} else if a.refs[pid] == in.Element {
+				delete(a.refs, pid)
+			}
+		})
+		ui.OnCleanup(func() {
+			if a.refs[pid] == in.Element {
+				delete(a.refs, pid)
+			}
+		})
+	})
+
+	glow := ui.AnimateTo(func() float32 { return b2f(in.Focused()) }, ui.Animation{Duration: 120 * time.Millisecond})
+	frame.Style(style.Dynamic(func() style.Attr {
+		g := glow.Get()
+		if g <= 0 {
+			return style.Attr{}
+		}
+		return style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 3 * g, Color: paletteFor().accent.Alpha(0.3 * g)})
+	}))
+	frame.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && !in.Focused() {
+			in.Focus()
+		}
+	})
+	in.OnFocus(func(focused bool) {
+		e.editing = focused
+		if focused {
+			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+				a.setFocus(cur, pid)
+			}
+		} else if e.url != proto.BlankURL {
+			e.address = e.url
+			addrSig.Set(e.address)
+		}
+	})
+	ui.Watch(func() bool {
+		return e.stateSignal().Get().focusAddress
+	}, func(want, _ bool) {
+		if want {
+			e.focusAddress = false
+			a.syncWebs()
+			in.Focus()
+			in.SetTextSelection(0, utf8.RuneCountInString(e.address))
+			if cur := a.session(sid); cur != nil && a.focusOf(cur) != pid {
+				a.setFocus(cur, pid)
+			}
+		}
+	})
 	// Escape gives the field back the page's URL, as a browser's does.
-	if frame.Shortcut(0, ui.KeyEscape) {
+	frame.OnShortcut(0, ui.KeyEscape, func() {
 		e.address = e.url
 		if e.url == proto.BlankURL {
 			e.address = ""
 		}
-	}
-	if !focused && e.url != proto.BlankURL {
-		e.address = e.url
-	}
-	return dragging
+		addrSig.Set(e.address)
+	})
 }
 
 // browserError shows why the page failed to load, over its top.
-func (a *App) browserError(c *ui.Context, pal *palette, e *webEntry) {
-	bar := ui.Row(c.Key("error")).Absolute().Top(8).Left(12).Right(12).Padding(8, 8, 8, 12).Gap(8).
-		AlignItems(ui.Center).Radius(10).Background(pal.popover)
-	floating(bar, pal).Children(func() {
-		ui.Text(c, e.err).FontSize(12.5).TextColor(pal.danger).Grow(1).MinWidth(0).Ellipsis("…").SingleLine()
-		if button(c, "retry", locales.CommonTryAgain(), "", false, pal) {
+func (a *App) browserError(e *webEntry) {
+	bar := ui.Row().Key("error").Style(
+		style.Position(style.Absolute),
+		style.Top(8),
+		style.Left(12),
+		style.Right(12),
+		style.Padding(8, 8, 8, 12),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Radius(10),
+		style.Background(cPopover),
+	)
+	floating(bar).Children(func() {
+		ui.Text(func() string {
+			return e.stateSignal().Get().err
+		}).Style(style.FontSize(12.5), style.TextColor(cDanger), style.Grow(1), style.MinWidth(0), style.Ellipsis("…"), style.SingleLine(true))
+		button("retry", locales.CommonTryAgain(), "", false, func() {
 			e.load(e.url)
-		}
-		iconButton(c, "dismiss", closeIcon, locales.FindClose(), pal, func() { e.err = "" })
+			a.syncWebs()
+		})
+		iconButton("dismiss", closeIcon, locales.FindClose(), func() {
+			e.err = ""
+			a.syncWebs()
+		})
 	})
 }
 
 // browserFind is the find bar over a browser's page, as over a terminal.
-func (a *App) browserFind(c *ui.Context, pal *palette, e *webEntry) {
+func (a *App) browserFind(e *webEntry) {
+	c := ui.Current()
 	f := &a.find
-	if e.findText != f.query {
-		a.findInPage(e, false, false)
-	}
-	bar := ui.Row(c.Key("find")).Absolute().Top(8).Right(12).Height(36).Padding(0, 4, 0, 12).Gap(4).
-		AlignItems(ui.Center).Radius(10).Background(pal.popover).Label(locales.FindLabel())
-	floating(bar, pal).Children(func() {
-		ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)
-		in := ui.TextInputBase(c.Key("q"), &f.query).Width(180).FontSize(13).Placeholder(locales.FindPlaceholder()).Bind(&f.input)
-		if f.focus {
-			f.focus = false
-			in.Focus().SetTextSelection(0, utf8.RuneCountInString(f.query))
+	qSig := f.querySignal()
+	ui.Watch(qSig.Get, func(q, _ string) {
+		if e.findText != q {
+			a.findInPage(e, false, false)
 		}
-		if in.Submitted() {
-			a.findInPage(e, true, c.Modifiers()&ui.Shift != 0)
-		}
-		count := ""
-		switch {
-		case f.query == "":
-		case e.found.Matches == 0:
-			count = locales.FindNoMatches()
-		default:
-			count = locales.FindCount(itoa(e.found.Active), itoa(e.found.Matches))
-		}
-		ui.Text(c, count).FontSize(12).FontFeatures("tnum").TextColor(pal.textFaint).SingleLine().MinWidth(56).TextAlign(ui.End).Margin(0, 4, 0, 0)
-		iconButton(c, "previous", chevronUpIcon, a.tip(locales.ActionFindPrevious(), "find.previous"), pal, func() { a.findInPage(e, true, true) })
-		iconButton(c, "next", chevronDownIcon, a.tip(locales.ActionFindNext(), "find.next"), pal, func() { a.findInPage(e, true, false) })
-		iconButton(c, "close", closeIcon, locales.FindClose(), pal, func() { a.defer_(a.closeFind) })
 	})
-	if bar.Shortcut(0, ui.KeyEscape) {
-		a.defer_(a.closeFind)
-	}
+	bar := ui.Row().Key("find").Style(
+		style.Position(style.Absolute),
+		style.Top(8),
+		style.Right(12),
+		style.Height(36),
+		style.Padding(0, 4, 0, 12),
+		style.Gap(4),
+		style.Align(style.Center),
+		style.Radius(10),
+		style.Background(cPopover),
+	).Label(locales.FindLabel())
+	floating(bar).Children(func() {
+		ui.Icon(searchIcon).Style(style.Width(13), style.Height(13), style.TextColor(cTextMuted), style.NoShrink(true))
+		in := ui.TextInputBase(qSig).Placeholder(locales.FindPlaceholder())
+		in.OnChange(func() {
+			f.query = qSig.Peek()
+			a.findInPage(e, false, false)
+		})
+		in.OnSubmit(func() {
+			a.findInPage(e, true, c.Modifiers()&ui.Shift != 0)
+		})
+		in.Key("q").AutoFocus().Style(style.Width(180), style.FontSize(13))
+		f.input = in
+		ui.OnCleanup(func() {
+			if f.input == in {
+				f.input = nil
+			}
+		})
+		ui.Watch(f.focusSignal().Get, func(_, _ uint64) {
+			if f.focus {
+				f.focus = false
+				in.Focus()
+				in.SetTextSelection(0, utf8.RuneCountInString(f.query))
+			}
+		})
+		ui.Text(func() string {
+			q := qSig.Get()
+			found := e.foundSignal().Get()
+			switch {
+			case q == "":
+				return ""
+			case found.Matches == 0:
+				return locales.FindNoMatches()
+			default:
+				return locales.FindCount(itoa(found.Active), itoa(found.Matches))
+			}
+		}).Style(style.FontSize(12), style.FontFeatures("tnum"), style.TextColor(cTextFaint), style.SingleLine(true), style.MinWidth(56), style.TextAlign(style.End), style.Margin(0, 4, 0, 0))
+		iconButton("previous", chevronUpIcon, a.tip(locales.ActionFindPrevious(), "find.previous"), func() { a.findInPage(e, true, true) })
+		iconButton("next", chevronDownIcon, a.tip(locales.ActionFindNext(), "find.next"), func() { a.findInPage(e, true, false) })
+		iconButton("close", closeIcon, locales.FindClose(), func() { a.closeFind() })
+	})
+	bar.OnShortcut(0, ui.KeyEscape, func() {
+		a.closeFind()
+	})
 }
 
 // findInPage searches the page for the find bar's query, off the main
@@ -503,6 +729,7 @@ func (a *App) findInPage(e *webEntry, next, back bool) {
 	seq, page := e.findSeq, e.view.Page()
 	if q == "" {
 		e.found = mygo.FindResult{}
+		e.foundSignal().Set(e.found)
 		go page.StopFindInPage()
 		return
 	}
@@ -511,6 +738,7 @@ func (a *App) findInPage(e *webEntry, next, back bool) {
 		a.update(func() {
 			if err == nil && e.findSeq == seq {
 				e.found = res
+				e.foundSignal().Set(res)
 			}
 		})
 	}()

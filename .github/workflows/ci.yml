@@ -4,46 +4,179 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
-    name: Test
+  lint:
+    name: Lint, vet, and cross-compile
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test ./internal/...
-      - name: Build for every platform
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet all platforms and build tags
         run: |
           set -eu
-          for os in linux darwin windows; do
-            GOOS=$os go build ./...
-          done
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/kero-server
-      - name: Check the install scripts
+          go vet ./...
+          go vet -tags e2e .
+          go vet -tags mygo_noinspector ./...
+          GOOS=darwin go vet ./...
+          GOOS=windows go vet ./...
+      - name: MyGo 1.0 static checks
         run: |
+          set -eu
+          go tool mygo vet .
+          out="$(go tool mygo migrate-ui .)"
+          echo "$out"
+          test "$out" = "nothing to migrate"
+          go tool mygo i18n check -generated
+      - name: Cross-compile all desktop and server targets
+        run: |
+          set -eu
+          for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64 windows/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            echo "=== Building $os/$arch ==="
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build ./...
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags mygo_noinspector -o /dev/null .
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags e2e -o /dev/null .
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -o /dev/null ./cmd/kero-server
+          done
+      - name: Check install and build scripts
+        run: |
+          set -eu
           sh -n scripts/install-server.sh
           sh -n scripts/build-server.sh
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/install-server.ps1), [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }'
 
-  windows-home-test:
-    name: Windows home guard
-    runs-on: windows-latest
+  test-linux:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux amd64, runner: ubuntu-latest, race: true }
+          - { name: Linux arm64, runner: ubuntu-24.04-arm, race: false }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Test home guard
-        run: go test -p 2 ./internal/daemon -run '^TestChangeableRefusesTheHome$' -count=1 -timeout 5m
+      - name: Cache MyGo native libraries
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/mygo/natives
+          key: mygo-natives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+      - name: Run full test suite with race detector
+        if: matrix.race
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: go test -race -count=1 -timeout 20m ./...
+      - name: Run full test suite
+        if: "!matrix.race"
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: go test -count=1 -timeout 20m ./...
+
+  # Combines macOS race tests and unsigned desktop packaging on a single macOS
+  # runner so concurrent runs stay within hosted macOS runner capacity.
+  macos:
+    name: Test and package (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Cache MyGo native libraries
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/mygo/natives
+          key: mygo-natives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+      - name: Run full test suite with race detector
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          mkdir -p /private/tmp/kero-ci
+          TMPDIR=/private/tmp/kero-ci go test -race -count=1 -timeout 20m ./...
+      - name: Build macOS desktop packages
+        run: go tool mygo build -platform "darwin/arm64,darwin/amd64" -sign - -skip-notarize -skip-dmg
+
+  test-windows:
+    name: Test (Windows amd64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Cache MyGo native libraries
+        uses: actions/cache@v6
+        with:
+          path: ~/AppData/Local/mygo/natives
+          key: mygo-natives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+      - name: Run Windows-compatible internal packages and home guard
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          go test -count=1 -timeout 15m ./internal/actions ./internal/adblock ./internal/client ./internal/clilink ./internal/detach ./internal/detect ./internal/heapdump ./internal/proto ./internal/service ./internal/shell ./internal/tailscale ./internal/update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -p 2 ./internal/daemon -run '^TestChangeableRefusesTheHome$' -count=1 -timeout 5m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run desktop UI and Windows root tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Skip pre-existing root tests that hardcode POSIX paths, POSIX modes,
+          # or Unix-domain socket expectations so all MyGo 1.0 UI and Windows
+          # tests stay enforced on every PR.
+          $skip = '^(TestSplitRightWithoutSessionStartsOne|TestNewSessionKeepsAnUnlookableCustomDirectory|TestEditComesBackToItsOwnDiff|TestEditorSessionCloseGuardMultiEditorsDiffViewerAndConfirmations|TestFilesClickDoubleClickAndNewFileOpenEditorPane|TestRenameSyncsEditorPanesAndRefreshesLanguage|TestEditorPaneEditsAreBackedUp|TestEditorPaneDiffViewerCoexistence|TestChangesViewerSavesItsOwnList|TestEditOfAPaneGoneStaysBackedUp|TestFilesTab|TestEditorPaneEdits|TestUnsavedOutlastQuit|TestFilesTabChanges|TestDragFileIntoPane|TestDragChangeIntoPane|TestFilesRowMenu|TestPasteImageAsPath|TestPasteImageBracketed|TestPasteImageByKeys|TestPasteImageError|TestPasteImageOtherTypes|TestRemoteImagePeekFileLink|TestProjectMenuMoves|TestThemesDir|TestImagePeek)$'
+          go test -count=1 -timeout 15m -skip $skip .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  package:
+    name: Package (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, platform: "linux/amd64,linux/arm64", flags: "" }
+          - { name: Windows, platform: "windows/amd64,windows/arm64", flags: "-skip-installer" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Cache MyGo native libraries
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/mygo/natives
+          key: mygo-natives-pkg-${{ matrix.name }}-${{ hashFiles('go.sum') }}
+      - name: Build desktop packages
+        run: go tool mygo build -platform "${{ matrix.platform }}" ${{ matrix.flags }}
 
   # The server build, built and run on each of its platforms.
   server:

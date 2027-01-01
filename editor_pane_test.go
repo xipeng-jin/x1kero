@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -198,25 +199,20 @@ func TestEditorPaneCloseAsksToSave(t *testing.T) {
 // The viewer's colors are on the card; an Editor Pane's are the same on
 // no background of their own, so that its card shows through as it dims.
 func TestCodeThemes(t *testing.T) {
-	base := &editor.Theme{Text: ui.Hex("#000000")}
+	base := &editor.Theme{Text: style.Hex("#000000")}
 	for _, pal := range []*palette{&lightPalette, &darkPalette} {
-		th := newCodeThemes(base, pal, ui.Hex("#00ff00"), ui.Hex("#ff0000"), ui.Hex("#ffff00"))
+		th := newCodeThemes(base, pal, style.Hex("#00ff00"), style.Hex("#ff0000"), style.Hex("#ffff00"))
 		if th.card.Background != pal.card {
 			t.Errorf("dark=%t: the viewer's background is %+v, want the card's", pal.dark, th.card.Background)
 		}
-		if th.clear.Background != clearBackground {
-			t.Errorf("dark=%t: an Editor Pane's background is %+v, want clearBackground", pal.dark, th.clear.Background)
+		if !th.clear.Transparent {
+			t.Errorf("dark=%t: an Editor Pane's theme is not Transparent", pal.dark)
 		}
 		bare := *th.clear
-		bare.Background = th.card.Background
+		bare.Transparent = false
 		if bare != *th.card {
-			t.Errorf("dark=%t: an Editor Pane's colors differ from the viewer's but for the background", pal.dark)
+			t.Errorf("dark=%t: an Editor Pane's colors differ from the viewer's but for Transparent", pal.dark)
 		}
-	}
-	// What keeps it clear: no alpha, so the editor paints no background,
-	// and not ui.Transparent, which the editor fills from its default theme.
-	if clearBackground.A != 0 || clearBackground == ui.Transparent {
-		t.Errorf("clearBackground = %+v", clearBackground)
 	}
 }
 
@@ -276,6 +272,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 720)
 	a.focus[s.ID] = "e1"
 	s.Focus = "e1"
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find("auth.go"); !ok {
 		t.Fatalf("Editor Pane header missing filename auth.go; texts %q", tt.Texts())
@@ -295,8 +292,8 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	if !ok {
 		t.Fatal("missing auth.go")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
 	tt.Frame()
 	if s.Panes[1].Preview {
 		t.Fatal("double-clicking filename did not pin Preview Editor Pane")
@@ -316,6 +313,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	// Unsaved indicator shows on Close button even when unfocused in multi-pane mode.
 	a.focus[s.ID] = "a"
 	s.Focus = "a"
+	a.syncModel()
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// edited\n"})
 	tt.Frame()
 	if !tt.HasText(locales.ViewerUnsaved()) {
@@ -326,6 +324,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	a.focus[s.ID] = "e1"
 	s.Focus = "e1"
 	fv.gone = true
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find(locales.ChangesOpenFile()); ok {
 		t.Error("Open in Default App shown when file is gone")
@@ -345,6 +344,7 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	s.Layout = nil
 	s.Focus = "e1"
 	a.focus[s.ID] = "e1"
+	a.syncModel()
 	tt.Frame()
 	if _, ok := tt.Find(a.tip(locales.ActionZoomPane(), "pane.zoom")); ok {
 		t.Error("sole Editor Pane showed Zoom button")
@@ -356,8 +356,8 @@ func TestEditorPaneHeaderAndDoubleClickPin(t *testing.T) {
 	if !ok {
 		t.Fatal("sole Editor Pane missing auth.go")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
 	tt.Frame()
 	if s.Panes[0].Preview {
 		t.Fatal("double-clicking sole Preview Editor Pane filename did not pin it")
@@ -451,14 +451,15 @@ func TestEditorPaneLayoutNavigationZoomAndSplit(t *testing.T) {
 	a.set.FocusFollowsMouse = true
 	a.focus[s.ID] = "a"
 	s.Focus = "a"
+	a.syncModel()
 	tt.Frame()
 	r, ok := tt.Find("auth.go")
 	if !ok {
 		t.Fatal("missing auth.go")
 	}
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
-	tt.Move(r.X+r.W/2, r.Y+100)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + 100})
 	tt.Frame()
 	if got := a.focusOf(s); got != "e1" {
 		t.Fatalf("FocusFollowsMouse left focus on %q, want e1", got)
@@ -492,16 +493,17 @@ func saveTestApp(t *testing.T) (*App, *proto.Session, *editorFile, *ui.Tester, *
 	a.local().cl = cl
 
 	var ctx *ui.Context
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		ctx = c
-		a.view(c)
+		a.view()
 	}, 1280, 720)
 	tt.Frame()
 	a.setFocus(s, "e1")
 	a.focusPane("e1")
 	tt.Frame()
 	tt.Frame()
-	if !a.paneRef("e1").FocusWithin(ctx) {
+	if !a.paneRef("e1").FocusWithin() {
 		t.Fatal("Editor Pane e1 did not receive keyboard focus")
 	}
 	return a, s, fv, tt, ctx, writes
@@ -545,7 +547,7 @@ func TestEditorPaneSave(t *testing.T) {
 }
 
 func TestEditorPaneFindAndEsc(t *testing.T) {
-	a, s, fv, tt, ctx, _ := saveTestApp(t)
+	a, s, fv, tt, _, _ := saveTestApp(t)
 	fv.st.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// SignIn signs in.\n"})
 	tt.Frame()
 
@@ -580,14 +582,14 @@ func TestEditorPaneFindAndEsc(t *testing.T) {
 	if got := a.focusOf(s); got != "e1" {
 		t.Fatalf("Esc jumped focus to %q, want e1", got)
 	}
-	if !a.paneRef("e1").FocusWithin(ctx) {
+	if !a.paneRef("e1").FocusWithin() {
 		t.Fatal("Esc moved keyboard focus out of Editor Pane e1")
 	}
 	// A second Esc with Find closed still stays in the Editor Pane.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if got := a.focusOf(s); got != "e1" || !a.paneRef("e1").FocusWithin(ctx) {
-		t.Fatalf("second Esc jumped focus out of Editor Pane: focus=%q, within=%v", got, a.paneRef("e1").FocusWithin(ctx))
+	if got := a.focusOf(s); got != "e1" || !a.paneRef("e1").FocusWithin() {
+		t.Fatalf("second Esc jumped focus out of Editor Pane: focus=%q, within=%v", got, a.paneRef("e1").FocusWithin())
 	}
 }
 
@@ -604,6 +606,7 @@ func TestEditorPaneDiffViewerCoexistence(t *testing.T) {
 	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(s.Panes[0].Git)
 	ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "pkg/diff.go", Status: "modified", Added: 1}}}
 	ch.fetched = time.Now()
+	a.syncModel()
 	tt.Frame()
 	sf := ch.files[scope+"|pkg/diff.go"]
 	if sf == nil {
@@ -653,10 +656,10 @@ func TestEditorPaneIgnoresFileDrop(t *testing.T) {
 	}
 	sx, sy := src.X+src.W/2, src.Y+src.H/2
 	dx, dy := dst.X+dst.W/2, dst.Y+120
-	tt.Press(sx, sy)
-	tt.Move(sx-20, sy)
-	tt.Move(dx, dy)
-	tt.Release(dx, dy)
+	tt.Press(ui.Point{X: sx, Y: sy}, 0)
+	tt.MoveTo(ui.Point{X: sx - 20, Y: sy})
+	tt.MoveTo(ui.Point{X: dx, Y: dy})
+	tt.Release(ui.Point{X: dx, Y: dy})
 	tt.Frame()
 	tt.Frame()
 	if got := bufferText(fv.st.Buffer); got != "package auth\n\nfunc SignIn() {}\n" || fv.st.Buffer.Modified() {

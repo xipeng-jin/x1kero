@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"kero/internal/client"
 	"kero/internal/proto"
@@ -59,7 +60,8 @@ type host struct {
 	inOrder chan struct{}
 	// busy is what the app does on the host for the user: install, update
 	// or restart.
-	busy string
+	busy      string
+	statusSig *ui.Signal[hostStatusSnap]
 }
 
 func (h *host) remote() bool { return h.name != "" }

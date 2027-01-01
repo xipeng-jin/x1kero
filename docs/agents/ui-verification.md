@@ -15,7 +15,7 @@ import _ "github.com/egoist/mygo/plugins/automation"
 ```
 
 - Only `go build -tags e2e` links it. Releases (`go tool mygo build`, CI) never set the tag, and builds without MyGo's inspector (`-tags mygo_noinspector`) leave the plugin out anyway.
-- The plugin listens only when `MYGO_AUTOMATION` names a socket path, which only the user can open. It speaks newline-delimited JSON; `mygo-automation` is its command line client.
+- When `MYGO_AUTOMATION` names a socket path, the plugin listens there; otherwise desktop `-tags e2e` builds auto-listen on a per-user discovery socket (`mygo-automation` discovers it automatically). Always set an isolated `MYGO_AUTOMATION` path when driving a test instance alongside a normal one. It speaks newline-delimited JSON; `mygo-automation` is its command line client.
 - The plugin is part of the pinned MyGo module: it adds no dependency. Keep the file free of app code.
 
 ## Setup
@@ -58,7 +58,7 @@ mygo-automation press key=maximize --settle
 mygo-automation focus 'key=text-/path/to/file.go' --settle
 ```
 
-Elements carry the keys the views give them (`c.Key`), which last across runs: prefer them to refs and coordinates.
+Elements carry the keys the views give them (`.Key`), which last across runs: prefer them to refs and coordinates.
 
 Save screenshots to `.scratch/screenshots/`, which git ignores:
 

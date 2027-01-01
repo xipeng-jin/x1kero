@@ -8,10 +8,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
-
 	"kero/internal/proto"
 
 	"kero/locales"
@@ -23,7 +23,7 @@ type paletteState struct {
 	open   bool
 	query  string
 	index  int
-	scroll ui.ScrollState
+	scroll *ui.ScrollState
 	reveal bool // the chosen item scrolls into view, once
 	// convs are the conversations the hosts' kerods remember, the last to
 	// run first, as they come; only shows them alone (Resume
@@ -56,8 +56,65 @@ type paletteItem struct {
 	top     bool   // what the query asks for outright, before any match
 }
 
+func (a *App) palOpenSignal() *ui.Signal[bool] {
+	if a.palOpenSig == nil {
+		a.palOpenSig = ui.NewSignal(a.pal.open)
+	}
+	return a.palOpenSig
+}
+
+func (a *App) palQuerySignal() *ui.Signal[string] {
+	if a.palQuerySig == nil {
+		a.palQuerySig = ui.NewSignal(a.pal.query)
+	}
+	return a.palQuerySig
+}
+
+func (a *App) palOnlySignal() *ui.Signal[bool] {
+	if a.palOnlySig == nil {
+		a.palOnlySig = ui.NewSignal(a.pal.only)
+	}
+	return a.palOnlySig
+}
+
+func (a *App) palIndexSignal() *ui.Signal[int] {
+	if a.palIndexSig == nil {
+		a.palIndexSig = ui.NewSignal(a.pal.index)
+	}
+	return a.palIndexSig
+}
+
+func (a *App) palRevealSignal() *ui.Signal[uint64] {
+	if a.palRevealSig == nil {
+		a.palRevealSig = ui.NewSignal[uint64](0)
+	}
+	return a.palRevealSig
+}
+
+func (a *App) palConvsSignal() *ui.Signal[[]hostConversation] {
+	if a.palConvsSig == nil {
+		a.palConvsSig = ui.NewSignalFunc(a.pal.convs, func(x, y []hostConversation) bool {
+			return len(x) == 0 && len(y) == 0
+		})
+	}
+	return a.palConvsSig
+}
+
+func (a *App) syncPalette() {
+	a.palQuerySignal().Set(a.pal.query)
+	a.palOnlySignal().Set(a.pal.only)
+	a.palIndexSignal().Set(a.pal.index)
+	a.palConvsSignal().Set(a.pal.convs)
+	if a.pal.reveal {
+		a.pal.reveal = false
+		a.palRevealSignal().Set(a.palRevealSignal().Peek() + 1)
+	}
+	a.palOpenSignal().Set(a.pal.open)
+}
+
 func (a *App) openPalette() {
-	a.pal = paletteState{open: true, reveal: true, gen: a.pal.gen + 1}
+	a.pal = paletteState{open: true, reveal: true, gen: a.pal.gen + 1, scroll: ui.NewScrollState()}
+	a.syncPalette()
 	a.loadConversations()
 }
 
@@ -65,6 +122,7 @@ func (a *App) openPalette() {
 func (a *App) openConversations() {
 	a.openPalette()
 	a.pal.only = true
+	a.syncPalette()
 }
 
 // loadConversations asks every host's kerod for the conversations it
@@ -89,6 +147,7 @@ func (a *App) loadConversations() {
 					a.pal.convs = append(a.pal.convs, hostConversation{h, cv})
 				}
 				slices.SortStableFunc(a.pal.convs, func(x, y hostConversation) int { return cmp.Compare(y.Updated, x.Updated) })
+				a.palConvsSignal().Set(slices.Clone(a.pal.convs))
 			})
 		}()
 	}
@@ -303,15 +362,12 @@ func keywords(query, words string) int {
 	return score
 }
 
-func (a *App) paletteView(c *ui.Context, pal *palette) {
-	if !a.pal.open {
-		return
-	}
+func (a *App) filteredPaletteItems(query string) []paletteItem {
 	var items []paletteItem
 	for _, it := range a.paletteItems() {
-		sc := fuzzy(a.pal.query, it.title+" "+it.detail)
-		sc = max(sc, keywords(a.pal.query, it.words))
-		if t := fuzzy(a.pal.query, it.title); t >= 0 {
+		sc := fuzzy(query, it.title+" "+it.detail)
+		sc = max(sc, keywords(query, it.words))
+		if t := fuzzy(query, it.title); t >= 0 {
 			sc = max(sc, t+50)
 		}
 		if it.top {
@@ -323,170 +379,382 @@ func (a *App) paletteView(c *ui.Context, pal *palette) {
 		it.score = sc
 		items = append(items, it)
 	}
-	if a.pal.query != "" {
+	if query != "" {
 		slices.SortStableFunc(items, func(x, y paletteItem) int { return y.score - x.score })
 	}
-	a.pal.index = min(max(a.pal.index, 0), max(len(items)-1, 0))
-
-	var chosen func()
-	label, placeholder, none := locales.PaletteLabel(), locales.PalettePlaceholder(), locales.PaletteNoMatches()
-	if a.pal.only {
-		label, placeholder = locales.PaletteConversationsLabel(), locales.PaletteConversationsPlaceholder()
-		if a.pal.query == "" {
-			none = locales.PaletteNoConversations()
-		}
-	}
-	ui.DialogBase(c.Key("palette"), &a.pal.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.overlay).Justify(ui.Start).Padding(84, 0, 0, 0)
-		floating(panel.Width(600).MaxHeight(460).Radius(14).Background(pal.popover), pal).Clip().
-			Label(label)
-		ui.Row(c).Height(50).Shrink(0).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, searchIcon).Size(16, 16).TextColor(pal.textMuted)
-			in := ui.TextInputBase(c.Key("q"), &a.pal.query).Grow(1).FontSize(15).Placeholder(placeholder).AutoFocus()
-			if in.Changed() {
-				a.pal.index, a.pal.reveal = 0, true
-			}
-			if c.Shortcut(0, ui.KeyDown) || c.Shortcut(ui.Ctrl, ui.KeyN) {
-				a.pal.index, a.pal.reveal = min(a.pal.index+1, len(items)-1), true
-			}
-			if c.Shortcut(0, ui.KeyUp) || c.Shortcut(ui.Ctrl, ui.KeyP) {
-				a.pal.index, a.pal.reveal = max(a.pal.index-1, 0), true
-			}
-			if (in.Submitted() || c.Shortcut(0, ui.KeyEnter)) && len(items) > 0 {
-				chosen = items[a.pal.index].run
-			}
-		})
-		list := ui.Scroll(c.Key("results")).Grow(1).MinHeight(0).Padding(6).TrackScroll(&a.pal.scroll)
-		reveal := a.pal.reveal
-		a.pal.reveal = false
-		list.Children(func() {
-			if len(items) == 0 {
-				ui.Text(c, none).FontSize(13).TextColor(pal.textFaint).Padding(12, 12).LineHeight(1.4)
-			}
-			lastKind := paletteSession
-			for i, it := range items {
-				kind := it.kind()
-				// Conversations head their group even first, as with no
-				// sessions, or they would read as sessions.
-				if (i > 0 || kind == paletteConversation) && kind != lastKind && a.pal.query == "" && !a.pal.only {
-					title := locales.PaletteCommands()
-					if kind == paletteConversation {
-						title = locales.PaletteConversations()
-					}
-					ui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(pal.textFaint).Padding(10, 10, 4, 10)
-				}
-				lastKind = kind
-				row := ui.Row(c.Key(i)).Height(38).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8)
-				if i == a.pal.index {
-					row.Background(pal.accent.Alpha(0.12))
-					if reveal {
-						row.ScrollIntoView()
-					}
-				} else if row.Hovered() {
-					row.Background(pal.rowHover)
-				}
-				if row.Clicked() {
-					chosen = it.run
-				}
-				row.Children(func() {
-					switch kind {
-					case paletteSession:
-						statusIcon(c, pal, it.session.Status, it.session.Unread, 14)
-					case paletteConversation:
-						ui.Icon(c, programIcon(&proto.Pane{Agent: it.conv.Agent})).Size(14, 14).TextColor(pal.textFaint)
-					default:
-						ui.Icon(c, returnIcon).Size(14, 14).TextColor(pal.textFaint)
-					}
-					ui.Text(c, it.title).FontSize(13.5).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(0).MaxWidth(300)
-					ui.Text(c, it.detail).FontSize(12.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if it.keys != "" {
-						kbd(c, pal, it.keys)
-					}
-				})
-			}
-		})
-	})
-	if chosen != nil {
-		a.pal.open = false
-		chosen()
-	}
-	if !a.pal.open && chosen == nil {
-		a.focusTerminal()
-	}
+	return items
 }
 
-func (a *App) confirmView(c *ui.Context, pal *palette) {
-	if a.confirm != nil && confirmDialog(c, pal, &a.confirm) {
-		a.focusTerminal()
+type paletteRow struct {
+	key    string
+	header string
+	item   paletteItem
+	idx    int
+}
+
+func buildPaletteRows(items []paletteItem, query string, only bool) []paletteRow {
+	rows := make([]paletteRow, 0, len(items)+2)
+	seen := make(map[string]int, len(items))
+	lastKind := paletteSession
+	for i, it := range items {
+		kind := it.kind()
+		// Conversations head their group even first, as with no
+		// sessions, or they would read as sessions.
+		if (i > 0 || kind == paletteConversation) && kind != lastKind && query == "" && !only {
+			title := locales.PaletteCommands()
+			if kind == paletteConversation {
+				title = locales.PaletteConversations()
+			}
+			rows = append(rows, paletteRow{key: "h:" + title, header: title, idx: -1})
+		}
+		lastKind = kind
+		var base string
+		switch kind {
+		case paletteSession:
+			base = "s:" + it.session.ID
+		case paletteConversation:
+			base = "c:" + it.conv.host.name + "\x00" + it.conv.Agent + "\x00" + it.conv.ID
+		default:
+			base = "a:" + it.title + "\x00" + it.detail
+		}
+		key := base
+		if n := seen[base]; n > 0 {
+			key = base + "\x00" + itoa(n)
+		}
+		seen[base]++
+		rows = append(rows, paletteRow{key: key, item: it, idx: i})
 	}
+	return rows
+}
+
+func (a *App) paletteView() {
+	openSig := a.palOpenSignal()
+	var ranItem bool
+	ui.Watch(openSig.Get, func(open, prev bool) {
+		if prev && !open {
+			a.pal.open = false
+			ran := ranItem
+			ranItem = false
+			if !ran {
+				a.focusTerminal()
+			}
+		}
+	})
+
+	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+		querySig := a.palQuerySignal()
+		onlySig := a.palOnlySignal()
+		indexSig := a.palIndexSignal()
+		revealSig := a.palRevealSignal()
+		convsSig := a.palConvsSignal()
+		scroll := a.pal.scroll
+		if scroll == nil {
+			scroll = ui.NewScrollState()
+			a.pal.scroll = scroll
+		}
+
+		itemsMemo := ui.NewMemoFunc(func() []paletteItem {
+			a.stateSt().Get()
+			a.hostsSignal().Get()
+			a.setSt().Get()
+			onlySig.Get()
+			convsSig.Get()
+			return a.filteredPaletteItems(querySig.Get())
+		}, nil)
+
+		rowsMemo := ui.NewMemoFunc(func() []paletteRow {
+			return buildPaletteRows(itemsMemo.Get(), querySig.Get(), onlySig.Get())
+		}, nil)
+
+		selectedKeyMemo := ui.NewMemo(func() string {
+			rows := rowsMemo.Get()
+			items := itemsMemo.Get()
+			if len(items) == 0 {
+				return ""
+			}
+			sel := min(max(indexSig.Get(), 0), len(items)-1)
+			for _, r := range rows {
+				if r.idx == sel {
+					return r.key
+				}
+			}
+			return ""
+		})
+		isSelected := ui.NewSelector(selectedKeyMemo)
+
+		choose := func(run func()) {
+			if run == nil {
+				return
+			}
+			ranItem = true
+			a.pal.open = false
+			openSig.Set(false)
+			run()
+		}
+		chooseSelected := func() {
+			items := itemsMemo.Peek()
+			if len(items) == 0 {
+				return
+			}
+			idx := min(max(indexSig.Peek(), 0), len(items)-1)
+			choose(items[idx].run)
+		}
+		move := func(delta int) {
+			items := itemsMemo.Peek()
+			next := min(max(indexSig.Peek()+delta, 0), max(len(items)-1, 0))
+			a.pal.index = next
+			indexSig.Set(next)
+			revealSig.Set(revealSig.Peek() + 1)
+		}
+
+		label := func() string {
+			if onlySig.Get() {
+				return locales.PaletteConversationsLabel()
+			}
+			return locales.PaletteLabel()
+		}
+		placeholder := func() string {
+			if onlySig.Get() {
+				return locales.PaletteConversationsPlaceholder()
+			}
+			return locales.PalettePlaceholder()
+		}
+
+		backdrop.Style(style.Background(cOverlay), style.Justify(style.Start), style.Padding(84, 0, 0, 0))
+		panel.Key("palette").Style(
+			style.Width(600),
+			style.MaxHeight(460),
+			style.Radius(14),
+			style.Background(cPopover),
+			style.Overflow(style.Clip),
+		).Label(label)
+		floating(panel)
+
+		ui.Row().Style(style.Height(50), style.NoShrink(true), style.Padding(0, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Icon(searchIcon).Style(style.Width(16), style.Height(16), style.TextColor(cTextMuted))
+			in := ui.TextInputBase(querySig).Placeholder(placeholder)
+			in.OnChange(func() {
+				a.pal.query = querySig.Peek()
+				a.pal.index = 0
+				indexSig.Set(0)
+				revealSig.Set(revealSig.Peek() + 1)
+			})
+			in.OnSubmit(chooseSelected)
+			in.Key("q").Style(style.Grow(1), style.FontSize(15)).AutoFocus()
+		})
+		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
+		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
+		ui.Shortcut(0, ui.KeyUp, func() { move(-1) })
+		ui.Shortcut(ui.Ctrl, ui.KeyP, func() { move(-1) })
+		ui.Shortcut(0, ui.KeyEnter, chooseSelected)
+
+		ui.ScrollView().Key("results").Style(style.Grow(1), style.MinHeight(0), style.Padding(6)).TrackScroll(scroll).Children(func() {
+			ui.Show(func() bool { return len(itemsMemo.Get()) == 0 }, func() {
+				ui.Text(func() string {
+					if onlySig.Get() && querySig.Get() == "" {
+						return locales.PaletteNoConversations()
+					}
+					return locales.PaletteNoMatches()
+				}).Style(style.FontSize(13), style.TextColor(cTextFaint), style.Padding(12, 12), style.LineHeight(1.4))
+			}, func() {
+				ui.For(rowsMemo, func(r paletteRow) string { return r.key }, func(r paletteRow) {
+					if r.header != "" {
+						ui.Text(r.header).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(cTextFaint), style.Padding(10, 10, 4, 10))
+						return
+					}
+					rowKey := r.key
+					it := r.item
+					kind := it.kind()
+					row := ui.Row().Key(rowKey).Style(
+						style.Height(38),
+						style.Padding(0, 10),
+						style.Gap(10),
+						style.Align(style.Center),
+						style.Radius(8),
+						style.Dynamic(func() style.Attr {
+							pal := paletteFor()
+							if isSelected.Is(rowKey) {
+								return style.Background(pal.accent.Alpha(0.12))
+							}
+							return style.Hover(style.Background(pal.rowHover))
+						}),
+					)
+					ui.Watch(func() uint64 {
+						rev := revealSig.Get()
+						if rev > 0 && isSelected.Is(rowKey) {
+							return rev
+						}
+						return 0
+					}, func(v, _ uint64) {
+						if v > 0 {
+							row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						}
+					})
+					row.OnClick(func() { choose(it.run) })
+					row.Children(func() {
+						switch kind {
+						case paletteSession:
+							statusIcon(it.session.Status, it.session.Unread, 14)
+						case paletteConversation:
+							ui.Icon(programIcon(&proto.Pane{Agent: it.conv.Agent})).Style(style.Width(14), style.Height(14), style.TextColor(cTextFaint))
+						default:
+							ui.Icon(returnIcon).Style(style.Width(14), style.Height(14), style.TextColor(cTextFaint))
+						}
+						ui.Text(it.title).Style(style.FontSize(13.5), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true), style.MaxWidth(300))
+						ui.Text(it.detail).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+						if it.keys != "" {
+							kbd(it.keys)
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) confirmView() {
+	confirmDialog(&a.confirm, a.confirmSignal(), func() {
+		a.focusTerminal()
+	})
 }
 
 // confirmDialog asks *pending's question in c's window, and clears it once
-// answered, which it reports.
-func confirmDialog(c *ui.Context, pal *palette, pending **confirmation) bool {
-	cf := *pending
-	run, alt := false, false
-	ui.DialogBase(c.Key("confirm"), &cf.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(pal.overlay)
-		width := float32(380)
-		if cf.alt != "" {
-			width = 460 // room for a third button
+// answered, invoking onDismiss when closed without replacing *pending.
+func confirmDialog(pending **confirmation, sig *ui.Signal[*confirmation], onDismiss func()) {
+	openSig := ui.NewSignal(false)
+	var active *confirmation
+	ui.Watch(func() *confirmation {
+		cf := sig.Get()
+		if cf != nil && cf.open {
+			return cf
 		}
-		floating(panel.Width(width).Padding(22).Gap(8).Radius(14).Background(pal.popover), pal).Label(cf.title)
-		ui.Text(c, cf.title).FontSize(15).FontWeight(650).TextColor(pal.text)
-		ui.Text(c, cf.detail).FontSize(13).TextColor(pal.textMuted).LineHeight(1.4)
-		ui.Row(c).Gap(8).Justify(ui.End).Margin(14, 0, 0, 0).Children(func() {
-			if button(c, "cancel", locales.CommonCancel(), "esc", false, pal) {
+		return nil
+	}, func(cf, _ *confirmation) {
+		active = cf
+		openSig.Set(cf != nil)
+	})
+	ui.Watch(openSig.Get, func(open, prev bool) {
+		if prev && !open && active != nil {
+			cf := active
+			active = nil
+			cf.open = false
+			if *pending == cf {
+				*pending = nil
+				sig.Set(nil)
+				if onDismiss != nil {
+					onDismiss()
+				}
+			}
+		}
+	})
+
+	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(cOverlay))
+		panel.Key("confirm").Style(
+			style.Width(func() style.Length {
+				if cf := sig.Get(); cf != nil && cf.alt != "" {
+					return style.Px(460) // room for a third button
+				}
+				return style.Px(380)
+			}),
+			style.Padding(22),
+			style.Gap(8),
+			style.Radius(14),
+			style.Background(cPopover),
+		).Label(func() string {
+			if cf := sig.Get(); cf != nil {
+				return cf.title
+			}
+			return ""
+		})
+		floating(panel)
+
+		ui.DynamicOn(func() *confirmation {
+			cf := sig.Get()
+			if cf != nil && cf.open {
+				return cf
+			}
+			return nil
+		}, func(cf *confirmation) {
+			if cf == nil {
+				return
+			}
+			runAction := func(fn func()) {
 				cf.open = false
+				if *pending == cf {
+					*pending = nil
+					sig.Set(nil)
+				}
+				active = nil
+				if fn != nil {
+					fn()
+				}
+				if next := *pending; next != nil && next.open {
+					active = next
+					openSig.Set(true)
+					return
+				}
+				openSig.Set(false)
+				if onDismiss != nil {
+					onDismiss()
+				}
 			}
-			if cf.alt != "" && button(c, "alt", cf.alt, "", false, pal) {
-				alt = true
-			}
-			if defaultButton(c, "ok", cf.action, "↩", true, pal) || c.Shortcut(0, ui.KeyEnter) {
-				run = true
-			}
+
+			ui.Text(cf.title).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
+			ui.Text(cf.detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.LineHeight(1.4))
+			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Margin(14, 0, 0, 0)).Children(func() {
+				button("cancel", locales.CommonCancel(), "esc", false, func() {
+					cf.open = false
+					openSig.Set(false)
+				})
+				if cf.alt != "" {
+					button("alt", cf.alt, "", false, func() { runAction(cf.altRun) })
+				}
+				defaultButton("ok", cf.action, "↩", true, func() { runAction(cf.run) })
+			})
+			ui.Shortcut(0, ui.KeyEnter, func() { runAction(cf.run) })
 		})
 	})
-	if run {
-		cf.open = false
-		cf.run()
-	} else if alt {
-		cf.open = false
-		cf.altRun()
-	}
-	if cf.open {
-		return false
-	}
-	if *pending != cf {
-		return false
-	}
-	*pending = nil
-	return true
 }
 
 // shortcuts are the window's keys that no menu item has.
-func (a *App) shortcuts(c *ui.Context) {
-	if a.pal.open || a.picker.open || a.confirm != nil || a.wtAsk != nil {
-		return
+func (a *App) shortcuts() {
+	c := ui.Current()
+	blocked := func() bool {
+		return a.pal.open || a.picker.open || a.confirm != nil || a.wtAsk != nil ||
+			a.renaming != "" || a.renamingProject != "" || a.side.files.edit != nil
 	}
 	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 	for i, k := range keys {
-		if c.Shortcut(ui.Cmd, k) {
-			ids := a.visibleOrder()
-			if i < len(ids) {
-				a.selectSession(ids[i])
+		idx := i
+		ui.Shortcut(ui.Cmd, k, func() {
+			if blocked() {
+				return
 			}
+			ids := a.visibleOrder()
+			if idx < len(ids) {
+				a.selectSession(ids[idx])
+			}
+		})
+	}
+	ui.Shortcut(ui.Ctrl, ui.KeyTab, func() {
+		if blocked() {
+			return
 		}
-	}
-	if c.Shortcut(ui.Ctrl, ui.KeyTab) {
 		a.selectOffset(1)
-	}
-	if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) {
+	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, func() {
+		if blocked() {
+			return
+		}
 		a.selectOffset(-1)
-	}
-	if a.copyText != "" {
-		c.WriteClipboard(a.copyText)
-		c.Toast(locales.ToastCopied())
-		a.copyText = ""
-	}
+	})
+	ui.Watch(a.copyTextSignal().Get, func(text, _ string) {
+		if text != "" {
+			c.WriteClipboard(text)
+			c.Toast(locales.ToastCopied())
+			a.copyText = ""
+			a.copyTextSignal().Set("")
+		}
+	})
 }

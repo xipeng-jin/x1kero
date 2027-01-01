@@ -139,9 +139,7 @@ func (a *App) run(id string, args map[string]string) {
 	case quickAction:
 		a.toggleQuick()
 	}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.syncModel()
 }
 
 // toggleDark turns the window to the other appearance than the one it
@@ -352,18 +350,29 @@ func (a *App) tip(title, id string) string {
 	return title
 }
 
-// onEditorKeys has ref, an editor's handle, take the keys an action takes
+// tipLive is tip, subscribed to settings shortcut changes for reactive bindings.
+func (a *App) tipLive(title, id string) string {
+	a.setSt().Get()
+	return a.tip(title, id)
+}
+
+// onEditorKeys has el, an editor's element, take the keys an action takes
 // in editors (actions.EditorKeys), running it. Its own shortcut is the
 // menus', which get keys before any view: none while the user types a
 // new one in Settings, as the menus have none then.
-func (a *App) onEditorKeys(c *ui.Context, ref *ui.Handle, id string) {
-	if a.ss.recording != "" {
-		return
-	}
+func (a *App) onEditorKeys(el ui.Element, id string) {
 	act, _ := actions.Find(id)
-	if mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts)); key != ui.KeyUnknown {
-		ref.OnShortcut(c, mods, key, func() { a.run(id, nil) })
-	}
+	el.OnKey(func(ev ui.KeyEvent) bool {
+		if a.ss.recording != "" {
+			return false
+		}
+		mods, key := shortcutKey(actions.EditorKeys(act, a.set.Shortcuts))
+		if key != ui.KeyUnknown && ev.Mods == mods && ev.Key == key {
+			a.run(id, nil)
+			return true
+		}
+		return false
+	})
 }
 
 // menuShortcut shows an action's shortcut by a context menu's item.

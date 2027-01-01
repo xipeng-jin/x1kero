@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -13,36 +14,93 @@ import (
 // gitChip is a pane's branch and its changes since HEAD, after its title:
 // a click shows the Changes tab and the diffs. In a narrow pane, whose header the
 // title and its controls fill, it shows its counts alone, or nothing.
-func (a *App) gitChip(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane) {
-	g := p.Git
-	room := a.paneRef("card-" + p.ID).Bounds(c).W
-	if room > 0 && room < 320 {
-		return
-	}
-	compact := room > 0 && room < 460
-	summary := gitSummary(g)
-	// It gives up its room before the title does: its branch shrinks
-	// first, down to its counts.
-	b := ui.ButtonBase(c.Key("git")).Height(24).Padding(0, 8).Gap(5).Radius(7).AlignItems(ui.Center).Shrink(8).
-		Label(summary).Tooltip(summary + "\n" + a.tip(locales.GitShowChanges(), "changes.toggle"))
-	if b.Hovered() || a.prefs.Side == sideChanges {
-		b.Background(pal.rowHover)
-	}
-	b.Children(func() {
-		ui.Icon(c, branchIcon).Size(12, 12).TextColor(pal.textFaint).Shrink(0)
-		if compact && g.Files > 0 {
-			a.lineCounts(c, pal, g.Added, g.Removed, 12)
-			return
+func (a *App) gitChip(card ui.Element, pid string) {
+	cardSize := card.Size()
+	getGit := func() *proto.GitInfo {
+		a.stateSt().Get()
+		p := a.paneOf(pid)
+		if p == nil {
+			return nil
 		}
-		ui.Text(c, branchName(g)).FontSize(12.5).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0).MaxWidth(180)
-		if st := gitState(g.State); st != "" {
-			ui.Text(c, st).FontSize(12).TextColor(pal.attention).SingleLine().Shrink(0)
+		return p.Git
+	}
+	ui.Show(func() bool {
+		g := getGit()
+		if g == nil {
+			return false
 		}
-		a.lineCounts(c, pal, g.Added, g.Removed, 12)
+		room := cardSize.Get().Width
+		return room == 0 || room >= 320
+	}, func() {
+		summary := func() string {
+			g := getGit()
+			if g == nil {
+				return ""
+			}
+			return gitSummary(g)
+		}
+		// It gives up its room before the title does: its branch shrinks
+		// first, down to its counts.
+		b := ui.ButtonBase().Key("git").Style(
+			style.Height(24),
+			style.Padding(0, 8),
+			style.Gap(5),
+			style.Radius(7),
+			style.Align(style.Center),
+			style.Shrink(8),
+			style.Dynamic(func() style.Attr {
+				pal := paletteFor()
+				if a.prefsSt().Get().Side == sideChanges {
+					return style.Background(pal.rowHover)
+				}
+				return style.Hover(style.Background(pal.rowHover))
+			}),
+		).Label(summary).Tooltip(func() string {
+			return summary() + "\n" + a.tip(locales.GitShowChanges(), "changes.toggle")
+		})
+		b.Children(func() {
+			ui.Icon(branchIcon).Style(style.Width(12), style.Height(12), style.TextColor(cTextFaint), style.NoShrink(true))
+			ui.Show(func() bool {
+				g := getGit()
+				room := cardSize.Get().Width
+				return g != nil && room > 0 && room < 460 && g.Files > 0
+			}, func() {
+				a.lineCountsFunc(func() (int, int) {
+					if g := getGit(); g != nil {
+						return g.Added, g.Removed
+					}
+					return 0, 0
+				}, 12)
+			}, func() {
+				ui.Text(func() string {
+					if g := getGit(); g != nil {
+						return branchName(g)
+					}
+					return ""
+				}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(180))
+				ui.Show(func() bool {
+					g := getGit()
+					return g != nil && gitState(g.State) != ""
+				}, func() {
+					ui.Text(func() string {
+						if g := getGit(); g != nil {
+							return gitState(g.State)
+						}
+						return ""
+					}).Style(style.FontSize(12), style.TextColor(cAttention), style.SingleLine(true), style.NoShrink(true))
+				})
+				a.lineCountsFunc(func() (int, int) {
+					if g := getGit(); g != nil {
+						return g.Added, g.Removed
+					}
+					return 0, 0
+				}, 12)
+			})
+		})
+		b.OnClick(func() {
+			a.toggleSide(sideChanges)
+		})
 	})
-	if b.Clicked() {
-		a.defer_(func() { a.toggleSide(sideChanges) })
-	}
 }
 
 // branchName is a worktree's branch, or its commit while detached.

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
@@ -59,10 +61,9 @@ var settingsPages = []settingsPage{
 type settingsState struct {
 	page       string
 	recording  string // the action whose shortcut is being typed
-	recordRef  ui.Handle
 	filter     string // the keyboard page's search
 	query      string // the sidebar's search, of every page
-	searchRef  ui.Handle
+	searchRef  ui.Element
 	revealed   string // the query and page the search last scrolled to
 	draft      map[string]string
 	envDraft   string
@@ -90,6 +91,30 @@ type settingsState struct {
 	hostEdit        hostDraft                  // a host's, as the user edits it
 	tailnet         tailnetLook                // this machine on the tailnet, for the Hosts page
 	confirm         *confirmation              // a question, asked in this window
+	confirmSig      *ui.Signal[*confirmation]
+	searchHits      map[string]bool
+	searchReveal    string
+	groupRows       int
+	// Reactive signals backing the Settings window without a coarse rev counter.
+	pageSig         *ui.Signal[string]
+	recordingSig    *ui.Signal[string]
+	filterSig       *ui.Signal[string]
+	querySig        *ui.Signal[string]
+	foundSig        *ui.Signal[map[string][]string]
+	searchHitsSig   *ui.Signal[map[string]bool]
+	searchRevealSig *ui.Signal[string]
+	loginOpenSig    *ui.Signal[bool]
+	updatesSig      *ui.Signal[updatePrefs]
+	cliPathSig      *ui.Signal[string]
+	serviceSig      *ui.Signal[string]
+	noticeSig       *ui.Signal[string]
+	toastSig        *ui.Signal[string]
+	problemsSig     *ui.Signal[[]string]
+	envDraftSig     *ui.Signal[string]
+	hostDraftSig    *ui.Signal[hostDraft]
+	hostEditSig     *ui.Signal[hostDraft]
+	tailnetSig      *ui.Signal[tailnetLook]
+	previewSig      *ui.Signal[previewViewState]
 	// preview is the Terminal page's sample terminal, made once
 	// previewLoad, which waits for terminal.Load off the main thread,
 	// gives its result; previewText is its text, for assistive technology.
@@ -97,7 +122,8 @@ type settingsState struct {
 	previewLoad  chan error
 	previewText  string
 	previewFont  terminal.Font
-	previewTheme terminal.Theme
+	previewLight terminal.Theme
+	previewDark  terminal.Theme
 	previewError error
 }
 
@@ -110,6 +136,7 @@ func (a *App) openSettings(page string) {
 		a.ss.page = "general"
 	}
 	if a.setWin != nil {
+		a.ss.pageSignal().Set(a.ss.page)
 		a.setWin.Show()
 		a.setWin.Focus()
 		return
@@ -117,10 +144,9 @@ func (a *App) openSettings(page string) {
 	a.ss.loginOpen = mygo.App.OpenAtLogin()
 	a.refreshUpdates()
 	offUpdates := updater.OnChange(func() {
-		a.refreshUpdates()
-		if a.setWin != nil {
-			a.setWin.Invalidate()
-		}
+		a.update(func() {
+			a.refreshUpdates()
+		})
 	})
 	a.ss.draft = map[string]string{}
 	a.refreshAgents()
@@ -138,10 +164,25 @@ func (a *App) openSettings(page string) {
 			a.ss.preview = nil
 		}
 		a.ss.previewLoad, a.ss.previewText, a.ss.previewError = nil, "", nil
+		a.ss.menus = nil
+		a.ss.scrolls = nil
 		a.setWin = nil
 		a.setRecording("") // the menus take their shortcuts back
 		a.ss.query = ""
 	})
+}
+
+// commitSettings applies any pending edits to a.set and notifies the
+// Settings window.
+func (a *App) commitSettings() {
+	if !reflect.DeepEqual(a.set, a.applied) {
+		if err := a.applySettings(a.set); err != nil {
+			// The Settings window is where the change was made, and
+			// it says so there: the main window's toast is behind it.
+			a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
+		}
+	}
+	a.syncSettingsState()
 }
 
 // updatePrefs are the updater's, as last read: the page reads these, not
@@ -164,6 +205,7 @@ func (a *App) refreshUpdates() {
 
 func (a *App) refreshAgents() {
 	a.ss.cliPath = cliInstalled()
+	a.refreshSkills(time.Now(), true)
 }
 
 // refreshService asks kerod how it is, off the main thread.
@@ -172,9 +214,6 @@ func (a *App) refreshService() {
 		line := serviceLine()
 		a.update(func() {
 			a.ss.service = line
-			if a.setWin != nil {
-				a.setWin.Invalidate()
-			}
 		})
 	}()
 }
@@ -221,18 +260,56 @@ func durationWords(d time.Duration) string {
 	return locales.DurDays(int(d.Hours() / 24))
 }
 
-func (a *App) settingsView(c *ui.Context) {
-	a.looks()
-	pal := paletteFor(c)
-	c.SetTheme(borderless(c, pal))
-	if a.ss.toast != "" {
-		c.Toast(a.ss.toast)
-		a.ss.toast = ""
+func (a *App) settingsConfirmSignal() *ui.Signal[*confirmation] {
+	if a.ss.confirmSig == nil {
+		a.ss.confirmSig = ui.NewSignal(a.ss.confirm)
 	}
-	found := a.searchSettings()
-	c.OnShortcut(ui.Cmd, ui.KeyF, func() { a.ss.searchRef.Focus(c) })
-	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
-	backdrop(c, row)
+	return a.ss.confirmSig
+}
+
+func (a *App) setSettingsConfirm(cf *confirmation) {
+	a.ss.confirm = cf
+	a.settingsConfirmSignal().Set(cf)
+}
+
+func (a *App) settingsView() {
+	c := ui.Current()
+	a.watchWindowThemes()
+
+	// Deliver Settings-window toasts.
+	ui.Watch(a.ss.toastSignal().Get, func(msg, _ string) {
+		if msg != "" {
+			c.Toast(msg)
+			a.ss.toast = ""
+			a.ss.toastSignal().Set("")
+		}
+	})
+
+	// Apply direct test edits to a.set and update search hits when query,
+	// page, language, or shortcuts change.
+	ui.WatchFunc(func() struct{} {
+		a.ss.querySignal().Get()
+		a.ss.pageSignal().Get()
+		a.setSt().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
+		if !reflect.DeepEqual(a.set, a.applied) {
+			if err := a.applySettings(a.set); err != nil {
+				a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
+				a.ss.toastSignal().Set(a.ss.toast)
+			}
+		}
+		found := a.searchSettings()
+		a.ss.foundSignal().Set(found)
+		a.ss.searchHitsSignal().Set(a.ss.searchHits)
+		a.ss.searchRevealSignal().Set(a.ss.searchReveal)
+		a.ss.pageSignal().Set(a.ss.page)
+	}, nil)
+
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { a.ss.searchRef.Focus() })
+
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
+	backdrop(row)
 	row.Children(func() {
 		// Under the traffic lights on macOS; elsewhere the search starts
 		// the sidebar, centered on barMid as the page's title and the
@@ -241,111 +318,162 @@ func (a *App) settingsView(c *ui.Context) {
 		if ownControls {
 			top = barMid - (controlH+2)/2
 		}
-		ui.Column(c).Width(212).Shrink(0).Padding(top, 10, 12, 10).Gap(2).DragWindow().Children(func() {
-			a.settingsSearch(c, pal)
-			for _, p := range settingsPages {
-				if found == nil || found[p.id] != nil {
-					a.settingsNav(c, pal, p)
+		ui.Column().Style(style.Width(212), style.NoShrink(true), style.Padding(top, 10, 12, 10), style.Gap(2)).DragWindow().Children(func() {
+			a.settingsSearch()
+			ui.DynamicOn(func() string {
+				found := a.ss.foundSignal().Get()
+				var b strings.Builder
+				b.WriteString(a.setSt().Get().Language)
+				if found == nil {
+					b.WriteString(":all")
+					return b.String()
 				}
-			}
-			if found != nil && len(found) == 0 {
-				ui.Text(c, locales.CommonNoResults()).FontSize(13).TextColor(pal.textFaint).Padding(8, 10)
-			}
-			ui.Spacer(c)
-			link := ui.ButtonBase(c.Key("open-config")).Padding(6, 10).Gap(6).Radius(7).AlignItems(ui.Center).Label(locales.SettingsOpenConfigLabel())
-			fg := pal.textMuted
-			if link.Hovered() {
-				fg = pal.text
-				link.Background(pal.rowHover)
-			}
-			link.TextColor(fg).Tooltip(proto.ShortDir(settings.Path())).Children(func() {
-				ui.Icon(c, glyph("f7-chevron-left-slash-chevron-right")).Size(13, 13)
-				ui.Text(c, locales.SettingsOpenConfig()).FontSize(12.5).SingleLine()
-			})
-			if link.Clicked() {
-				a.openConfig()
-			}
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Padding(cardGap, cardGap, cardGap, 0).Children(func() {
-			card := paned(ui.Column(c).Grow(1).MinHeight(0).Radius(14).Background(pal.card), pal).Clip()
-			card.Children(func() {
-				page := settingsPages[0]
 				for _, p := range settingsPages {
-					if p.id == a.ss.page {
-						page = p
+					if found[p.id] != nil {
+						b.WriteByte(':')
+						b.WriteString(p.id)
 					}
 				}
-				// The page scrolls under its header, which macOS 27's hard
-				// scroll edge frosts it under, as System Settings does.
-				// The edge shows, as AppKit's, once content is under the bar,
-				// or while the pointer is over it.
-				if a.ss.scrolls == nil {
-					a.ss.scrolls = map[string]*ui.ScrollState{}
+				return b.String()
+			}, func(string) {
+				found := a.ss.foundSignal().Peek()
+				for _, p := range settingsPages {
+					if found == nil || found[p.id] != nil {
+						a.settingsNav(p)
+					}
 				}
-				sc := a.ss.scrolls[page.id]
-				if sc == nil {
-					sc = &ui.ScrollState{}
-					a.ss.scrolls[page.id] = sc
+				if found != nil && len(found) == 0 {
+					ui.Text(locales.CommonNoResults()).Style(style.FontSize(13), style.TextColor(cTextFaint), style.Padding(8, 10))
 				}
-				box := ui.Box(c.Key("page")).Grow(1).MinHeight(0)
-				_, py, over := box.PointerPosition()
-				edgeOn := sc.Y > 0.5 || over && py < headerH
-				box.Children(func() {
-					ui.Scroll(c.Key("page-"+page.id)).Fill().Padding(headerH+16, 24, 28, 24).ScrollbarInsets(headerH, 0, 0).TrackScroll(sc).Children(func() {
-						ui.Column(c).Gap(22).MaxWidth(620).Children(func() {
-							switch page.id {
-							case "general":
-								a.generalPage(c, pal)
-							case "appearance":
-								a.appearancePage(c, pal)
-							case "terminal":
-								a.terminalPage(c, pal)
-							case "shell":
-								a.shellPage(c, pal)
-							case "browser":
-								a.browserPage(c, pal)
-							case "notifications":
-								a.notificationsPage(c, pal)
-							case "keyboard":
-								a.keyboardPage(c, pal)
-							case "agents":
-								a.agentsPage(c, pal)
-							case "hosts":
-								a.hostsPage(c, pal)
-							case "advanced":
-								a.advancedPage(c, pal)
-							}
-						})
-					})
-					edge := ui.Box(c.Key("edge")).Absolute().Top(0).Left(0).Right(0).Height(headerH).PassThrough().
-						Material(glass.ScrollEdge{Hard: true, Background: pal.card})
-					edge.Opacity(edge.Animate("on", b2f(edgeOn), 160*time.Millisecond))
-					ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(headerH).AlignItems(ui.Center).Padding(0, 10, 0, 24).DragWindow().Children(func() {
-						ui.Text(c, page.title()).FontSize(15).FontWeight(650).TextColor(pal.text)
-						if page.experimental {
-							ui.Row(c.Key("experimental")).Height(18).Margin(0, 0, 0, 8).Padding(0, 6).Radius(5).AlignItems(ui.Center).Shrink(0).
-								Background(pal.attention.Alpha(0.14)).Children(func() {
-								ui.Text(c, locales.PageExperimental()).FontSize(11.5).FontWeight(600).TextColor(pal.attention).SingleLine()
-							})
+			})
+			ui.Spacer()
+			link := ui.ButtonBase().Key("open-config").Style(
+				style.Padding(6, 10),
+				style.Gap(6),
+				style.Radius(7),
+				style.Align(style.Center),
+				palAttr(func(pal *palette) style.Attr {
+					return style.Of(
+						style.TextColor(pal.textMuted),
+						style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+					)
+				}),
+			).Label(locales.SettingsOpenConfigLabel).Tooltip(proto.ShortDir(settings.Path()))
+			link.Children(func() {
+				ui.Icon(glyph("f7-chevron-left-slash-chevron-right")).Style(style.Width(13), style.Height(13))
+				ui.Text(func() string {
+					a.setSt().Get()
+					return locales.SettingsOpenConfig()
+				}).Style(style.FontSize(12.5), style.SingleLine(true))
+			})
+			link.OnClick(func() {
+				a.openConfig()
+				a.ss.toastSignal().Set(a.ss.toast)
+			})
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(cardGap, cardGap, cardGap, 0)).Children(func() {
+			card := paned(ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(14), style.Background(cCard))).Style(style.Overflow(style.Clip))
+			card.Children(func() {
+				ui.DynamicOn(func() string {
+					pageID := a.ss.pageSignal().Get()
+					if pageID == "" {
+						pageID = settingsPages[0].id
+					}
+					return pageID + "\x00" + a.setSt().Get().Language
+				}, func(string) {
+					page := settingsPages[0]
+					for _, p := range settingsPages {
+						if p.id == a.ss.page {
+							page = p
 						}
-						ui.Spacer(c)
-						windowControls(c, pal, a.setWin)
+					}
+					// The page scrolls under its header, which macOS 27's hard
+					// scroll edge frosts it under, as System Settings does.
+					// The edge shows, as AppKit's, once content is under the bar,
+					// or while the pointer is over it.
+					if a.ss.scrolls == nil {
+						a.ss.scrolls = map[string]*ui.ScrollState{}
+					}
+					sc := a.ss.scrolls[page.id]
+					if sc == nil {
+						sc = ui.NewScrollState()
+						a.ss.scrolls[page.id] = sc
+					}
+					overHeader := ui.NewSignal(false)
+					edgeAnim := ui.AnimateTo(func() float32 {
+						return b2f(sc.Y() > 0.5 || overHeader.Get())
+					}, ui.Animation{Duration: 160 * time.Millisecond})
+
+					box := ui.Box().Key("page").Style(style.Grow(1), style.MinHeight(0))
+					box.OnPointerMove(func(_, py float32) {
+						overHeader.Set(py < headerH)
+					}).OnHover(func(in bool) {
+						if !in {
+							overHeader.Set(false)
+						}
+					})
+					box.Children(func() {
+						ui.ScrollView().Key("page-"+page.id).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(headerH+16, 24, 28, 24)).ScrollbarInsets(style.Pad(headerH, 0, 0, 0)).TrackScroll(sc).Children(func() {
+							ui.Column().Style(style.Gap(22), style.MaxWidth(620)).Children(func() {
+								switch page.id {
+								case "general":
+									a.generalPage()
+								case "appearance":
+									a.appearancePage()
+								case "terminal":
+									a.terminalPage()
+								case "shell":
+									a.shellPage()
+								case "browser":
+									a.browserPage()
+								case "notifications":
+									a.notificationsPage()
+								case "keyboard":
+									a.keyboardPage()
+								case "agents":
+									a.agentsPage()
+								case "hosts":
+									a.hostsPage()
+								case "advanced":
+									a.advancedPage()
+								}
+							})
+						})
+						edge := ui.Box().Key("edge").Style(
+							style.Position(style.Absolute),
+							style.Top(0),
+							style.Left(0),
+							style.Right(0),
+							style.Height(headerH),
+							ui.LiveOpacity(edgeAnim),
+						).PassThrough(true)
+						edge.MaterialFunc(func() ui.Material {
+							return glass.ScrollEdge{Hard: true, Background: paletteFor().card}
+						})
+						ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(headerH), style.Align(style.Center), style.Padding(0, 10, 0, 24)).DragWindow().Children(func() {
+							ui.Text(page.title()).Style(style.FontSize(15), style.FontWeight(650), style.TextColor(cText))
+							if page.experimental {
+								ui.Row().Key("experimental").Style(
+									style.Height(18),
+									style.Margin(0, 0, 0, 8),
+									style.Padding(0, 6),
+									style.Radius(5),
+									style.Align(style.Center),
+									style.NoShrink(true),
+									style.Background(palColor(func(pal *palette) style.Color { return pal.attention.Alpha(0.14) })),
+								).Children(func() {
+									ui.Text(locales.PageExperimental()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(cAttention), style.SingleLine(true))
+								})
+							}
+							ui.Spacer()
+							windowControls(a.setWin)
+						})
 					})
 				})
 			})
 		})
 	})
-	if a.ss.confirm != nil {
-		confirmDialog(c, pal, &a.ss.confirm)
-	}
-	// The controls edit a.set: what changed applies, and saves.
-	if !reflect.DeepEqual(a.set, a.applied) {
-		if err := a.applySettings(a.set); err != nil {
-			// The Settings window is where the change was made, and
-			// it says so there: the main window's toast is behind it.
-			a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
-		}
-	}
+	confirmDialog(&a.ss.confirm, a.settingsConfirmSignal(), nil)
 }
 
 // searchSettings applies the sidebar's search: it shows a page with
@@ -353,7 +481,7 @@ func (a *App) settingsView(c *ui.Context) {
 // It returns what searchResults does.
 func (a *App) searchSettings() map[string][]string {
 	found := searchResults(a.ss.query, a.set.Shortcuts)
-	searchHits, searchReveal = nil, ""
+	a.ss.searchHits, a.ss.searchReveal = nil, ""
 	if found == nil {
 		a.ss.revealed = ""
 		return nil
@@ -368,14 +496,14 @@ func (a *App) searchSettings() map[string][]string {
 		}
 	}
 	labels := found[a.ss.page]
-	searchHits = map[string]bool{}
+	a.ss.searchHits = map[string]bool{}
 	for _, l := range labels {
-		searchHits[l] = true
+		a.ss.searchHits[l] = true
 	}
 	// The first find comes into view once for each query and page, after
 	// which the page scrolls as the user likes.
 	if at := a.ss.query + "\x00" + a.ss.page; len(labels) > 0 && a.ss.revealed != at {
-		a.ss.revealed, searchReveal = at, labels[0]
+		a.ss.revealed, a.ss.searchReveal = at, labels[0]
 	}
 	return found
 }
@@ -383,300 +511,472 @@ func (a *App) searchSettings() map[string][]string {
 // settingsSearch is the sidebar's search field, which finds settings in
 // every page by their labels, their keys in the configuration file, and
 // words for them.
-func (a *App) settingsSearch(c *ui.Context, pal *palette) {
-	var in ui.Element
-	frame := ui.Row(c.Key("search")).Cursor(ui.CursorText).Margin(0, 0, 10, 0)
+func (a *App) settingsSearch() {
+	querySig := a.ss.querySignal()
+	var in *ui.TextInputElement
+	frame := ui.Row().Key("search").Style(style.Cursor(style.CursorText), style.Margin(0, 0, 10, 0))
 	frame.Children(func() {
-		ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textFaint).Shrink(0)
-		in = ui.TextInputBase(c.Key("in"), &a.ss.query).Bind(&a.ss.searchRef).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).FontSize(13).
-			Placeholder(locales.CommonSearch()).Label(locales.SettingsSearchLabel())
-		in.OnShortcut(0, ui.KeyEscape, func() { a.ss.query = "" })
-		if a.ss.query != "" {
-			x := ui.ButtonBase(c.Key("clear")).Size(16, 16).Radius(8).Center().Shrink(0).Label(locales.SettingsClearSearch()).
-				Background(pal.textFaint.Alpha(0.55)).TextColor(pal.card)
-			if x.Hovered() {
-				x.Background(pal.textMuted)
-			}
-			x.Children(func() { ui.Icon(c, closeIcon).Size(8, 8) })
-			if x.Clicked() {
+		ui.Icon(searchIcon).Style(style.Width(13), style.Height(13), style.TextColor(cTextFaint), style.NoShrink(true))
+		in = ui.TextInputBase(querySig).Placeholder(locales.CommonSearch())
+		in.OnChange(func() {
+			a.ss.query = querySig.Peek()
+		})
+		in.Key("in").Ref(&a.ss.searchRef).Style(style.Grow(1), style.MinWidth(0), style.AlignSelf(style.Stretch), style.FontSize(13)).
+			Label(locales.SettingsSearchLabel)
+		in.OnShortcut(0, ui.KeyEscape, func() {
+			a.ss.query = ""
+			querySig.Set("")
+		})
+		ui.Show(func() bool { return querySig.Get() != "" }, func() {
+			x := ui.ButtonBase().Key("clear").Style(
+				style.Width(16),
+				style.Height(16),
+				style.Radius(8),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.NoShrink(true),
+				palAttr(func(pal *palette) style.Attr {
+					return style.Of(
+						style.Background(pal.textFaint.Alpha(0.55)),
+						style.TextColor(pal.card),
+						style.Hover(style.Background(pal.textMuted)),
+					)
+				}),
+			).Label(locales.SettingsClearSearch)
+			x.Children(func() { ui.Icon(closeIcon).Style(style.Width(8), style.Height(8)) })
+			x.OnClick(func() {
 				a.ss.query = ""
-				a.ss.searchRef.Focus(c)
-			}
-		}
+				querySig.Set("")
+				a.ss.searchRef.Focus()
+			})
+		})
 	})
-	field(c, frame, in.Focused(), pal)
+	field(frame, in.Focused)
 }
 
-func (a *App) settingsNav(c *ui.Context, pal *palette, p settingsPage) {
-	sel := a.ss.page == p.id
-	item := ui.Row(c.Key(p.id)).Height(32).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8)
-	if pal.dark {
-		item.Border(1, ui.Transparent) // room for the chosen item's edge
+func (a *App) settingsNav(p settingsPage) {
+	hovered := ui.NewSignal(false)
+	isSel := func() bool {
+		return a.ss.pageSignal().Get() == p.id
 	}
-	bg := ui.Transparent
-	switch {
-	case sel:
-		bg = pal.rowSelected
-		chosen(item, pal)
-	case item.Hovered():
-		bg = pal.rowHover
-	}
-	item.Background(item.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond}))
-	// A quick tap can press and release between frames; keep its click too.
-	if (item.Pressed() || item.Clicked()) && !sel {
-		a.ss.page = p.id
-		a.setRecording("")
-	}
-	item.Children(func() {
-		ic := ui.Icon(c, p.icon).Size(15, 15).TextColor(pal.textMuted)
-		if sel {
-			ic.TextColor(pal.accent)
+	bg := ui.AnimateColorTo(func() style.Color {
+		pal := paletteFor()
+		if isSel() {
+			return pal.rowSelected
 		}
-		ui.Text(c, p.title()).FontSize(13.5).TextColor(pal.text).SingleLine()
+		if hovered.Get() {
+			return pal.rowHover
+		}
+		return style.Transparent
+	}, ui.Animation{Duration: 110 * time.Millisecond})
+
+	item := ui.Row().Key(p.id).Style(
+		style.Height(32),
+		style.Padding(0, 10),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Radius(8),
+		style.Background(bg.Get),
+		style.Dynamic(func() style.Attr {
+			pal := paletteFor()
+			if isSel() {
+				return chosenAttr(pal)
+			}
+			if pal.dark {
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
+			}
+			return style.Attr{}
+		}),
+	)
+	item.OnHover(func(in bool) { hovered.Set(in) })
+	selectPage := func() {
+		if a.ss.page != p.id {
+			a.ss.page = p.id
+			a.setRecording("")
+			a.ss.pageSignal().Set(p.id)
+		}
+	}
+	// A quick tap can press and release between frames; keep its click too.
+	item.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			selectPage()
+		}
+	})
+	item.OnClick(selectPage)
+	item.Children(func() {
+		ui.Icon(p.icon).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+			pal := paletteFor()
+			if isSel() {
+				return pal.accent
+			}
+			return pal.textMuted
+		}))
+		ui.Text(p.title()).Style(style.FontSize(13.5), style.TextColor(cText), style.SingleLine(true))
 	})
 }
 
 // groupTitle is a group's title, which the search highlights as it does
 // a setting.
-func groupTitle(c *ui.Context, pal *palette, title string) {
-	row := ui.Row(c.Key("title-"+title)).Padding(0, 4)
+func (a *App) groupTitle(title string) {
+	row := ui.Row().Key("title-" + title).Style(style.Padding(0, 4))
 	row.Children(func() {
-		searchHighlight(c, row, title, pal, 2, 3)
-		ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(pal.textMuted)
+		a.searchHighlight(row, title, 2, 3)
+		ui.Text(title).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(cTextMuted))
 	})
 }
 
-// group is a titled set of settings, on a soft panel.
-func settingsGroup(c *ui.Context, pal *palette, title, note string, fn func()) {
-	ui.Column(c).Gap(8).Children(func() {
+// settingsGroup is a titled set of settings, on a soft panel.
+func (a *App) settingsGroup(title, note string, fn func()) {
+	a.settingsGroupFunc(title, func() string { return note }, fn)
+}
+
+func (a *App) settingsGroupFunc(title string, note func() string, fn func()) {
+	ui.Column().Style(style.Gap(8)).Children(func() {
 		if title != "" {
-			groupTitle(c, pal, title)
+			a.groupTitle(title)
 		}
 		if fn != nil { // a group of a note alone has no panel
-			groupRows = 0
-			ui.Column(c).Radius(12).Background(pal.chip).Padding(4, 16).Children(fn)
+			a.ss.groupRows = 0
+			ui.Column().Style(style.Radius(12), style.Background(cChip), style.Padding(4, 16)).Children(fn)
 		}
-		if note != "" {
-			ui.Text(c, note).FontSize(12).TextColor(pal.textFaint).LineHeight(1.4).Padding(0, 4)
-		}
-	})
-}
-
-// groupRows counts the rows of the group being built, so that a divider
-// goes between them, as in macOS's Settings.
-var groupRows int
-
-// setting is a row of a group: a label, what it does, and its control.
-func settingRow(c *ui.Context, pal *palette, label, detail string, control func()) {
-	if groupRows++; groupRows > 1 {
-		ui.Box(c).Height(1).Shrink(0).Background(pal.text.Alpha(0.07))
-	}
-	row := ui.Row(c.Key("row-"+label)).Padding(11, 0).Gap(16).AlignItems(ui.Center)
-	row.Children(func() {
-		searchHighlight(c, row, label, pal, 10, -2)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, label).FontSize(13.5).TextColor(pal.text)
-			if detail != "" {
-				ui.Text(c, detail).FontSize(12).TextColor(pal.textMuted).LineHeight(1.35)
-			}
+		ui.Show(func() bool { return note() != "" }, func() {
+			ui.Text(note).Style(style.FontSize(12), style.TextColor(cTextFaint), style.LineHeight(1.4), style.Padding(0, 4))
 		})
-		ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).Children(control)
 	})
 }
 
-// segmented chooses one of ids into value, as macOS's segmented control
-// shows it: a soft track, the choice a lighter fill raised a hair, thin
-// separators between the others, and labels of one weight.
-func segmented(c *ui.Context, key string, value *string, ids, labels []string) {
-	segmentedIn(c, key, value, ids, labels, false)
+func settingDivider() {
+	ui.Box().Style(style.Height(1), style.NoShrink(true), style.Background(palColor(func(pal *palette) style.Color {
+		return pal.text.Alpha(0.07)
+	})))
 }
 
-// segmentedIn is segmented, across the width it has when fill is set,
-// its segments sharing it.
-func segmentedIn(c *ui.Context, key string, value *string, ids, labels []string, fill bool) {
-	pal := paletteFor(c)
-	i := max(slices.Index(ids, *value), 0)
-	track, thumb := ui.RGBA(0, 0, 0, 0.06), ui.Hex("#ffffff")
-	if pal.dark {
-		track, thumb = ui.RGBA(255, 255, 255, 0.07), ui.RGBA(255, 255, 255, 0.2)
+// settingRow is a row of a group: a label, what it does, and its control.
+func (a *App) settingRow(label, detail string, control func()) {
+	a.settingRowFunc(label, func() string { return detail }, control)
+}
+
+func (a *App) settingRowFunc(label string, detail func() string, control func()) {
+	if a.ss.groupRows++; a.ss.groupRows > 1 {
+		settingDivider()
 	}
-	seg := ui.SegmentedBase(c.Key(key), &i, len(labels))
-	if fill {
-		seg.Track.FillWidth()
-	}
-	seg.Track.Height(24).Padding(2).Radius(7).Background(track).AlignItems(ui.Center).Children(func() {
-		for n, label := range labels {
-			if n > 0 {
-				// A separator, where neither segment beside it is chosen.
-				sep := ui.Box(c).Width(1).Height(12).Shrink(0)
-				if n != i && n-1 != i {
-					sep.Background(pal.text.Alpha(0.14))
-				}
+	a.settingRowBody(label, func() string { return label }, detail, control)
+}
+
+// settingRowAfter is a conditional row appearing after another row in a
+// group (e.g. inside ui.Show), so it always renders its leading divider.
+func (a *App) settingRowAfter(label, detail string, control func()) {
+	settingDivider()
+	a.settingRowBody(label, func() string { return label }, func() string { return detail }, control)
+}
+
+func (a *App) settingRowBody(keyLabel string, label func() string, detail func() string, control func()) {
+	row := ui.Row().Key("row-"+keyLabel).Style(style.Padding(11, 0), style.Gap(16), style.Align(style.Center))
+	row.Children(func() {
+		a.searchHighlight(row, keyLabel, 10, -2)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(label).Style(style.FontSize(13.5), style.TextColor(cText))
+			ui.Show(func() bool { return detail() != "" }, func() {
+				ui.Text(detail).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
+			})
+		})
+		ui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(control)
+	})
+}
+
+// toggleSetting binds a bool field of a.set via a.setStore to a toggle.
+func (a *App) toggleSetting(key string, field func(*settings.Settings) *bool) ui.Element {
+	sel := a.setSt().Select(func(s *settingsSnap) bool { return *field(&s.Settings) })
+	return toggleField(key, sel.Get, func(v bool) {
+		*field(&a.set) = v
+		a.commitSettings()
+	})
+}
+
+// popupSetting binds a comparable field of a.set via a.setStore to popup.
+func popupSetting[T comparable](a *App, key string, field func(*settings.Settings) *T, options []T, label func(T) string, width float32) ui.Element {
+	sel := a.setSt().Select(func(s *settingsSnap) T { return *field(&s.Settings) })
+	return popupField(key, sel.Get, options, label, width, func(v T) {
+		*field(&a.set) = v
+		a.commitSettings()
+	})
+}
+
+// segmented chooses one of ids into a string field of a.set, as macOS's
+// segmented control shows it.
+func (a *App) segmented(key string, field func(*settings.Settings) *string, ids, labels []string) ui.Element {
+	sel := a.setSt().Select(func(s *settingsSnap) string { return *field(&s.Settings) })
+	return segmentedField(key, sel.Get, ids, labels, false, func(v string) {
+		*field(&a.set) = v
+		a.commitSettings()
+	})
+}
+
+// segmentedField binds a reactive string reader and writer to a segmented
+// control, across the width it has when fill is set.
+func segmentedField(key string, read func() string, ids, labels []string, fill bool, write func(string)) ui.Element {
+	idx := bindSignal(func() int { return max(slices.Index(ids, read()), 0) })
+	seg := ui.SegmentedBase(idx)
+	seg.Group.Key(key).Style(
+		style.Height(24),
+		style.Padding(2),
+		style.Radius(7),
+		style.Align(style.Center),
+		style.Background(palColor(func(pal *palette) style.Color {
+			if pal.dark {
+				return style.RGBA(255, 255, 255, 0.07)
 			}
-			s := seg.Segment(n).FillHeight().Padding(0, 12).Radius(5).Center()
+			return style.RGBA(0, 0, 0, 0.06)
+		})),
+	)
+	if fill {
+		seg.Group.Style(style.Width(style.Fill))
+	}
+	seg.Group.Children(func() {
+		for n, label := range labels {
+			i := n
+			if i > 0 {
+				// A separator, where neither segment beside it is chosen.
+				ui.Box().Style(
+					style.Width(1),
+					style.Height(12),
+					style.NoShrink(true),
+					style.Background(func() style.Color {
+						cur := idx.Get()
+						pal := paletteFor()
+						if i != cur && i-1 != cur {
+							return pal.text.Alpha(0.14)
+						}
+						return style.Transparent
+					}),
+				)
+			}
+			el := seg.Segment().Style(
+				style.Height(style.Fill),
+				style.Padding(0, 12),
+				style.Radius(5),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Dynamic(func() style.Attr {
+					pal := paletteFor()
+					if idx.Get() != i {
+						return style.Attr{}
+					}
+					if pal.dark {
+						return style.Of(
+							style.Background(style.RGBA(255, 255, 255, 0.2)),
+							style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 1, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)}),
+						)
+					}
+					return style.Of(
+						style.Background(style.Hex("#ffffff")),
+						style.Shadow(
+							style.BoxShadow{X: 0, Y: 0.5, Blur: 1.5, Spread: 0, Color: style.RGBA(0, 0, 0, 0.16)},
+							style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 0.5, Color: style.RGBA(0, 0, 0, 0.04)},
+						),
+					)
+				}),
+			)
 			if fill {
 				// Each its share of the width as its label's.
-				s.Grow(float32(utf8.RuneCountInString(label))).Basis(0).MinWidth(0).Padding(0, 6)
+				el.Style(style.Grow(float32(utf8.RuneCountInString(label))), style.Basis(0), style.MinWidth(0), style.Padding(0, 6))
 			}
-			if n == i {
-				s.Background(thumb)
-				if pal.dark {
-					s.Shadow(0, 1, 1, 0, ui.RGBA(0, 0, 0, 0.25))
-				} else {
-					s.Shadow(0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.16)).Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.04))
-				}
-			}
-			s.Children(func() {
-				ui.Text(c, label).FontSize(12.5).SingleLine().Ellipsis("…").MinWidth(0).TextColor(pal.text)
+			el.Children(func() {
+				ui.Text(label).Style(style.FontSize(12.5), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.TextColor(cText))
 			})
 		}
 	})
-	// The choice lands after this runs: take it then.
-	seg.Track.OnChange(func() { *value = ids[i] })
+	seg.Group.OnChange(func() {
+		if cur := idx.Peek(); cur >= 0 && cur < len(ids) {
+			if write != nil {
+				write(ids[cur])
+			}
+		}
+	})
+	return seg.Group
 }
 
-func (a *App) generalPage(c *ui.Context, pal *palette) {
-	s := &a.set
-	settingsGroup(c, pal, locales.SetSessions(), locales.SetSessionsDetail(a.tip(strings.TrimSuffix(actionTitle("app.quitAll"), "…"), "app.quitAll")), func() {
-		settingRow(c, pal, locales.SetNewSessionsStartIn(), "", func() {
-			segmented(c, "newdir", &s.NewSessionDir, []string{"current", "project", "home", "custom"},
+func (a *App) generalPage() {
+	// Custom, picked with no folder yet, asks for one.
+	ui.Watch(func() [2]string {
+		s := a.setSt().Get().Settings
+		return [2]string{s.NewSessionDir, s.NewSessionPath}
+	}, func(v, _ [2]string) {
+		if v[0] == "custom" && v[1] == "" {
+			a.chooseNewSessionDir()
+		} else if v[0] != "custom" {
+			a.ss.dirBefore = v[0]
+		}
+	})
+
+	a.settingsGroup(locales.SetSessions(), locales.SetSessionsDetail(a.tip(strings.TrimSuffix(actionTitle("app.quitAll"), "…"), "app.quitAll")), func() {
+		a.settingRow(locales.SetNewSessionsStartIn(), "", func() {
+			a.segmented("newdir", func(s *settings.Settings) *string { return &s.NewSessionDir }, []string{"current", "project", "home", "custom"},
 				[]string{locales.SetDirCurrent(), locales.SetDirProject(), locales.SetDirHome(), locales.SetDirCustom()})
 		})
-		// Custom, picked with no folder yet, asks for one.
-		if s.NewSessionDir == "custom" && s.NewSessionPath == "" {
-			a.chooseNewSessionDir()
-		}
-		if s.NewSessionDir != "custom" {
-			a.ss.dirBefore = s.NewSessionDir
-		} else {
-			settingRow(c, pal, s.NewSessionPath, locales.SetNewSessionFolderDetail(), func() {
-				if button(c, "newdir-choose", locales.SetChooseFolder(), "", false, pal) {
+		ui.Show(func() bool {
+			return a.setSt().Get().NewSessionDir == "custom"
+		}, func() {
+			settingDivider()
+			a.settingRowBody("newdir-path", func() string {
+				return a.setSt().Get().NewSessionPath
+			}, func() string {
+				return locales.SetNewSessionFolderDetail()
+			}, func() {
+				button("newdir-choose", locales.SetChooseFolder(), "", false, func() {
 					a.chooseNewSessionDir()
-				}
+				})
 			})
-		}
-		settingRow(c, pal, locales.SetSessionName(), locales.SetSessionNameDetail(), func() {
-			segmented(c, "sessionname", &s.SessionName, []string{proto.NameFocused, proto.NameLead, proto.NameFolder},
+		})
+		a.settingRow(locales.SetSessionName(), locales.SetSessionNameDetail(), func() {
+			a.segmented("sessionname", func(s *settings.Settings) *string { return &s.SessionName }, []string{proto.NameFocused, proto.NameLead, proto.NameFolder},
 				[]string{locales.SetNameFocused(), locales.SetNameLead(), locales.SetNameFolder()})
 		})
-		settingRow(c, pal, locales.SetSidebarRows(), locales.SetSidebarRowsDetail(), func() {
-			segmented(c, "sidebar-rows", &s.SidebarRows, []string{"detailed", "compact"}, []string{locales.SetRowsDetailed(), locales.SetRowsCompact()})
+		a.settingRow(locales.SetSidebarRows(), locales.SetSidebarRowsDetail(), func() {
+			a.segmented("sidebar-rows", func(s *settings.Settings) *string { return &s.SidebarRows }, []string{"detailed", "compact"}, []string{locales.SetRowsDetailed(), locales.SetRowsCompact()})
 		})
-		settingRow(c, pal, locales.SetSidebarCount(), locales.SetSidebarCountDetail(), func() {
-			toggle(c.Key("sidebar-count"), &s.SidebarCount, pal)
+		a.settingRow(locales.SetSidebarCount(), locales.SetSidebarCountDetail(), func() {
+			a.toggleSetting("sidebar-count", func(s *settings.Settings) *bool { return &s.SidebarCount })
 		})
-		settingRow(c, pal, locales.SetFocusFollowsMouse(), locales.SetFocusFollowsMouseDetail(), func() {
-			toggle(c.Key("focusmouse"), &s.FocusFollowsMouse, pal)
+		a.settingRow(locales.SetFocusFollowsMouse(), locales.SetFocusFollowsMouseDetail(), func() {
+			a.toggleSetting("focusmouse", func(s *settings.Settings) *bool { return &s.FocusFollowsMouse })
 		})
-		settingRow(c, pal, locales.SetAskBeforeClosing(), locales.SetAskBeforeClosingDetail(), func() {
-			toggle(c.Key("confirm"), &s.ConfirmClose, pal)
+		a.settingRow(locales.SetAskBeforeClosing(), locales.SetAskBeforeClosingDetail(), func() {
+			a.toggleSetting("confirm", func(s *settings.Settings) *bool { return &s.ConfirmClose })
 		})
-		settingRow(c, pal, locales.SetQuitEndsSessions(), locales.SetQuitEndsSessionsDetail(), func() {
-			toggle(c.Key("quit-ends"), &s.QuitEndsSessions, pal)
+		a.settingRow(locales.SetQuitEndsSessions(), locales.SetQuitEndsSessionsDetail(), func() {
+			a.toggleSetting("quit-ends", func(s *settings.Settings) *bool { return &s.QuitEndsSessions })
 		})
-		settingRow(c, pal, locales.SetRestoreSessions(), locales.SetRestoreSessionsDetail(), func() {
-			toggle(c.Key("restore"), &s.RestoreSessions, pal)
+		a.settingRow(locales.SetRestoreSessions(), locales.SetRestoreSessionsDetail(), func() {
+			a.toggleSetting("restore", func(s *settings.Settings) *bool { return &s.RestoreSessions })
 		})
-		if s.RestoreSessions {
-			settingRow(c, pal, locales.SetResumeAgents(), locales.SetResumeAgentsDetail(), func() {
-				toggle(c.Key("resume"), &s.ResumeAgents, pal)
+		ui.Show(func() bool {
+			return a.setSt().Get().RestoreSessions
+		}, func() {
+			a.settingRowAfter(locales.SetResumeAgents(), locales.SetResumeAgentsDetail(), func() {
+				a.toggleSetting("resume", func(s *settings.Settings) *bool { return &s.ResumeAgents })
 			})
-		}
-		settingRow(c, pal, locales.SetSessionHistory(), locales.SetSessionHistoryDetail(), func() {
-			toggle(c.Key("session-history"), &s.SessionHistory, pal)
+		})
+		a.settingRow(locales.SetSessionHistory(), locales.SetSessionHistoryDetail(), func() {
+			a.toggleSetting("session-history", func(s *settings.Settings) *bool { return &s.SessionHistory })
 		})
 	})
-	settingsGroup(c, pal, locales.SetGit(), locales.SetGitDetail(), func() {
-		settingRow(c, pal, locales.SetGitStatus(), locales.SetGitStatusDetail(), func() {
-			toggle(c.Key("git-status"), &s.GitStatus, pal)
+	a.settingsGroup(locales.SetGit(), locales.SetGitDetail(), func() {
+		a.settingRow(locales.SetGitStatus(), locales.SetGitStatusDetail(), func() {
+			a.toggleSetting("git-status", func(s *settings.Settings) *bool { return &s.GitStatus })
 		})
-		settingRow(c, pal, locales.SetDiffLayout(), locales.SetDiffLayoutDetail(), func() {
-			segmented(c, "diff-layout", &s.DiffLayout, []string{"auto", "unified", "split"},
+		a.settingRow(locales.SetDiffLayout(), locales.SetDiffLayoutDetail(), func() {
+			a.segmented("diff-layout", func(s *settings.Settings) *string { return &s.DiffLayout }, []string{"auto", "unified", "split"},
 				[]string{locales.SetDiffAuto(), locales.ChangesUnified(), locales.ChangesSplit()})
 		})
-		settingRow(c, pal, locales.SetWrapLines(), locales.SetWrapLinesDetail(), func() {
-			toggle(c.Key("wrap-lines"), &s.WrapLines, pal)
+		a.settingRow(locales.SetWrapLines(), locales.SetWrapLinesDetail(), func() {
+			a.toggleSetting("wrap-lines", func(s *settings.Settings) *bool { return &s.WrapLines })
 		})
 	})
-	settingsGroup(c, pal, "", "", func() {
-		settingRow(c, pal, locales.AwakeTitle(), locales.AwakeDetail(), func() {
-			popup(c, "keep-awake", &s.KeepAwake, settings.KeepAwakeModes, awakeModeName, 200, pal)
+	a.settingsGroup("", "", func() {
+		a.settingRow(locales.AwakeTitle(), locales.AwakeDetail(), func() {
+			popupSetting(a, "keep-awake", func(s *settings.Settings) *string { return &s.KeepAwake }, settings.KeepAwakeModes, awakeModeName, 200)
 		})
-		if awakeDisplay && s.KeepAwake != awakeOff {
-			settingRow(c, pal, locales.AwakeDisplay(), locales.AwakeDisplayDetail(), func() {
-				toggle(c.Key("keep-display-on"), &s.KeepDisplayOn, pal)
+		ui.Show(func() bool {
+			return awakeDisplay && a.setSt().Get().KeepAwake != awakeOff
+		}, func() {
+			a.settingRowAfter(locales.AwakeDisplay(), locales.AwakeDisplayDetail(), func() {
+				a.toggleSetting("keep-display-on", func(s *settings.Settings) *bool { return &s.KeepDisplayOn })
 			})
-		}
+		})
 	})
 	// Windows and Linux always show the icon, in the notification area.
 	if runtime.GOOS == "darwin" {
-		detail := ""
-		if s.AppIcon != "dock" {
-			detail = locales.SetAppIconDetail()
-		}
-		settingsGroup(c, pal, "", "", func() {
-			settingRow(c, pal, locales.SetAppIcon(), detail, func() {
-				popup(c, "app-icon", &s.AppIcon, settings.AppIcons, appIconName, 180, pal)
+		a.settingsGroup("", "", func() {
+			a.settingRowFunc(locales.SetAppIcon(), func() string {
+				if a.setSt().Get().AppIcon != "dock" {
+					return locales.SetAppIconDetail()
+				}
+				return ""
+			}, func() {
+				popupSetting(a, "app-icon", func(s *settings.Settings) *string { return &s.AppIcon }, settings.AppIcons, appIconName, 180)
 			})
 		})
 	}
-	settingsGroup(c, pal, locales.SetStartup(), "", func() {
-		settingRow(c, pal, locales.SetOpenAtLogin(), "", func() {
-			toggle(c.Key("login"), &a.ss.loginOpen, pal).OnChange(func() {
+	a.settingsGroup(locales.SetStartup(), "", func() {
+		a.settingRow(locales.SetOpenAtLogin(), "", func() {
+			toggleField("login", a.ss.loginOpenSignal().Get, func(v bool) {
+				a.ss.loginOpen = v
 				if err := mygo.App.SetOpenAtLogin(a.ss.loginOpen); err != nil {
 					a.ss.loginOpen = !a.ss.loginOpen
 					a.ss.toast = locales.SetLoginFailed(err.Error())
+					a.ss.toastSignal().Set(a.ss.toast)
 				}
+				a.ss.loginOpenSignal().Set(a.ss.loginOpen)
 			})
 		})
 	})
-	a.updatesGroup(c, pal)
+	a.updatesGroup()
 }
 
 // browserPage is Settings › Browser: what browser panes block.
-func (a *App) browserPage(c *ui.Context, pal *palette) {
+func (a *App) browserPage() {
 	s := &a.set
-	lists := ""
-	if s.BlockAds {
-		lists = locales.SetAdListsNote()
-	}
-	settingsGroup(c, pal, locales.SetAdBlocking(), lists, func() {
-		settingRow(c, pal, locales.SetBlockAds(), locales.SetBlockAdsDetail(), func() {
-			toggle(c.Key("browser-block-ads"), &s.BlockAds, pal)
-		})
-		if s.BlockAds {
-			adListRows(c, pal, s)
+	a.settingsGroupFunc(locales.SetAdBlocking(), func() string {
+		if a.setSt().Get().BlockAds {
+			return locales.SetAdListsNote()
 		}
+		return ""
+	}, func() {
+		a.settingRow(locales.SetBlockAds(), locales.SetBlockAdsDetail(), func() {
+			a.toggleSetting("browser-block-ads", func(s *settings.Settings) *bool { return &s.BlockAds })
+		})
+		ui.Show(func() bool {
+			return a.setSt().Get().BlockAds
+		}, func() {
+			a.adListRows(s)
+		})
 	})
 }
 
 // adListRows are the filter lists to block with: those Kero offers, and
 // those of other URLs the configuration names.
-func adListRows(c *ui.Context, pal *palette, s *settings.Settings) {
-	sources := slices.Clone(adblock.Catalog)
-	for _, id := range s.AdLists {
-		if src, ok := adblock.Find(id); ok && !slices.ContainsFunc(sources, func(c adblock.Source) bool { return c.ID == id }) {
-			sources = append(sources, src)
+func (a *App) adListRows(s *settings.Settings) {
+	ui.DynamicOn(func() string {
+		lists := a.setSt().Get().AdLists
+		var extras []string
+		for _, id := range lists {
+			if _, ok := adblock.Find(id); ok && !slices.ContainsFunc(adblock.Catalog, func(c adblock.Source) bool { return c.ID == id }) {
+				extras = append(extras, id)
+			}
 		}
-	}
-	for _, src := range sources {
-		on := slices.Contains(s.AdLists, src.ID)
-		settingRow(c, pal, src.Name, adListDetail(src), func() {
-			toggle(c.Key("adlist-"+src.ID), &on, pal).OnChange(func() {
-				// In the order of the rows, whatever order the file had.
-				var lists []string
-				for _, other := range sources {
-					if other.ID == src.ID && on || other.ID != src.ID && slices.Contains(s.AdLists, other.ID) {
-						lists = append(lists, other.ID)
-					}
-				}
-				if lists == nil {
-					lists = []string{}
-				}
-				s.AdLists = lists
+		return strings.Join(extras, "\x00")
+	}, func(string) {
+		sources := slices.Clone(adblock.Catalog)
+		for _, id := range s.AdLists {
+			if src, ok := adblock.Find(id); ok && !slices.ContainsFunc(sources, func(c adblock.Source) bool { return c.ID == id }) {
+				sources = append(sources, src)
+			}
+		}
+		for _, src := range sources {
+			src := src
+			onSig := bindSignal(func() bool {
+				return slices.Contains(a.setSt().Get().AdLists, src.ID)
 			})
-		})
-	}
+			a.settingRowAfter(src.Name, adListDetail(src), func() {
+				toggle(onSig).Key("adlist-" + src.ID).OnChange(func() {
+					on := onSig.Peek()
+					// In the order of the rows, whatever order the file had.
+					var lists []string
+					for _, other := range sources {
+						if other.ID == src.ID && on || other.ID != src.ID && slices.Contains(s.AdLists, other.ID) {
+							lists = append(lists, other.ID)
+						}
+					}
+					if lists == nil {
+						lists = []string{}
+					}
+					s.AdLists = lists
+					a.commitSettings()
+				})
+			})
+		}
+	})
 }
 
 // adListDetail says what a filter list blocks, or where it is.
@@ -700,57 +1000,68 @@ func adListDetail(src adblock.Source) string {
 	return src.URL
 }
 
-func (a *App) updatesGroup(c *ui.Context, pal *palette) {
-	u := &a.ss.updates
-	version := "Kero " + mygo.App.Version()
-	switch {
-	case !u.enabled:
-		version += locales.SetVersionNoUpdate()
-	case u.lastChecked.IsZero():
-		version += locales.SetVersionNotChecked()
-	default:
-		version += locales.SetVersionLastChecked(durationWords(time.Since(u.lastChecked)))
+func (a *App) updatesGroup() {
+	uSig := a.ss.updatesSignal()
+	version := func() string {
+		u := uSig.Get()
+		v := "Kero " + mygo.App.Version()
+		switch {
+		case !u.enabled:
+			v += locales.SetVersionNoUpdate()
+		case u.lastChecked.IsZero():
+			v += locales.SetVersionNotChecked()
+		default:
+			v += locales.SetVersionLastChecked(durationWords(time.Since(u.lastChecked)))
+		}
+		return v
 	}
-	settingsGroup(c, pal, locales.SetUpdates(), "", func() {
-		settingRow(c, pal, locales.SetVersion(), version, func() {
-			if button(c, "check-updates", locales.SetCheckForUpdates(), "", false, pal) {
+	a.settingsGroup(locales.SetUpdates(), "", func() {
+		a.settingRowFunc(locales.SetVersion(), version, func() {
+			button("check-updates", locales.SetCheckForUpdates(), "", false, func() {
 				updater.CheckForUpdates()
-			}
+			})
 		})
-		settingRow(c, pal, locales.SetAutoCheck(), locales.SetAutoCheckDetail(), func() {
-			toggle(c.Key("auto-check"), &u.automatic, pal).OnChange(func() { updater.SetAutomaticChecks(u.automatic) })
+		a.settingRow(locales.SetAutoCheck(), locales.SetAutoCheckDetail(), func() {
+			toggleField("auto-check", func() bool { return uSig.Get().automatic }, func(v bool) {
+				a.ss.updates.automatic = v
+				updater.SetAutomaticChecks(v)
+				uSig.Set(a.ss.updates)
+			})
 		})
-		settingRow(c, pal, locales.SetAutoInstall(), locales.SetAutoInstallDetail(), func() {
-			toggle(c.Key("auto-download"), &u.download, pal).OnChange(func() { updater.SetAutomaticDownloads(u.download) })
+		a.settingRow(locales.SetAutoInstall(), locales.SetAutoInstallDetail(), func() {
+			toggleField("auto-download", func() bool { return uSig.Get().download }, func(v bool) {
+				a.ss.updates.download = v
+				updater.SetAutomaticDownloads(v)
+				uSig.Set(a.ss.updates)
+			})
 		})
 	})
 }
 
-func (a *App) appearancePage(c *ui.Context, pal *palette) {
-	s := &a.set
-	settingsGroup(c, pal, "", "", func() {
-		settingRow(c, pal, locales.SetAppearance(), "", func() {
-			segmented(c, "appearance", &s.Appearance, []string{"system", "light", "dark"}, []string{locales.SetThemeSystem(), locales.SetThemeLight(), locales.SetThemeDark()})
+func (a *App) appearancePage() {
+	a.settingsGroup("", "", func() {
+		a.settingRow(locales.SetAppearance(), "", func() {
+			a.segmented("appearance", func(s *settings.Settings) *string { return &s.Appearance }, []string{"system", "light", "dark"}, []string{locales.SetThemeSystem(), locales.SetThemeLight(), locales.SetThemeDark()})
 		})
-		settingRow(c, pal, locales.SetLanguage(), "", func() {
-			popup(c, "language", &s.Language, append([]string{"system"}, settings.Languages...), languageName, 180, pal)
+		a.settingRow(locales.SetLanguage(), "", func() {
+			popupSetting(a, "language", func(s *settings.Settings) *string { return &s.Language }, append([]string{"system"}, settings.Languages...), languageName, 180)
 		})
-		settingRow(c, pal, locales.SetTranslucent(), locales.SetTranslucentDetail(), func() {
-			toggle(c.Key("vibrancy"), &s.Vibrancy, pal)
+		a.settingRow(locales.SetTranslucent(), locales.SetTranslucentDetail(), func() {
+			a.toggleSetting("vibrancy", func(s *settings.Settings) *bool { return &s.Vibrancy })
 		})
 	})
-	ui.Column(c).Gap(8).Children(func() {
-		groupTitle(c, pal, locales.SetBackground())
+	ui.Column().Style(style.Gap(8)).Children(func() {
+		a.groupTitle(locales.SetBackground())
 		// A theme for each appearance: the tiles of one show its colors.
 		for _, dark := range []bool{false, true} {
 			label := locales.SetLightWindows()
 			if dark {
 				label = locales.SetDarkWindows()
 			}
-			ui.Text(c, label).FontSize(12).TextColor(pal.textFaint).Padding(4, 4, 0, 4)
-			ui.Row(c).Gap(12).Wrap().Children(func() {
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(cTextFaint), style.Padding(4, 4, 0, 4))
+			ui.Row().Style(style.Gap(12), style.Wrap(true)).Children(func() {
 				for _, t := range settings.KeroThemes {
-					a.backgroundTile(c, pal, t.ID, backgroundName(t.ID, t.Name), dark)
+					a.backgroundTile(t.ID, backgroundName(t.ID, t.Name), dark)
 				}
 			})
 		}
@@ -758,23 +1069,28 @@ func (a *App) appearancePage(c *ui.Context, pal *palette) {
 	// A Ghostty theme in place of kero's: none goes back to kero's default.
 	none := locales.SetThemeNone()
 	themes := append([]string{none}, terminal.GhosttyThemes()...)
-	ghostty := func(key, value string, choose func(string)) {
-		if keroID(value) != "" {
-			value = none
-		}
-		a.searchPopup(c, key, value, themes, 240, nil, pal, func(v string) {
+	ghostty := func(key string, read func(*settings.Settings) string, choose func(string)) {
+		a.searchPopup(key, func() string {
+			s := a.setSt().Get().Settings
+			v := read(&s)
+			if keroID(v) != "" {
+				return none
+			}
+			return v
+		}, func() []string { return themes }, 240, nil, func(v string) {
 			if v == none {
 				v = settings.Default().LightTheme
 			}
 			choose(v)
+			a.commitSettings()
 		})
 	}
-	settingsGroup(c, pal, locales.SetColors(), locales.SetColorsDetail(themesDir()), func() {
-		settingRow(c, pal, locales.SetLightWindows(), "", func() {
-			ghostty("light", s.LightTheme, func(v string) { a.set.LightTheme = v })
+	a.settingsGroup(locales.SetColors(), locales.SetColorsDetail(themesDir()), func() {
+		a.settingRow(locales.SetLightWindows(), "", func() {
+			ghostty("light", func(s *settings.Settings) string { return s.LightTheme }, func(v string) { a.set.LightTheme = v })
 		})
-		settingRow(c, pal, locales.SetDarkWindows(), "", func() {
-			ghostty("dark", s.DarkTheme, func(v string) { a.set.DarkTheme = v })
+		a.settingRow(locales.SetDarkWindows(), "", func() {
+			ghostty("dark", func(s *settings.Settings) string { return s.DarkTheme }, func(v string) { a.set.DarkTheme = v })
 		})
 	})
 }
@@ -855,50 +1171,65 @@ func backgroundName(id, name string) string {
 // appearance show it, choosing it for them on a click: a card of its
 // colors on its wash, with text, a prompt, the cursor and the programs'
 // colors.
-func (a *App) backgroundTile(c *ui.Context, pal *palette, id, name string, dark bool) {
+func (a *App) backgroundTile(id, name string, dark bool) {
 	slot, key, windows := &a.set.LightTheme, "bg-light-", locales.SetLightWindows()
 	if dark {
 		slot, key, windows = &a.set.DarkTheme, "bg-dark-", locales.SetDarkWindows()
 	}
-	sel := keroID(*slot) == id
-	tile := ui.ButtonBase(c.Key(key + id)).Column().Width(124).Gap(8).AlignItems(ui.Stretch).Label(name + ", " + windows)
-	if tile.Clicked() {
-		*slot = keroName(id)
+	isSel := func() bool {
+		s := a.setSt().Get().Settings
+		if dark {
+			return keroID(s.DarkTheme) == id
+		}
+		return keroID(s.LightTheme) == id
 	}
+	tile := ui.ButtonBase().Key(key+id).Style(style.Direction(style.Vertical), style.Width(124), style.Gap(8), style.Align(style.Stretch)).Label(name + ", " + windows)
+	tile.OnClick(func() {
+		*slot = keroName(id)
+		a.commitSettings()
+	})
 	tile.Children(func() {
 		l := keroLook(id, dark)
 		th := l.term
-		ui.Box(c).Children(func() {
-			sw := raised(ui.Box(c).Size(124, 80).Radius(12), pal).Clip()
-			sw.LinearGradient(l.base)
+		ui.Box().Children(func() {
+			sw := raised(ui.Box().Style(style.Width(124), style.Height(80), style.Radius(12), ui.GradientFill(l.base))).Style(style.Overflow(style.Clip))
 			sw.Children(func() {
-				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).LinearGradient(l.glow)
-				ui.Column(c).Absolute().Top(8).Left(8).Right(8).Bottom(8).Radius(8).Background(th.Background).
-					Padding(8, 9).Justify(ui.SpaceBetween).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-						ui.Text(c, "Aa").FontSize(17).TextColor(th.Foreground).Grow(1)
-						ui.Box(c).Radius(4).Padding(1, 4).Background(th.Selection).Children(func() {
-							ui.Text(c, "~/").Font(a.termFamily()).FontSize(10).TextColor(th.Foreground)
+				ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), ui.GradientFill(l.glow))
+				ui.Column().Style(style.Position(style.Absolute), style.Top(8), style.Left(8), style.Right(8), style.Bottom(8), style.Radius(8), style.Background(th.Background), style.Padding(8, 9), style.Justify(style.SpaceBetween)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+						ui.Text("Aa").Style(style.FontSize(17), style.TextColor(th.Foreground), style.Grow(1))
+						ui.Box().Style(style.Radius(4), style.Padding(1, 4), style.Background(th.Selection)).Children(func() {
+							ui.Text("~/").Style(style.Font(func() string {
+								a.setSt().Get()
+								return a.termFamily()
+							}), style.FontSize(10), style.TextColor(th.Foreground))
 						})
-						ui.Box(c).Size(6, 13).Radius(1.5).Background(th.Cursor)
+						ui.Box().Style(style.Width(6), style.Height(13), style.Radius(1.5), style.Background(th.Cursor))
 					})
-					ui.Row(c).Gap(3).Children(func() {
+					ui.Row().Style(style.Gap(3)).Children(func() {
 						for i := range 8 {
-							ui.Box(c).Size(8, 8).Radius(4).Background(th.Palette[i])
+							ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(th.Palette[i]))
 						}
 					})
 				})
 			})
-			if sel {
+			ui.Show(isSel, func() {
 				// The ring, a gap off the tile and around it, so that
 				// nothing in the tile moves for it.
-				ui.Box(c).Absolute().Top(-5).Left(-5).Right(-5).Bottom(-5).Radius(17).Border(2, l.pal.accent)
-			}
+				ui.Box().Style(style.Position(style.Absolute), style.Top(-5), style.Left(-5), style.Right(-5), style.Bottom(-5), style.Radius(17), style.BorderWidth(2), style.BorderColor(l.pal.accent))
+			})
 		})
-		lbl := ui.Text(c, name).FontSize(12.5).TextColor(pal.textMuted).TextAlign(ui.Center)
-		if sel {
-			lbl.TextColor(pal.text).FontWeight(600)
-		}
+		ui.Text(name).Style(
+			style.FontSize(12.5),
+			style.TextAlign(style.Center),
+			style.Dynamic(func() style.Attr {
+				pal := paletteFor()
+				if isSel() {
+					return style.Of(style.TextColor(pal.text), style.FontWeight(600))
+				}
+				return style.TextColor(pal.textMuted)
+			}),
+		)
 	})
 }
 
@@ -939,25 +1270,31 @@ var otherFonts = sync.OnceValue(func() []string {
 	return opts
 })
 
-func (a *App) terminalPage(c *ui.Context, pal *palette) {
+func (a *App) terminalPage() {
 	s := &a.set
-	a.terminalPreview(c, pal)
-	settingsGroup(c, pal, locales.SetText(), "", func() {
-		settingRow(c, pal, locales.SetFont(), locales.SetFontDetail(), func() {
+	a.terminalPreview()
+	a.settingsGroup(locales.SetText(), "", func() {
+		a.settingRow(locales.SetFont(), locales.SetFontDetail(), func() {
 			// The picker's names for the settings' values: "" is kero's
 			// font, "monospace" the system's.
-			family := s.FontFamily
-			switch family {
-			case "":
-				family = "JetBrains Mono Nerd Font"
-			case "monospace":
-				family = locales.SetFontSystem()
+			fontName := func() string {
+				fam := a.setSt().Get().FontFamily
+				switch fam {
+				case "":
+					return "JetBrains Mono Nerd Font"
+				case "monospace":
+					return locales.SetFontSystem()
+				}
+				return fam
 			}
-			opts := fontOptions()
-			if !slices.Contains(opts, family) {
-				opts = append([]string{family}, opts...)
-			}
-			a.searchPopup(c, "font", family, opts, 240, locales.SetUseFont, pal, func(v string) {
+			a.searchPopup("font", fontName, func() []string {
+				opts := fontOptions()
+				fam := fontName()
+				if !slices.Contains(opts, fam) {
+					opts = append([]string{fam}, opts...)
+				}
+				return opts
+			}, 240, locales.SetUseFont, func(v string) {
 				switch v {
 				case "JetBrains Mono Nerd Font":
 					v = ""
@@ -965,25 +1302,36 @@ func (a *App) terminalPage(c *ui.Context, pal *palette) {
 					v = "monospace"
 				}
 				a.set.FontFamily = v
+				a.commitSettings()
 			})
 		})
-		settingRow(c, pal, locales.SetSize(), locales.SetSizeDetail(a.keys("text.bigger"), a.keys("text.smaller")), func() {
+		a.settingRow(locales.SetSize(), locales.SetSizeDetail(a.keys("text.bigger"), a.keys("text.smaller")), func() {
 			sizes := []float32{10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28}
 			if !slices.Contains(sizes, s.FontSize) {
 				sizes = append(sizes, s.FontSize)
 				slices.Sort(sizes)
 			}
-			popup(c, "size", &s.FontSize, sizes, func(v float32) string { return strconv.FormatFloat(float64(v), 'f', -1, 32) + " pt" }, 90, pal)
+			popupSetting(a, "size", func(s *settings.Settings) *float32 { return &s.FontSize }, sizes, func(v float32) string { return strconv.FormatFloat(float64(v), 'f', -1, 32) + " pt" }, 90)
 		})
-		settingRow(c, pal, locales.SetCellWidth(), locales.SetCellWidthDetail(), func() {
-			v := float64(s.CellWidth)
-			slider(c, "cw", &v, 0.8, 2, 160, pal).OnChange(func() { a.set.CellWidth = float32(int(v*100+0.5)) / 100 })
-			ui.Textf(c, "%.2f×", s.CellWidth).FontSize(12.5).TextColor(pal.textMuted).Width(40).FontFeatures("tnum")
+		a.settingRow(locales.SetCellWidth(), locales.SetCellWidthDetail(), func() {
+			cwSig := bindSignal(func() float64 { return float64(a.setSt().Get().CellWidth) })
+			slider("cw", cwSig, 0.8, 2, 160).OnChange(func() {
+				a.set.CellWidth = float32(int(cwSig.Peek()*100+0.5)) / 100
+				a.commitSettings()
+			})
+			ui.Text(func() string {
+				return fmt.Sprintf("%.2f×", a.setSt().Get().CellWidth)
+			}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.Width(40), style.FontFeatures("tnum"))
 		})
-		settingRow(c, pal, locales.SetLineHeight(), "", func() {
-			v := float64(s.LineHeight)
-			slider(c, "lh", &v, 1, 2, 160, pal).OnChange(func() { a.set.LineHeight = float32(int(v*100+0.5)) / 100 })
-			ui.Textf(c, "%.2f×", s.LineHeight).FontSize(12.5).TextColor(pal.textMuted).Width(40).FontFeatures("tnum")
+		a.settingRow(locales.SetLineHeight(), "", func() {
+			lhSig := bindSignal(func() float64 { return float64(a.setSt().Get().LineHeight) })
+			slider("lh", lhSig, 1, 2, 160).OnChange(func() {
+				a.set.LineHeight = float32(int(lhSig.Peek()*100+0.5)) / 100
+				a.commitSettings()
+			})
+			ui.Text(func() string {
+				return fmt.Sprintf("%.2f×", a.setSt().Get().LineHeight)
+			}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.Width(40), style.FontFeatures("tnum"))
 		})
 		weights := []int{300, 400, 500, 600}
 		if !slices.Contains(weights, s.FontWeight) {
@@ -996,112 +1344,152 @@ func (a *App) terminalPage(c *ui.Context, pal *palette) {
 			300: locales.SetWeightLight(), 400: locales.SetWeightRegular(),
 			500: locales.SetWeightMedium(), 600: locales.SetWeightSemibold(),
 		}
-		settingRow(c, pal, locales.SetWeight(), "", func() {
-			popup(c, "weight", &s.FontWeight, weights, func(w int) string {
+		a.settingRow(locales.SetWeight(), "", func() {
+			popupSetting(a, "weight", func(s *settings.Settings) *int { return &s.FontWeight }, weights, func(w int) string {
 				if name, ok := weightNames[w]; ok {
 					return name
 				}
 				return strconv.Itoa(w)
-			}, 140, pal)
+			}, 140)
 		})
-		settingRow(c, pal, locales.SetLigatures(), locales.SetLigaturesDetail(), func() {
-			toggle(c.Key("liga"), &s.Ligatures, pal)
+		a.settingRow(locales.SetLigatures(), locales.SetLigaturesDetail(), func() {
+			a.toggleSetting("liga", func(s *settings.Settings) *bool { return &s.Ligatures })
 		})
-		settingRow(c, pal, locales.SetFontFeatures(), locales.SetFontFeaturesDetail(), func() {
-			a.fontFeaturesField(c, pal)
+		a.settingRow(locales.SetFontFeatures(), locales.SetFontFeaturesDetail(), func() {
+			a.fontFeaturesField()
 		})
-		settingRow(c, pal, locales.SetThicken(), locales.SetThickenDetail(), func() {
-			toggle(c.Key("thicken"), &s.Thicken, pal)
-		})
-	})
-	settingsGroup(c, pal, "", "", func() {
-		settingRow(c, pal, locales.SetDimUnfocused(), locales.SetDimUnfocusedDetail(), func() {
-			toggle(c.Key("dim-unfocused"), &s.DimUnfocused, pal)
+		a.settingRow(locales.SetThicken(), locales.SetThickenDetail(), func() {
+			a.toggleSetting("thicken", func(s *settings.Settings) *bool { return &s.Thicken })
 		})
 	})
-	settingsGroup(c, pal, locales.SetCursor(), "", func() {
-		settingRow(c, pal, locales.SetShape(), locales.SetShapeDetail(), func() {
-			segmented(c, "cursor", &s.Cursor, []string{"block", "bar", "underline"}, []string{locales.SetCursorBlock(), locales.SetCursorBar(), locales.SetCursorUnderline()})
+	a.settingsGroup("", "", func() {
+		a.settingRow(locales.SetDimUnfocused(), locales.SetDimUnfocusedDetail(), func() {
+			a.toggleSetting("dim-unfocused", func(s *settings.Settings) *bool { return &s.DimUnfocused })
 		})
-		settingRow(c, pal, locales.SetBlink(), "", func() { toggle(c.Key("blink"), &s.CursorBlink, pal) })
 	})
-	settingsGroup(c, pal, locales.SetInput(), "", func() {
-		settingRow(c, pal, locales.SetOptionMeta(), locales.SetOptionMetaDetail(), func() {
-			toggle(c.Key("optalt"), &s.OptionAsAlt, pal)
+	a.settingsGroup(locales.SetCursor(), "", func() {
+		a.settingRow(locales.SetShape(), locales.SetShapeDetail(), func() {
+			a.segmented("cursor", func(s *settings.Settings) *string { return &s.Cursor }, []string{"block", "bar", "underline"}, []string{locales.SetCursorBlock(), locales.SetCursorBar(), locales.SetCursorUnderline()})
 		})
-		settingRow(c, pal, locales.SetCopyOnSelect(), locales.SetCopyOnSelectDetail(), func() {
-			toggle(c.Key("cos"), &s.CopyOnSelect, pal)
+		a.settingRow(locales.SetBlink(), "", func() {
+			a.toggleSetting("blink", func(s *settings.Settings) *bool { return &s.CursorBlink })
 		})
-		settingRow(c, pal, locales.SetRightClick(), "", func() {
-			popup(c, "rc", &s.RightClick, []string{"menu", "paste", "copyOrPaste"}, func(id string) string {
+	})
+	a.settingsGroup(locales.SetInput(), "", func() {
+		a.settingRow(locales.SetOptionMeta(), locales.SetOptionMetaDetail(), func() {
+			a.toggleSetting("optalt", func(s *settings.Settings) *bool { return &s.OptionAsAlt })
+		})
+		a.settingRow(locales.SetCopyOnSelect(), locales.SetCopyOnSelectDetail(), func() {
+			a.toggleSetting("cos", func(s *settings.Settings) *bool { return &s.CopyOnSelect })
+		})
+		a.settingRow(locales.SetRightClick(), "", func() {
+			popupSetting(a, "rc", func(s *settings.Settings) *string { return &s.RightClick }, []string{"menu", "paste", "copyOrPaste"}, func(id string) string {
 				return map[string]string{"menu": locales.SetRightClickMenu(), "paste": locales.SetRightClickPaste(), "copyOrPaste": locales.SetRightClickCopyOrPaste()}[id]
-			}, 170, pal)
+			}, 170)
 		})
-		settingRow(c, pal, locales.SetClipboardRead(), locales.SetClipboardReadDetail(), func() {
-			segmented(c, "clip", &s.Clipboard, []string{"ask", "allow", "deny"}, []string{locales.SetAsk(), locales.SetAllow(), locales.SetDeny()})
+		a.settingRow(locales.SetClipboardRead(), locales.SetClipboardReadDetail(), func() {
+			a.segmented("clip", func(s *settings.Settings) *string { return &s.Clipboard }, []string{"ask", "allow", "deny"}, []string{locales.SetAsk(), locales.SetAllow(), locales.SetDeny()})
 		})
 	})
 	// mouse-scroll-multiplier's discrete: and precision:.
-	settingsGroup(c, pal, locales.SetScrolling(), "", func() {
-		settingRow(c, pal, locales.SetWheelScroll(), locales.SetWheelScrollDetail(), func() {
+	a.settingsGroup(locales.SetScrolling(), "", func() {
+		a.settingRow(locales.SetWheelScroll(), locales.SetWheelScrollDetail(), func() {
 			rows := []float32{1, 2, 3, 4, 5, 6, 8, 10}
 			if !slices.Contains(rows, s.ScrollDiscrete) {
 				rows = append(rows, s.ScrollDiscrete)
 				slices.Sort(rows)
 			}
-			popup(c, "wheel", &s.ScrollDiscrete, rows, func(n float32) string {
+			popupSetting(a, "wheel", func(s *settings.Settings) *float32 { return &s.ScrollDiscrete }, rows, func(n float32) string {
 				if n == float32(int(n)) {
 					return locales.SetScrollRows(int(n))
 				}
 				return strconv.FormatFloat(float64(n), 'f', -1, 32)
-			}, 110, pal)
+			}, 110)
 		})
-		settingRow(c, pal, locales.SetTrackpadScroll(), locales.SetTrackpadScrollDetail(), func() {
-			v := float64(s.ScrollPrecision)
-			slider(c, "trackpad", &v, 0.25, 3, 160, pal).OnChange(func() { a.set.ScrollPrecision = float32(int(v*20+0.5)) / 20 })
-			ui.Textf(c, "%.2f×", s.ScrollPrecision).FontSize(12.5).TextColor(pal.textMuted).Width(40).FontFeatures("tnum")
+		a.settingRow(locales.SetTrackpadScroll(), locales.SetTrackpadScrollDetail(), func() {
+			spSig := bindSignal(func() float64 { return float64(a.setSt().Get().ScrollPrecision) })
+			slider("trackpad", spSig, 0.25, 3, 160).OnChange(func() {
+				a.set.ScrollPrecision = float32(int(spSig.Peek()*20+0.5)) / 20
+				a.commitSettings()
+			})
+			ui.Text(func() string {
+				return fmt.Sprintf("%.2f×", a.setSt().Get().ScrollPrecision)
+			}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.Width(40), style.FontFeatures("tnum"))
 		})
 	})
 }
 
 // terminalPreview uses the terminals' renderer for the font, cell geometry,
 // and colors of the window's appearance.
-func (a *App) terminalPreview(c *ui.Context, pal *palette) {
-	light, dark := a.termThemes()
-	th := light
-	if pal.dark {
-		th = dark
-	}
-	font := a.termFont()
-	if a.ss.preview == nil && a.ss.previewError == nil {
-		a.makePreview(c, font, th)
-	}
-	if a.ss.preview != nil {
-		if !reflect.DeepEqual(font, a.ss.previewFont) {
-			a.ss.preview.SetFont(font)
-			a.ss.previewFont = font
+func (a *App) terminalPreview() {
+	curTheme := func() *terminal.Theme {
+		a.setSt().Get()
+		pal := paletteFor()
+		light, dark := a.termThemes()
+		if pal.dark {
+			return dark
 		}
-		if *th != a.ss.previewTheme {
-			a.ss.preview.SetTheme(th, th)
-			a.ss.previewTheme = *th
-		}
+		return light
 	}
-	box := raised(ui.Column(c).Radius(12).Padding(16, 18).Gap(0).Background(th.Background), pal)
-	box.Children(func() {
+	previewHeight := func() style.Length {
+		a.setSt().Get()
+		font := a.termFont()
 		metrics := (ui.Font{Family: font.Family, Size: font.Size, Weight: font.Weight, Thicken: font.Thicken}).Metrics()
 		rowHeight := float32(math.Ceil(float64((metrics.Ascent + metrics.Descent + metrics.LineGap) * font.LineHeight)))
-		switch {
-		case a.ss.previewError != nil:
-			ui.Text(c, a.ss.previewError.Error()).TextColor(pal.textMuted)
-		case a.ss.preview != nil:
-			terminal.View(c.Key("terminal-preview"), a.ss.preview).Height(3 * rowHeight).Shrink(0).IgnoreInput(true).
-				Role(ui.RoleText).Label(a.ss.previewText)
-		default: // libghostty-vt is loading
-			ui.Box(c).Height(3 * rowHeight).Shrink(0)
+		return style.Px(3 * rowHeight)
+	}
+
+	ui.WatchFunc(func() struct{} {
+		a.setSt().Get()
+		if a.looksSig != nil {
+			a.looksSig.Get()
 		}
-		ui.Row(c).Gap(4).Margin(10, 0, 0, 0).Children(func() {
+		return struct{}{}
+	}, func(_, _ struct{}) {
+		light, dark := a.termThemes()
+		font := a.termFont()
+		if a.ss.preview == nil && a.ss.previewError == nil {
+			a.makePreview(font, light, dark)
+		}
+		if a.ss.preview != nil {
+			if !reflect.DeepEqual(font, a.ss.previewFont) {
+				a.ss.preview.SetFont(font)
+				a.ss.previewFont = font
+			}
+			if *light != a.ss.previewLight || *dark != a.ss.previewDark {
+				a.ss.preview.SetTheme(light, dark)
+				a.ss.previewLight, a.ss.previewDark = *light, *dark
+			}
+		}
+	}, nil)
+
+	box := raised(ui.Column().Style(
+		style.Radius(12),
+		style.Padding(16, 18),
+		style.Gap(0),
+		style.Background(func() style.Color { return curTheme().Background }),
+	))
+	box.Children(func() {
+		ui.DynamicOn(a.ss.previewSignal().Get, func(st previewViewState) {
+			switch {
+			case st.err != nil:
+				ui.Text(st.err.Error()).Style(style.TextColor(cTextMuted))
+			case st.term != nil:
+				terminal.View(st.term).Key("terminal-preview").Style(style.Height(previewHeight), style.NoShrink(true)).IgnoreInput(true).
+					Role(ui.RoleText).Label(st.text)
+			default: // libghostty-vt is loading
+				ui.Box().Style(style.Height(previewHeight), style.NoShrink(true))
+			}
+		})
+		ui.Row().Style(style.Gap(4), style.Margin(10, 0, 0, 0)).Children(func() {
 			for i := range 16 {
-				ui.Box(c).Size(16, 10).Radius(3).Background(th.Palette[i])
+				idx := i
+				ui.Box().Style(
+					style.Width(16),
+					style.Height(10),
+					style.Radius(3),
+					style.Background(func() style.Color { return curTheme().Palette[idx] }),
+				)
 			}
 		})
 	})
@@ -1110,14 +1498,23 @@ func (a *App) terminalPreview(c *ui.Context, pal *palette) {
 // makePreview makes the Terminal page's sample terminal once terminal.Load
 // returns, which it waits for off the main thread: a development build
 // downloads libghostty-vt the first time.
-func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme) {
+func (a *App) makePreview(font terminal.Font, light, dark *terminal.Theme) {
+	c := ui.Current()
 	if a.ss.previewLoad == nil {
 		loaded := make(chan error, 1)
 		a.ss.previewLoad = loaded
-		services := c.Services()
+		win := a.setWin
 		go func() {
 			loaded <- terminal.Load()
-			services.Invalidate()
+			c.Post(func() {
+				if win != nil && a.setWin != win {
+					return
+				}
+				if a.ss.preview == nil && a.ss.previewError == nil {
+					l, d := a.termThemes()
+					a.makePreview(a.termFont(), l, d)
+				}
+			})
 		}()
 	}
 	var err error
@@ -1132,7 +1529,7 @@ func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme)
 		conn := &previewConn{done: make(chan struct{})}
 		preview, err = terminal.New(terminal.Options{
 			Conn: conn, ResizeByConn: true,
-			Font: font, Theme: th, DarkTheme: th,
+			Font: font, Theme: light, DarkTheme: dark,
 			Padding: terminal.Padding{X: -1, Y: -1}, Scrollback: -1,
 		})
 		if err != nil {
@@ -1141,6 +1538,7 @@ func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme)
 	}
 	if err != nil {
 		a.ss.previewError = err
+		a.ss.previewSignal().Set(previewViewState{err: err})
 		return
 	}
 	preview.Resize(80, 3)
@@ -1151,7 +1549,8 @@ func (a *App) makePreview(c *ui.Context, font terminal.Font, th *terminal.Theme)
 	a.ss.preview = preview
 	a.ss.previewText = strings.TrimSpace(preview.Text())
 	a.ss.previewFont = font
-	a.ss.previewTheme = *th
+	a.ss.previewLight, a.ss.previewDark = *light, *dark
+	a.ss.previewSignal().Set(previewViewState{term: preview, text: a.ss.previewText})
 }
 
 // previewConn holds a static terminal open without starting a shell.
@@ -1178,306 +1577,467 @@ func (p *previewConn) Resize(cols, rows int) error { return nil }
 // fontFeaturesField edits font-feature as a comma-separated list. What
 // it can read applies as it is submitted or loses the focus; a tag it
 // can't is left in the field, marked, for the user to fix.
-func (a *App) fontFeaturesField(c *ui.Context, pal *palette) {
+func (a *App) fontFeaturesField() {
 	if !a.ss.featuresEditing {
 		a.ss.featuresDraft = strings.Join(a.set.FontFeatures, ", ")
 	}
-	in := textField(c, "features", &a.ss.featuresDraft, "ss01, cv05=2, -calt", 200, pal).Font("monospace")
-	a.ss.featuresEditing = in.Focused()
-	_, err := settings.ParseFontFeatures(a.ss.featuresDraft)
-	if err != nil {
-		in.TextColor(pal.danger)
-	}
+	draftSig := ui.NewSignal(a.ss.featuresDraft)
+	ui.Watch(func() string {
+		fs := a.setSt().Get().FontFeatures
+		if a.ss.featuresEditing {
+			return draftSig.Peek()
+		}
+		return strings.Join(fs, ", ")
+	}, func(v, _ string) {
+		if !a.ss.featuresEditing {
+			a.ss.featuresDraft = v
+			draftSig.Set(v)
+		}
+	})
 	keep := func() {
+		a.ss.featuresDraft = draftSig.Peek()
 		if fs, err := settings.ParseFontFeatures(a.ss.featuresDraft); err == nil && !slices.Equal(fs, a.set.FontFeatures) {
 			a.set.FontFeatures = fs
+			a.commitSettings()
 		}
 	}
+	in := textField("features", draftSig, "ss01, cv05=2, -calt", 200)
+	in.OnChange(func() { a.ss.featuresDraft = draftSig.Peek() })
 	in.OnSubmit(keep)
-	if !a.ss.featuresEditing {
-		keep()
-	}
+	in.OnFocus(func(focused bool) {
+		a.ss.featuresEditing = focused
+		if !focused {
+			keep()
+		}
+	})
+	in.Style(style.Font("monospace"), style.TextColor(func() style.Color {
+		pal := paletteFor()
+		if _, err := settings.ParseFontFeatures(draftSig.Get()); err != nil {
+			return pal.danger
+		}
+		return pal.text
+	}))
 }
 
-func (a *App) shellPage(c *ui.Context, pal *palette) {
+func (a *App) shellPage() {
 	s := &a.set
 	login := shell.Login()
-	note := locales.SetShellGroupDetail()
-	if len(a.hosts) > 1 {
-		note += " " + locales.SetShellThisComputer()
-	}
-	settingsGroup(c, pal, locales.SetShellGroup(), note, func() {
-		settingRow(c, pal, locales.SetShell(), locales.SetShellDetail(proto.ShortDir(login)), func() {
+	a.settingsGroupFunc(locales.SetShellGroup(), func() string {
+		note := locales.SetShellGroupDetail()
+		if len(a.hostsSignal().Get()) > 1 {
+			note += " " + locales.SetShellThisComputer()
+		}
+		return note
+	}, func() {
+		a.settingRow(locales.SetShell(), locales.SetShellDetail(proto.ShortDir(login)), func() {
 			if !a.ss.shellEditing {
 				a.ss.shellDraft = s.Shell
 			}
-			in := textField(c, "shell", &a.ss.shellDraft, proto.ShortDir(login), 220, pal)
-			a.ss.shellEditing = in.Focused()
-			// Kept as it is submitted, or as the field loses the focus.
-			in.OnSubmit(func() { a.set.Shell = strings.TrimSpace(a.ss.shellDraft) })
-			if !a.ss.shellEditing && strings.TrimSpace(a.ss.shellDraft) != s.Shell {
-				a.set.Shell = strings.TrimSpace(a.ss.shellDraft)
+			draftSig := ui.NewSignal(a.ss.shellDraft)
+			ui.Watch(func() string {
+				sh := a.setSt().Get().Shell
+				if a.ss.shellEditing {
+					return draftSig.Peek()
+				}
+				return sh
+			}, func(v, _ string) {
+				if !a.ss.shellEditing {
+					a.ss.shellDraft = v
+					draftSig.Set(v)
+				}
+			})
+			keep := func() {
+				a.ss.shellDraft = draftSig.Peek()
+				if trimmed := strings.TrimSpace(a.ss.shellDraft); trimmed != a.set.Shell {
+					a.set.Shell = trimmed
+					a.commitSettings()
+				}
 			}
+			in := textField("shell", draftSig, proto.ShortDir(login), 220)
+			in.OnChange(func() { a.ss.shellDraft = draftSig.Peek() })
+			in.OnSubmit(keep)
+			in.OnFocus(func(focused bool) {
+				a.ss.shellEditing = focused
+				if !focused {
+					keep()
+				}
+			})
 		})
-		settingRow(c, pal, locales.SetScrollback(), locales.SetScrollbackDetail(), func() {
+		a.settingRow(locales.SetScrollback(), locales.SetScrollbackDetail(), func() {
 			sizes := []int{0, 1, 4, 16, 64}
 			if !slices.Contains(sizes, s.Scrollback) {
 				sizes = append(sizes, s.Scrollback)
 			}
-			popup(c, "sb", &s.Scrollback, sizes, func(mb int) string {
+			popupSetting(a, "sb", func(s *settings.Settings) *int { return &s.Scrollback }, sizes, func(mb int) string {
 				if mb == 0 {
 					return locales.CommonNone()
 				}
 				return strconv.Itoa(mb) + " MB"
-			}, 130, pal)
+			}, 130)
 		})
-		settingRow(c, pal, locales.SetImageLimit(), locales.SetImageLimitDetail(), func() {
+		a.settingRow(locales.SetImageLimit(), locales.SetImageLimitDetail(), func() {
 			sizes := []int{0, 64, 256, 1024}
 			if !slices.Contains(sizes, s.ImageLimit) {
 				sizes = append(sizes, s.ImageLimit)
 			}
-			popup(c, "il", &s.ImageLimit, sizes, func(mb int) string {
+			popupSetting(a, "il", func(s *settings.Settings) *int { return &s.ImageLimit }, sizes, func(mb int) string {
 				if mb == 0 {
 					return locales.CommonUnlimited()
 				}
 				return strconv.Itoa(mb) + " MB"
-			}, 130, pal)
+			}, 130)
 		})
 	})
-	settingsGroup(c, pal, locales.SetEnvironment(), locales.SetEnvironmentDetail(), func() {
-		// A switch's label tells its entry apart: two entries of one
-		// name would read alike to a screen reader, and a test's Click
-		// would always find the first. The value tells same-name entries
-		// apart; a counter does it for identical entries.
-		dups := map[string]int{}
-		for _, kv := range s.Env {
-			dups[kv]++
+	a.settingsGroup(locales.SetEnvironment(), locales.SetEnvironmentDetail(), func() {
+		type envItem struct {
+			id      string // stable key across enable/disable toggles
+			kv      string
+			k, v    string
+			enabled bool
+			occ     int // 1-based occurrence among entries with same kv
+			dup     bool
 		}
-		for _, kv := range s.DisabledEnv {
-			dups[kv]++
-		}
-		seen := map[string]int{}
-		for _, enabled := range []bool{true, false} {
-			entries := s.Env
-			if !enabled {
-				entries = s.DisabledEnv
+		envItems := ui.NewMemoFunc(func() []envItem {
+			cur := a.setSt().Get().Settings
+			dups := map[string]int{}
+			for _, kv := range cur.Env {
+				dups[kv]++
 			}
-			for i, kv := range entries {
-				k, v, _ := strings.Cut(kv, "=")
-				keyColor := pal.text
+			for _, kv := range cur.DisabledEnv {
+				dups[kv]++
+			}
+			seen := map[string]int{}
+			out := make([]envItem, 0, len(cur.Env)+len(cur.DisabledEnv))
+			for _, enabled := range []bool{true, false} {
+				entries := cur.Env
 				if !enabled {
-					keyColor = pal.textMuted
+					entries = cur.DisabledEnv
 				}
-				occ := seen[kv] + 1
-				seen[kv] = occ
-				label := locales.SetEnvironment() + ": " + kv
-				if dups[kv] > 1 {
-					label += " (" + strconv.Itoa(occ) + ")"
+				for _, kv := range entries {
+					k, v, _ := strings.Cut(kv, "=")
+					occ := seen[kv] + 1
+					seen[kv] = occ
+					out = append(out, envItem{
+						id:      kv + "\x00" + strconv.Itoa(occ),
+						kv:      kv,
+						k:       k,
+						v:       v,
+						enabled: enabled,
+						occ:     occ,
+						dup:     dups[kv] > 1,
+					})
 				}
-				ui.Row(c.Key("env"+strconv.FormatBool(enabled)+strconv.Itoa(i))).Padding(8, 0).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, k).Font("monospace").FontSize(12.5).FontWeight(600).TextColor(keyColor)
-					ui.Text(c, v).Font("monospace").FontSize(12.5).TextColor(pal.textMuted).Grow(1).SingleLine().Ellipsis("…").MinWidth(0)
-					on := enabled
-					toggle(c.Key("enabled"), &on, pal).Label(label).OnChange(func() {
-						if enabled {
-							a.set.Env = slices.Delete(slices.Clone(a.set.Env), i, i+1)
+			}
+			return out
+		}, slices.Equal)
+		ui.For(envItems, func(it envItem) string { return it.id }, func(it envItem) {
+			id, kv, k, v := it.id, it.kv, it.k, it.v
+			isEnabled := func() bool {
+				for _, cur := range envItems.Get() {
+					if cur.id == id {
+						return cur.enabled
+					}
+				}
+				return false
+			}
+			label := func() string {
+				lbl := locales.SetEnvironment() + ": " + kv
+				for _, cur := range envItems.Get() {
+					if cur.id == id {
+						if cur.dup {
+							lbl += " (" + strconv.Itoa(cur.occ) + ")"
+						}
+						break
+					}
+				}
+				return lbl
+			}
+			ui.Row().Key("env-"+id).Style(style.Padding(8, 0), style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Text(k).Style(style.Font("monospace"), style.FontSize(12.5), style.FontWeight(600), style.TextColor(func() style.Color {
+					pal := paletteFor()
+					if isEnabled() {
+						return pal.text
+					}
+					return pal.textMuted
+				}))
+				ui.Text(v).Style(style.Font("monospace"), style.FontSize(12.5), style.TextColor(cTextMuted), style.Grow(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+				onSig := bindSignal(isEnabled)
+				toggle(onSig).Key("enabled").Label(label).OnChange(func() {
+					want := onSig.Peek()
+					if !want {
+						if idx := slices.Index(a.set.Env, kv); idx >= 0 {
+							a.set.Env = slices.Delete(slices.Clone(a.set.Env), idx, idx+1)
 							a.set.DisabledEnv = append(slices.Clone(a.set.DisabledEnv), kv)
-						} else {
-							a.set.DisabledEnv = slices.Delete(slices.Clone(a.set.DisabledEnv), i, i+1)
+						}
+					} else {
+						if idx := slices.Index(a.set.DisabledEnv, kv); idx >= 0 {
+							a.set.DisabledEnv = slices.Delete(slices.Clone(a.set.DisabledEnv), idx, idx+1)
 							a.set.Env = append(slices.Clone(a.set.Env), kv)
 						}
-					})
-					iconButton(c, "rm", closeIcon, locales.CommonRemove(), pal, func() {
-						if enabled {
-							a.set.Env = slices.Delete(slices.Clone(a.set.Env), i, i+1)
-						} else {
-							a.set.DisabledEnv = slices.Delete(slices.Clone(a.set.DisabledEnv), i, i+1)
-						}
-					})
+					}
+					a.commitSettings()
 				})
-			}
-		}
-		ui.Row(c).Padding(8, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+				iconButton("rm", closeIcon, locales.CommonRemove(), func() {
+					if ui.Untrack(isEnabled) {
+						if idx := slices.Index(a.set.Env, kv); idx >= 0 {
+							a.set.Env = slices.Delete(slices.Clone(a.set.Env), idx, idx+1)
+						}
+					} else {
+						if idx := slices.Index(a.set.DisabledEnv, kv); idx >= 0 {
+							a.set.DisabledEnv = slices.Delete(slices.Clone(a.set.DisabledEnv), idx, idx+1)
+						}
+					}
+					a.commitSettings()
+				})
+			})
+		})
+		envSig := a.ss.envDraftSignal()
+		ui.Row().Style(style.Padding(8, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
 			addEnv := func() {
+				a.ss.envDraft = envSig.Peek()
 				if kv := strings.TrimSpace(a.ss.envDraft); strings.Contains(kv, "=") {
 					a.set.Env = append(slices.Clone(a.set.Env), kv)
 					a.ss.envDraft = ""
+					envSig.Set("")
+					a.commitSettings()
 				}
 			}
-			textField(c, "env-new", &a.ss.envDraft, "NAME=value", 0, pal).Font("monospace").OnSubmit(addEnv)
-			if fieldButton(c, "env-add", locales.CommonAdd(), false, pal) {
-				addEnv()
-			}
+			in := textField("env-new", envSig, "NAME=value", 0)
+			in.OnChange(func() { a.ss.envDraft = envSig.Peek() })
+			in.OnSubmit(addEnv)
+			in.Style(style.Font("monospace"))
+			fieldButton("env-add", locales.CommonAdd(), false, addEnv)
 		})
 	})
 }
 
-func (a *App) notificationsPage(c *ui.Context, pal *palette) {
-	s := &a.set
+func (a *App) notificationsPage() {
 	note := ""
 	if !mygo.NotificationsSupported() {
 		note = locales.SetNotifyUnpackaged()
 	}
-	settingsGroup(c, pal, locales.SetNotifyWhen(), note, func() {
-		settingRow(c, pal, locales.SetNotifyWaiting(), locales.SetNotifyWaitingDetail(), func() {
-			toggle(c.Key("nw"), &s.NotifyWaiting, pal)
+	a.settingsGroup(locales.SetNotifyWhen(), note, func() {
+		a.settingRow(locales.SetNotifyWaiting(), locales.SetNotifyWaitingDetail(), func() {
+			a.toggleSetting("nw", func(s *settings.Settings) *bool { return &s.NotifyWaiting })
 		})
-		settingRow(c, pal, locales.SetNotifyDone(), locales.SetNotifyDoneDetail(), func() {
-			toggle(c.Key("nd"), &s.NotifyDone, pal)
+		a.settingRow(locales.SetNotifyDone(), locales.SetNotifyDoneDetail(), func() {
+			a.toggleSetting("nd", func(s *settings.Settings) *bool { return &s.NotifyDone })
 		})
-		settingRow(c, pal, locales.SetNotifyFailed(), locales.SetNotifyFailedDetail(), func() {
-			toggle(c.Key("nf"), &s.NotifyFailed, pal)
+		a.settingRow(locales.SetNotifyFailed(), locales.SetNotifyFailedDetail(), func() {
+			a.toggleSetting("nf", func(s *settings.Settings) *bool { return &s.NotifyFailed })
 		})
 	})
-	settingsGroup(c, pal, locales.SetHow(), "", func() {
-		settingRow(c, pal, locales.SetPlaySound(), "", func() { toggle(c.Key("ns"), &s.NotifySound, pal) })
-		settingRow(c, pal, locales.SetDockBadge(), locales.SetDockBadgeDetail(), func() { popup(c, "dock-badge", &s.DockBadge, settings.DockBadgeModes, dockBadgeName, 180, pal) })
-		settingRow(c, pal, locales.SetDockBounce(), locales.SetDockBounceDetail(), func() { toggle(c.Key("nbo"), &s.BounceDock, pal) })
+	a.settingsGroup(locales.SetHow(), "", func() {
+		a.settingRow(locales.SetPlaySound(), "", func() {
+			a.toggleSetting("ns", func(s *settings.Settings) *bool { return &s.NotifySound })
+		})
+		a.settingRow(locales.SetDockBadge(), locales.SetDockBadgeDetail(), func() {
+			popupSetting(a, "dock-badge", func(s *settings.Settings) *settings.DockBadge { return &s.DockBadge }, settings.DockBadgeModes, dockBadgeName, 180)
+		})
+		a.settingRow(locales.SetDockBounce(), locales.SetDockBounceDetail(), func() {
+			a.toggleSetting("nbo", func(s *settings.Settings) *bool { return &s.BounceDock })
+		})
 	})
-	if button(c, "test-notif", locales.SetTestNotification(), "", false, pal) {
-		n := mygo.NewNotification(mygo.NotificationOptions{Title: "Kero", Body: locales.SetTestNotificationBody(), Silent: !s.NotifySound})
+	button("test-notif", locales.SetTestNotification(), "", false, func() {
+		n := mygo.NewNotification(mygo.NotificationOptions{Title: "Kero", Body: locales.SetTestNotificationBody(), Silent: !a.set.NotifySound})
 		go func() {
 			if err := n.Show(); err != nil {
 				a.update(func() {
 					a.ss.toast = locales.SetNotifyError(err.Error())
-					if a.setWin != nil {
-						a.setWin.Invalidate()
-					}
+					a.ss.toastSignal().Set(a.ss.toast)
 				})
 			}
 		}()
-	}
+	})
 }
 
-func (a *App) agentsPage(c *ui.Context, pal *palette) {
-	s := &a.set
-	settingsGroup(c, pal, locales.SetRemoteControl(), "", func() {
-		settingRow(c, pal, locales.SetRemoteControlRow(), locales.SetRemoteControlDetail(), func() {
-			toggle(c.Key("remote"), &s.RemoteControl, pal)
+func (a *App) agentsPage() {
+	c := ui.Current()
+	a.settingsGroup(locales.SetRemoteControl(), "", func() {
+		a.settingRow(locales.SetRemoteControlRow(), locales.SetRemoteControlDetail(), func() {
+			a.toggleSetting("remote", func(s *settings.Settings) *bool { return &s.RemoteControl })
 		})
 	})
-	codeBlock(c, pal, "kero do pane.split.down\nkero do session.attention\nkero actions        # what kero do runs")
-	settingsGroup(c, pal, locales.SetCli(), locales.SetCliDetail(), func() {
-		detail := locales.SetCliNotInstalled()
-		if a.ss.cliPath != "" {
-			detail = a.ss.cliPath
-		}
-		settingRow(c, pal, locales.SetCliRow(), detail, func() {
-			label := locales.CommonInstall()
-			if a.ss.cliPath != "" {
-				label = locales.CommonReinstall()
+	codeBlock("kero do pane.split.down\nkero do session.attention\nkero actions        # what kero do runs")
+	a.settingsGroup(locales.SetCli(), locales.SetCliDetail(), func() {
+		cliSig := a.ss.cliPathSignal()
+		a.settingRowFunc(locales.SetCliRow(), func() string {
+			if p := cliSig.Get(); p != "" {
+				return p
 			}
-			if button(c, "cli", label, "", a.ss.cliPath == "", pal) {
-				a.installCLI(true)
-			}
-		})
-	})
-	settingsGroup(c, pal, locales.SetSkills(), locales.SetSkillsDetail(), func() {
-		for _, st := range cli.SkillStates() {
-			name := map[string]string{"claude": "Claude Code", "codebuddy": "CodeBuddy Code", "agents": "Codex, OpenCode, Pi"}[st.Agent]
-			detail := map[string]string{"current": locales.SetSkillInstalled(), "outdated": locales.SetSkillOutdated(), "missing": locales.SetSkillMissing(), "unreadable": locales.SetSkillUnreadable()}[st.State] + " · " + proto.ShortDir(st.Dir)
-			settingRow(c, pal, name, detail, func() {
-				agent := st.Agent
-				if st.State != "missing" && button(c, "rm-"+agent, locales.CommonRemove(), "", false, pal) {
-					if err := cli.RemoveSkill(agent); err != nil {
-						a.toastIn(c, err.Error())
-					}
-				}
-				if st.State != "current" {
-					label := locales.CommonInstall()
-					if st.State == "outdated" {
-						label = locales.CommonUpdate()
-					}
-					if button(c, "in-"+agent, label, "", true, pal) {
-						if err := cli.InstallSkill(agent); err != nil {
-							a.toastIn(c, err.Error())
-						}
-					}
-				}
+			return locales.SetCliNotInstalled()
+		}, func() {
+			ui.Show(func() bool { return cliSig.Get() == "" }, func() {
+				button("cli", locales.CommonInstall(), "", true, func() {
+					a.installCLI(true)
+					a.syncSettingsState()
+				})
+			}, func() {
+				button("cli", locales.CommonReinstall(), "", false, func() {
+					a.installCLI(true)
+					a.syncSettingsState()
+				})
 			})
+		})
+	})
+	skillsRefreshed := false
+	ui.Watch(a.ss.pageSignal().Get, func(_, _ string) {
+		if !skillsRefreshed {
+			skillsRefreshed = true
+			a.refreshSkills(c.Now(), true)
 		}
 	})
-	settingsGroup(c, pal, locales.SetProgramStatus(), locales.SetProgramStatusDetail(), nil)
-	codeBlock(c, pal, "kero report working \"Deploying\" --progress 40\nkero report blocked \"Approve the migration?\" --kind permission\nkero report done \"Deployed\"")
+	a.settingsGroup(locales.SetSkills(), locales.SetSkillsDetail(), func() {
+		skillsSig := a.skillsSignal()
+		ui.For(skillsSig, func(st cli.SkillState) string { return st.Agent }, func(st cli.SkillState) {
+			agent := st.Agent
+			curState := func() cli.SkillState {
+				for _, x := range skillsSig.Get() {
+					if x.Agent == agent {
+						return x
+					}
+				}
+				return st
+			}
+			ui.Show(func() bool {
+				list := skillsSig.Get()
+				return len(list) > 0 && list[0].Agent != agent
+			}, settingDivider)
+			name := map[string]string{"claude": "Claude Code", "codebuddy": "CodeBuddy Code", "agents": "Codex, OpenCode, Pi"}[agent]
+			a.settingRowBody(name, func() string { return name }, func() string {
+				cur := curState()
+				return map[string]string{"current": locales.SetSkillInstalled(), "outdated": locales.SetSkillOutdated(), "missing": locales.SetSkillMissing(), "unreadable": locales.SetSkillUnreadable()}[cur.State] + " · " + proto.ShortDir(cur.Dir)
+			}, func() {
+				ui.Show(func() bool { return curState().State != "missing" }, func() {
+					button("rm-"+agent, locales.CommonRemove(), "", false, func() {
+						if err := cli.RemoveSkill(agent); err != nil {
+							c.Toast(err.Error())
+						}
+						a.refreshSkills(c.Now(), true)
+					})
+				})
+				ui.Show(func() bool { return curState().State != "current" }, func() {
+					ui.Show(func() bool { return curState().State == "outdated" }, func() {
+						button("in-"+agent, locales.CommonUpdate(), "", true, func() {
+							if err := cli.InstallSkill(agent); err != nil {
+								c.Toast(err.Error())
+							}
+							a.refreshSkills(c.Now(), true)
+						})
+					}, func() {
+						button("in-"+agent, locales.CommonInstall(), "", true, func() {
+							if err := cli.InstallSkill(agent); err != nil {
+								c.Toast(err.Error())
+							}
+							a.refreshSkills(c.Now(), true)
+						})
+					})
+				})
+			})
+		})
+	})
+	a.settingsGroup(locales.SetProgramStatus(), locales.SetProgramStatusDetail(), nil)
+	codeBlock("kero report working \"Deploying\" --progress 40\nkero report blocked \"Approve the migration?\" --kind permission\nkero report done \"Deployed\"")
 }
 
 // docLink opens a page of Kero's documentation in the browser: the
 // accent's words and an arrow, under the group it tells more of.
-func docLink(c *ui.Context, pal *palette, key, label, url string) {
-	b := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).Padding(2, 4).Gap(3).Radius(5).AlignItems(ui.Center).Label(label).Tooltip(url)
-	col := pal.accent
-	if b.Hovered() {
-		col = col.Mix(pal.text, 0.25)
-	}
-	b.TextColor(col).Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(500)
-		ui.Icon(c, linkIcon).Size(11, 11)
+func docLink(key, label, url string) {
+	b := ui.ButtonBase().Key(key).Style(
+		style.AlignSelf(style.Start),
+		style.Padding(2, 4),
+		style.Gap(3),
+		style.Radius(5),
+		style.Align(style.Center),
+		palAttr(func(pal *palette) style.Attr {
+			return style.Of(
+				style.TextColor(pal.accent),
+				style.Hover(style.TextColor(pal.accent.Mix(pal.text, 0.25))),
+			)
+		}),
+	).Label(label).Tooltip(url)
+	b.Children(func() {
+		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(500))
+		ui.Icon(linkIcon).Style(style.Width(11), style.Height(11))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		mygo.Shell.OpenExternal(url)
-	}
+	})
 }
 
-func codeBlock(c *ui.Context, pal *palette, code string) {
-	ui.Text(c, code).Font("monospace").FontSize(12).LineHeight(1.55).TextColor(pal.text).
-		Padding(12, 16).Radius(10).Background(pal.chip).Selectable()
+func codeBlock(code string) {
+	ui.Text(code).Style(style.Font("monospace"), style.FontSize(12), style.LineHeight(1.55), style.TextColor(cText), style.Padding(12, 16), style.Radius(10), style.Background(cChip)).Selectable()
 }
 
-func (a *App) advancedPage(c *ui.Context, pal *palette) {
-	settingsGroup(c, pal, locales.SetConfiguration(), locales.SetConfigurationDetail(), func() {
-		settingRow(c, pal, locales.SetConfigFile(), proto.ShortDir(settings.Path()), func() {
-			if button(c, "reveal-config", locales.CommonShowIn(fileManager()), "", false, pal) {
+func (a *App) advancedPage() {
+	a.settingsGroup(locales.SetConfiguration(), locales.SetConfigurationDetail(), func() {
+		a.settingRow(locales.SetConfigFile(), proto.ShortDir(settings.Path()), func() {
+			button("reveal-config", locales.CommonShowIn(fileManager()), "", false, func() {
 				if err := a.ensureConfig(); err != nil {
 					a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
+					a.ss.toastSignal().Set(a.ss.toast)
 				} else {
 					revealPath(settings.Path())
 				}
-			}
-			if button(c, "edit-config", locales.CommonOpen(), "", true, pal) {
-				a.openConfig()
-			}
-		})
-		for i, p := range a.ss.problems {
-			ui.Row(c.Key("problem"+strconv.Itoa(i))).Padding(0, 0, 8, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(pal.attention).Shrink(0)
-				ui.Text(c, p).FontSize(12.5).TextColor(pal.attention).Grow(1).MinWidth(0)
 			})
+			button("edit-config", locales.CommonOpen(), "", true, func() {
+				a.openConfig()
+				a.ss.toastSignal().Set(a.ss.toast)
+			})
+		})
+		type problemRow struct {
+			key, text string
 		}
+		problemRows := ui.NewMemoFunc(func() []problemRow {
+			ps := a.ss.problemsSignal().Get()
+			out := make([]problemRow, len(ps))
+			for i, p := range ps {
+				out[i] = problemRow{key: strconv.Itoa(i) + "\x00" + p, text: p}
+			}
+			return out
+		}, slices.Equal)
+		ui.For(problemRows, func(r problemRow) string { return r.key }, func(r problemRow) {
+			ui.Row().Key("problem-"+r.key).Style(style.Padding(0, 0, 8, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention), style.NoShrink(true))
+				ui.Text(r.text).Style(style.FontSize(12.5), style.TextColor(cAttention), style.Grow(1), style.MinWidth(0))
+			})
+		})
 	})
-	settingsGroup(c, pal, locales.SetBackgroundService(), locales.SetBackgroundServiceDetail(), func() {
-		settingRow(c, pal, "kerod", a.ss.service, func() {
-			if button(c, "svc-restart", locales.CommonRestart(), "", false, pal) {
-				a.ss.confirm = &confirmation{
+	a.settingsGroup(locales.SetBackgroundService(), locales.SetBackgroundServiceDetail(), func() {
+		a.settingRowFunc("kerod", a.ss.serviceSignal().Get, func() {
+			button("svc-restart", locales.CommonRestart(), "", false, func() {
+				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.ConfirmRestartServiceTitle(),
 					detail: locales.RestartServiceDetail(),
 					action: locales.CommonRestart(), destroy: true,
 					run: func() { a.restartDaemon(); time.AfterFunc(2*time.Second, func() { a.update(a.refreshService) }) },
-				}
-			}
+				})
+			})
 		})
-		settingRow(c, pal, locales.SetLog(), proto.ShortDir(filepath.Join(proto.Dir(), "kerod.log")), func() {
-			if button(c, "log", locales.CommonShow(), "", false, pal) {
+		a.settingRow(locales.SetLog(), proto.ShortDir(filepath.Join(proto.Dir(), "kerod.log")), func() {
+			button("log", locales.CommonShow(), "", false, func() {
 				revealPath(filepath.Join(proto.Dir(), "kerod.log"))
-			}
+			})
 		})
 	})
-	settingsGroup(c, pal, locales.SetData(), locales.SetDataDetail(), func() {
-		settingRow(c, pal, locales.SetFolder(), proto.ShortDir(proto.Dir()), func() {
-			if button(c, "reveal", locales.CommonShowIn(fileManager()), "", false, pal) {
+	a.settingsGroup(locales.SetData(), locales.SetDataDetail(), func() {
+		a.settingRow(locales.SetFolder(), proto.ShortDir(proto.Dir()), func() {
+			button("reveal", locales.CommonShowIn(fileManager()), "", false, func() {
 				openPath(proto.Dir())
-			}
+			})
 		})
-		settingRow(c, pal, locales.SetReset(), locales.SetResetDetail(), func() {
-			if button(c, "reset", locales.SetResetButton(), "", false, pal) {
-				a.ss.confirm = &confirmation{
+		a.settingRow(locales.SetReset(), locales.SetResetDetail(), func() {
+			button("reset", locales.SetResetButton(), "", false, func() {
+				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.SetResetTitle(), detail: locales.SetResetConfirmDetail(), action: locales.SetResetAction(), destroy: true,
 					run: func() {
 						if err := a.applySettings(settings.Default()); err != nil {
 							a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
 						}
+						a.syncSettingsState()
 					},
-				}
-			}
+				})
+			})
 		})
 	})
 }
@@ -1509,6 +2069,7 @@ func (a *App) chooseNewSessionDir() {
 			case a.set.NewSessionPath == "":
 				a.set.NewSessionDir = cmp.Or(a.ss.dirBefore, "current")
 			}
+			a.commitSettings()
 		})
 	}()
 }
@@ -1538,110 +2099,192 @@ func (a *App) openConfig() {
 	}
 }
 
-// toastIn shows a short message in the window c is of.
-func (a *App) toastIn(c *ui.Context, msg string) { c.Toast(msg) }
-
 // --- keyboard ---
 
-func (a *App) keyboardPage(c *ui.Context, pal *palette) {
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		textField(c, "kb-search", &a.ss.filter, locales.SetKeyboardSearch(), 0, pal)
-		if len(a.set.Shortcuts) > 0 && button(c, "kb-reset", locales.SetRestoreDefaults(), "", false, pal) {
-			a.set.Shortcuts = nil
-			a.ss.notice = ""
-		}
+func (a *App) keyboardPage() {
+	filterSig := a.ss.filterSignal()
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		in := textField("kb-search", filterSig, locales.SetKeyboardSearch(), 0)
+		in.OnChange(func() {
+			a.ss.filter = filterSig.Peek()
+		})
+		ui.Show(func() bool {
+			return len(a.setSt().Get().Shortcuts) > 0
+		}, func() {
+			button("kb-reset", locales.SetRestoreDefaults(), "", false, func() {
+				a.set.Shortcuts = nil
+				a.ss.notice = ""
+				a.commitSettings()
+			})
+		})
 	})
-	if a.ss.notice != "" {
-		ui.Text(c, a.ss.notice).FontSize(12).TextColor(pal.attention).Padding(0, 4)
-	}
-	q := strings.ToLower(strings.TrimSpace(a.ss.filter))
+	ui.Show(func() bool {
+		return a.ss.noticeSignal().Get() != ""
+	}, func() {
+		ui.Text(a.ss.noticeSignal()).Style(style.FontSize(12), style.TextColor(cAttention), style.Padding(0, 4))
+	})
+
 	menus := []string{"Kero", "Session", "Edit", "Pane", "View"}
-	for _, menu := range menus {
+	visibleActs := func(menu, raw string, shortcuts map[string]string, hits map[string]bool) []actions.Action {
+		q := strings.ToLower(strings.TrimSpace(raw))
 		var acts []actions.Action
 		for _, act := range actions.All {
-			keys := actions.Glyphs(actions.Keys(act, a.set.Shortcuts)) + " " + actions.Glyphs(actions.EditorKeys(act, a.set.Shortcuts))
+			keys := actions.Glyphs(actions.Keys(act, shortcuts)) + " " + actions.Glyphs(actions.EditorKeys(act, shortcuts))
 			found := q == "" || strings.Contains(strings.ToLower(actionTitle(act.ID)), q) || strings.Contains(strings.ToLower(act.Title), q) || strings.Contains(strings.ToLower(keys), q) || strings.Contains(act.ID, q)
-			if searchHits != nil {
-				found = found && searchHits[strings.TrimSuffix(actionTitle(act.ID), "…")]
+			if hits != nil {
+				found = found && hits[strings.TrimSuffix(actionTitle(act.ID), "…")]
 			}
 			if act.Menu == menu && found {
 				acts = append(acts, act)
 			}
 		}
-		if len(acts) == 0 {
-			continue
-		}
-		title := map[string]func() string{"Kero": locales.MenuApp, "Session": locales.MenuSession, "Edit": locales.MenuEdit, "Pane": locales.MenuPane, "View": locales.MenuView}[menu]()
-		settingsGroup(c, pal, title, "", func() {
-			for _, act := range acts {
-				a.shortcutRow(c, pal, act)
-			}
-		})
+		return acts
 	}
-	ui.Text(c, locales.SetKeyboardHelp()).FontSize(12).TextColor(pal.textFaint).Padding(0, 4)
+	ui.DynamicOn(func() string {
+		hits := a.ss.searchHitsSignal().Get()
+		shortcuts := a.setSt().Get().Shortcuts
+		raw := filterSig.Get()
+		var b strings.Builder
+		for _, menu := range menus {
+			for _, act := range visibleActs(menu, raw, shortcuts, hits) {
+				b.WriteString(act.ID)
+				b.WriteByte(',')
+			}
+			b.WriteByte(';')
+		}
+		return b.String()
+	}, func(string) {
+		raw := filterSig.Peek()
+		hits := a.ss.searchHitsSignal().Peek()
+		shortcuts := a.setSt().Peek().Shortcuts
+		for _, menu := range menus {
+			acts := visibleActs(menu, raw, shortcuts, hits)
+			if len(acts) == 0 {
+				continue
+			}
+			title := map[string]func() string{"Kero": locales.MenuApp, "Session": locales.MenuSession, "Edit": locales.MenuEdit, "Pane": locales.MenuPane, "View": locales.MenuView}[menu]()
+			a.settingsGroup(title, "", func() {
+				for _, act := range acts {
+					a.shortcutRow(act)
+				}
+			})
+		}
+	})
+	ui.Text(locales.SetKeyboardHelp()).Style(style.FontSize(12), style.TextColor(cTextFaint), style.Padding(0, 4))
 }
 
-func (a *App) shortcutRow(c *ui.Context, pal *palette, act actions.Action) {
-	keys := actions.Keys(act, a.set.Shortcuts)
-	_, custom := a.set.Shortcuts[act.ID]
-	ui.Row(c.Key(act.ID)).Padding(7, 0).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, strings.TrimSuffix(actionTitle(act.ID), "…")).FontSize(13.5).TextColor(pal.text).SingleLine()
+func (a *App) shortcutRow(act actions.Action) {
+	ui.Row().Key(act.ID).Style(style.Padding(7, 0), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+			ui.Text(strings.TrimSuffix(actionTitle(act.ID), "…")).Style(style.FontSize(13.5), style.TextColor(cText), style.SingleLine(true))
 			if act.Global {
-				ui.Text(c, locales.SetShortcutGlobal()).FontSize(11.5).TextColor(pal.textFaint).SingleLine()
+				ui.Text(locales.SetShortcutGlobal()).Style(style.FontSize(11.5), style.TextColor(cTextFaint), style.SingleLine(true))
 			}
-			if ek := actions.EditorKeys(act, a.set.Shortcuts); ek != "" {
-				ui.Text(c, locales.SetShortcutInEditors(actions.Glyphs(ek))).FontSize(11.5).TextColor(pal.textFaint).SingleLine()
-			}
+			ui.Show(func() bool {
+				return actions.EditorKeys(act, a.setSt().Get().Shortcuts) != ""
+			}, func() {
+				ui.Text(func() string {
+					return locales.SetShortcutInEditors(actions.Glyphs(actions.EditorKeys(act, a.setSt().Get().Shortcuts)))
+				}).Style(style.FontSize(11.5), style.TextColor(cTextFaint), style.SingleLine(true))
+			})
 		})
-		if custom && keys != act.Keys {
-			b := ui.ButtonBase(c.Key("undo")).Size(22, 22).Radius(6).Center().TextColor(pal.textFaint).Label(locales.SetUseDefault(actions.Glyphs(act.Keys))).Tooltip(locales.SetDefaultKeys(actions.Glyphs(act.Keys)))
-			if b.Hovered() {
-				b.Background(pal.rowHover).TextColor(pal.text)
-			}
-			b.Children(func() { ui.Icon(c, returnIcon).Size(12, 12) })
-			if b.Clicked() {
+		ui.Show(func() bool {
+			shortcuts := a.setSt().Get().Shortcuts
+			keys := actions.Keys(act, shortcuts)
+			_, custom := shortcuts[act.ID]
+			return custom && keys != act.Keys
+		}, func() {
+			b := ui.ButtonBase().Key("undo").Style(
+				style.Width(22),
+				style.Height(22),
+				style.Radius(6),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				palAttr(func(pal *palette) style.Attr {
+					return style.Of(
+						style.TextColor(pal.textFaint),
+						style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+					)
+				}),
+			).Label(locales.SetUseDefault(actions.Glyphs(act.Keys))).Tooltip(locales.SetDefaultKeys(actions.Glyphs(act.Keys)))
+			b.Children(func() { ui.Icon(returnIcon).Style(style.Width(12), style.Height(12)) })
+			b.OnClick(func() {
 				delete(a.set.Shortcuts, act.ID)
 				if len(a.set.Shortcuts) == 0 {
 					a.set.Shortcuts = nil
 				}
-			}
-		}
-		recording := a.ss.recording == act.ID
-		chip := ui.ButtonBase(c.Key("keys")).Height(26).MinWidth(84).Padding(0, 10).Radius(7).Center().Label(locales.SetShortcutFor(strings.TrimSuffix(actionTitle(act.ID), "…")))
-		bg := pal.control
-		switch {
-		case recording:
-			bg = pal.accent.Alpha(0.18)
-		case chip.Hovered():
-			bg = pal.controlHover
-		}
-		face(chip, pal, bg)
-		if chip.Clicked() && !recording {
-			a.setRecording(act.ID)
-			a.ss.recordRef.Focus()
-		}
-		if recording {
-			chip.Bind(&a.ss.recordRef).HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind != ui.InputKeyDown {
-					return ev.Kind == ui.InputText
-				}
-				return a.recordKey(act, ev.Mods, ev.Key)
+				a.commitSettings()
 			})
-			if !a.ss.recordRef.Focused(c) && !chip.Pressed() {
-				// Focus went elsewhere: the shortcut stays.
-				c.After(200 * time.Millisecond)
-			}
+		})
+
+		isRec := func() bool {
+			return a.ss.recordingSignal().Get() == act.ID
 		}
-		chip.Children(func() {
-			switch {
-			case recording:
-				ui.Text(c, locales.SetTypeShortcut()).FontSize(12.5).TextColor(pal.accent).SingleLine()
-			case keys == "":
-				ui.Text(c, locales.CommonNone()).FontSize(12.5).TextColor(pal.textFaint).SingleLine()
-			default:
-				ui.Text(c, actions.Glyphs(keys)).FontSize(13).TextColor(pal.text).SingleLine().FontFeatures("tnum")
+		var chipEl ui.Element
+		chip := ui.ButtonBase().Key("keys").Ref(&chipEl).Style(
+			style.Height(26),
+			style.MinWidth(84),
+			style.Padding(0, 10),
+			style.Radius(7),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Dynamic(func() style.Attr {
+				pal := paletteFor()
+				if isRec() {
+					return style.Of(faceAttr(pal), style.Background(pal.accent.Alpha(0.18)))
+				}
+				return style.Of(
+					faceAttr(pal),
+					style.Background(pal.control),
+					style.Hover(style.Background(pal.controlHover)),
+				)
+			}),
+		).Label(locales.SetShortcutFor(strings.TrimSuffix(actionTitle(act.ID), "…")))
+		chip.OnClick(func() {
+			if a.ss.recording != act.ID {
+				a.setRecording(act.ID)
+				chipEl.Focus()
 			}
+		})
+		chip.OnKey(func(ev ui.KeyEvent) bool {
+			if a.ss.recording != act.ID {
+				return false
+			}
+			if a.recordKey(act, ev.Mods, ev.Key) {
+				a.commitSettings()
+				return true
+			}
+			return false
+		})
+		chip.OnFocus(func(focused bool) {
+			if !focused && a.ss.recording == act.ID {
+				a.setRecording("")
+			}
+		})
+		chip.Children(func() {
+			ui.Text(func() string {
+				if isRec() {
+					return locales.SetTypeShortcut()
+				}
+				keys := actions.Keys(act, a.setSt().Get().Shortcuts)
+				if keys == "" {
+					return locales.CommonNone()
+				}
+				return actions.Glyphs(keys)
+			}).Style(
+				style.SingleLine(true),
+				style.FontFeatures("tnum"),
+				style.Dynamic(func() style.Attr {
+					pal := paletteFor()
+					if isRec() {
+						return style.Of(style.FontSize(12.5), style.TextColor(pal.accent))
+					}
+					if actions.Keys(act, a.setSt().Get().Shortcuts) == "" {
+						return style.Of(style.FontSize(12.5), style.TextColor(pal.textFaint))
+					}
+					return style.Of(style.FontSize(13), style.TextColor(pal.text))
+				}),
+			)
 		})
 	})
 }
@@ -1655,6 +2298,7 @@ func (a *App) setRecording(id string) {
 	}
 	was := a.ss.recording != ""
 	a.ss.recording = id
+	a.ss.recordingSignal().Set(id)
 	if was != (id != "") && a.win != nil {
 		mygo.App.SetMenu(a.menu())
 		a.applyGlobalShortcuts()

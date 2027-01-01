@@ -18,15 +18,16 @@ func TestPickerScrolls(t *testing.T) {
 		l.Entries = append(l.Entries, proto.FSEntry{Name: fmt.Sprintf("folder%02d", i), Dir: true})
 	}
 	a.picker = folderPicker{open: true, host: a.local(), list: l}
+	a.syncModel()
 	tt.Frame()
 	r, ok := tt.Find("folder03")
 	if !ok {
 		t.Fatalf("no folders shown; texts %q", tt.Texts())
 	}
-	tt.Scroll(r.X+20, r.Y, 0, 300)
+	tt.Scroll(ui.Point{X: r.X + 20, Y: r.Y}, 0, 300)
 	tt.Frame()
 	tt.Frame()
-	if y := a.picker.scroll.Y; y < 100 {
+	if y := a.picker.scroll.Y(); y < 100 {
 		t.Errorf("the wheel scrolled the folders to %g, want 300", y)
 	}
 	// The keys still bring the one they choose into view.
@@ -34,7 +35,7 @@ func TestPickerScrolls(t *testing.T) {
 		tt.Key(0, ui.KeyDown)
 		tt.Frame()
 	}
-	if y := a.picker.scroll.Y; y <= 300 {
+	if y := a.picker.scroll.Y(); y <= 300 {
 		t.Errorf("choosing folder39 left the folders at %g", y)
 	}
 }

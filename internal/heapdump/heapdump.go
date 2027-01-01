@@ -41,15 +41,15 @@ func Dump() {
 	if os.Getenv("KERO_HEAP_PROFILE") == "" {
 		return
 	}
-	dumpTo(tempDir())
-}
-
-// dumpTo writes heap-<pid>.pprof and heap-<pid>.stats into dir. The heap
-// is collected first, so inuse_space counts what the process keeps, and
-// not what a collection is about to take.
-func dumpTo(dir string) {
 	mu.Lock()
 	defer mu.Unlock()
+	dumpToLocked(tempDir())
+}
+
+// dumpToLocked writes heap-<pid>.pprof and heap-<pid>.stats into dir.
+// Caller must hold mu. The heap is collected first, so inuse_space counts
+// what the process keeps, and not what a collection is about to take.
+func dumpToLocked(dir string) {
 	runtime.GC()
 	base := filepath.Join(dir, fmt.Sprintf("heap-%d", os.Getpid()))
 	if err := writeProfile(base + ".pprof"); err != nil {

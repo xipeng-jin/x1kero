@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -37,7 +38,6 @@ type nameEdit struct {
 	oldRel  string
 	dirEnt  bool // the entry renamed is a folder
 	name    string
-	frames  int
 }
 
 const (
@@ -54,40 +54,52 @@ func (a *App) startCreate(s *proto.Session, pane, dir, rel string, folder bool) 
 	if folder {
 		op = editNewFolder
 	}
+	if a.side.files.open == nil {
+		a.side.files.open = map[string]bool{}
+	}
 	a.side.files.edit = &nameEdit{op: op, session: s.ID, pane: pane, host: h.name, dir: dir, rel: rel}
 	a.side.files.open[filesKey(h, dir)] = true
+	a.syncSide()
 }
 
 // startRenameEntry puts the field for an entry's new name in its place.
 func (a *App) startRenameEntry(s *proto.Session, pane string, it fileItem) {
 	a.side.files.edit = &nameEdit{op: editRename, session: s.ID, pane: pane, host: a.hostOf(pane).name, dir: it.parent, rel: it.parentRel,
 		path: it.path, oldRel: it.rel, dirEnt: it.Dir, name: it.Name}
+	a.syncSide()
 }
 
 // nameRow is the field the user types a name in, in the tree.
-func (a *App) nameRow(c *ui.Context, pal *palette, it fileItem) {
+func (a *App) nameRow(it fileItem) {
 	fs := &a.side.files
 	e := fs.edit
-	row := treeRow(c, pal, it.depth, true)
+	if e == nil {
+		return
+	}
+	nameSig := ui.NewSignal(e.name)
+	isDir := e.op == editNewFolder || e.op == editRename && e.dirEnt
+	row := treeRow(it.depth, func() bool { return true })
 	row.Children(func() {
-		ui.Box(c).Size(9, 9).Shrink(0)
+		ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true))
 		// The icon of the name as typed.
-		fileIconImage(c, pal, strings.TrimSpace(e.name), e.op == editNewFolder || e.op == editRename && e.dirEnt, false)
-		in := ui.TextInputBase(c.Key("name"), &e.name).Grow(1).MinWidth(0).FontSize(12.5).AutoFocus().Label(it.Name)
-		switch {
-		case in.Shortcut(0, ui.KeyEscape):
-			fs.edit = nil
-		case in.Submitted():
+		fileIconImageFunc(func() string { return strings.TrimSpace(nameSig.Get()) }, isDir, nil)
+		in := ui.TextInputBase(nameSig)
+		in.OnChange(func() { e.name = nameSig.Peek() })
+		in.OnSubmit(func() {
+			e.name = nameSig.Peek()
 			a.commitName()
-		case !in.Focused() && !in.Pressed() && in.Valid():
-			// Leaving it makes the entry, once it took the focus.
-			if e.frames < 3 {
-				e.frames++
-				c.Invalidate()
-			} else {
+		})
+		in.Key("name").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).AutoFocus().Label(it.Name)
+		in.OnShortcut(0, ui.KeyEscape, func() {
+			fs.edit = nil
+			a.syncSide()
+		})
+		in.OnFocus(func(focused bool) {
+			if !focused && fs.edit == e {
+				e.name = nameSig.Peek()
 				a.commitName()
 			}
-		}
+		})
 	})
 }
 
@@ -96,6 +108,7 @@ func (a *App) commitName() {
 	fs := &a.side.files
 	e := fs.edit
 	fs.edit = nil
+	a.syncSide()
 	if e == nil {
 		return
 	}
@@ -230,6 +243,8 @@ func (a *App) renamed(h *host, r proto.FileRenameParams) {
 			}
 		}
 	}
+	a.syncState()
+	a.syncSide()
 }
 
 // deleted invalidates cached file reads for open Editor Panes showing
@@ -241,6 +256,7 @@ func (a *App) deleted(h *host, deletedPath string) {
 			ep.file.fetched = time.Time{}
 		}
 	}
+	a.syncSide()
 }
 
 // askDelete asks to delete a file or folder: to the trash for one of this
@@ -258,14 +274,14 @@ func (a *App) askDelete(pane string, it fileItem) {
 	if h.remote() {
 		detail, action = locales.FilesDeleteForGoodDetail(), locales.FilesDelete()
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   title,
 		detail:  detail,
 		action:  action,
 		destroy: true,
 		run:     func() { a.deleteEntry(h, it) },
-	}
+	})
 }
 
 // deleteEntry deletes a file or folder, as askDelete says.
@@ -300,39 +316,39 @@ func (a *App) deleteEntry(h *host, it fileItem) {
 func (a *App) entryMenu(m *ui.Menu, s *proto.Session, pane string, it fileItem) {
 	h := a.hostOf(pane)
 	if !h.remote() {
-		if m.Item(locales.FilesOpenDefault()).Chosen() {
+		m.Item(locales.FilesOpenDefault()).OnClick(func() {
 			openPath(it.path)
-		}
-		if m.Item(locales.FilesRevealIn(fileManager())).Chosen() {
+		})
+		m.Item(locales.FilesRevealIn(fileManager())).OnClick(func() {
 			revealPath(it.path)
-		}
+		})
 		m.Separator()
 	}
-	if m.Item(locales.FilesCopyPath()).Chosen() {
-		a.copyText = it.path
-	}
-	if m.Item(locales.FilesCopyRelPath()).Chosen() {
-		a.copyText = it.rel
-	}
+	m.Item(locales.FilesCopyPath()).OnClick(func() {
+		a.copyToClipboard(it.path)
+	})
+	m.Item(locales.FilesCopyRelPath()).OnClick(func() {
+		a.copyToClipboard(it.rel)
+	})
 	m.Separator()
-	if m.Item(locales.FilesSendToAgent()).Chosen() {
+	m.Item(locales.FilesSendToAgent()).OnClick(func() {
 		a.insertPath(s.ID, pane, fileDrag{host: h.name, path: it.path})
-	}
+	})
 	dir, rel := it.parent, it.parentRel
 	if it.Dir {
 		dir, rel = it.path, it.rel
 	}
-	if m.Item(locales.FilesNewFile()).Chosen() {
+	m.Item(locales.FilesNewFile()).OnClick(func() {
 		a.startCreate(s, pane, dir, rel, false)
-	}
-	if m.Item(locales.FilesNewFolder()).Chosen() {
+	})
+	m.Item(locales.FilesNewFolder()).OnClick(func() {
 		a.startCreate(s, pane, dir, rel, true)
-	}
+	})
 	m.Separator()
-	if m.Item(locales.FilesRename()).Chosen() {
+	m.Item(locales.FilesRename()).OnClick(func() {
 		a.startRenameEntry(s, pane, it)
-	}
-	if m.Item(locales.FilesDeleteItem()).Chosen() {
+	})
+	m.Item(locales.FilesDeleteItem()).OnClick(func() {
 		a.askDelete(pane, it)
-	}
+	})
 }

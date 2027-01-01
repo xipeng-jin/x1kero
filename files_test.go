@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -597,6 +598,7 @@ func TestEditorPaneEdits(t *testing.T) {
 	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
 	ch.res = &proto.GitChanges{Root: "/tmp/demo", Files: []proto.GitFile{{Path: "pkg/a.go", Status: "modified", Added: 1}}}
 	ch.fetched = time.Now()
+	a.syncModel()
 	tt.Frame()
 	sf := ch.files[scope+"|pkg/a.go"]
 	if sf == nil {
@@ -868,6 +870,7 @@ func TestRightSidebarOpensShown(t *testing.T) {
 		t.Fatalf("the sidebar shows with no session, %v wide", a.side.barW)
 	}
 	a.loaded = true
+	a.syncModel()
 	tt.Frame()
 	if a.side.barW != a.rightWidth() {
 		t.Errorf("as the state came, the sidebar was %v wide, not at once %v", a.side.barW, a.rightWidth())
@@ -896,16 +899,16 @@ func TestRightSidebarEdge(t *testing.T) {
 	tt.Frame()
 	edge := 1280 - a.side.barW
 	for dx := float32(-4); dx <= 4; dx++ {
-		tt.Move(edge+dx, 400)
+		tt.MoveTo(ui.Point{X: edge + dx, Y: 400})
 		tt.Frame()
-		if c := tt.Cursor(); c != ui.CursorResizeColumn {
+		if c := tt.Cursor(); c != style.CursorResizeColumn {
 			t.Errorf("%v from the edge, the cursor is %v", dx, c)
 		}
 	}
 	w := a.rightWidth()
-	tt.Press(edge, 400)
-	tt.Move(edge-40, 400)
-	tt.Release(edge-40, 400)
+	tt.Press(ui.Point{X: edge, Y: 400}, 0)
+	tt.MoveTo(ui.Point{X: edge - 40, Y: 400})
+	tt.Release(ui.Point{X: edge - 40, Y: 400})
 	tt.Frame()
 	if got := a.rightWidth(); got != w+40 {
 		t.Errorf("dragging the edge 40 left made the sidebar %v wide, want %v", got, w+40)
@@ -921,11 +924,7 @@ func TestNarrowWindowKeepsViewerBesideSidebar(t *testing.T) {
 	a.prefs.SidebarHidden = true
 	a.prefs.Side = sideFiles
 	a.openView(s)
-	var card, row ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.view(c)
-		card, row = a.paneRef("side-card").Bounds(c), a.paneRef("with-side").Bounds(c)
-	}, 560, 600)
+	tt := ui.NewTester(a.view, 560, 600)
 	tt.Frame()
 	a.toggleRight() // shown anyway, as the window crowds it
 	for range 3 {
@@ -933,6 +932,7 @@ func TestNarrowWindowKeepsViewerBesideSidebar(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	tt.Frame()
+	card, row := a.paneRef("side-card").Bounds(), a.paneRef("with-side").Bounds()
 	if a.side.barW == 0 {
 		t.Fatal("the sidebar didn't show")
 	}
@@ -963,7 +963,7 @@ func TestRightSidebarMakesRoom(t *testing.T) {
 	}
 	show := a.tip("Show Right Sidebar", "rightSidebar.toggle")
 
-	tt.SetSize(640, 720)
+	tt.Resize(640, 720)
 	settle()
 	if a.side.barW != 0 || a.prefs.Side != sideFiles {
 		t.Fatalf("a narrow window left the sidebar %v wide, shown %q", a.side.barW, a.prefs.Side)
@@ -979,14 +979,14 @@ func TestRightSidebarMakesRoom(t *testing.T) {
 		t.Error("the button stayed with the sidebar shown")
 	}
 
-	tt.SetSize(1280, 720)
+	tt.Resize(1280, 720)
 	settle()
-	tt.SetSize(640, 720)
+	tt.Resize(640, 720)
 	settle()
 	if a.side.barW != 0 {
 		t.Error("narrowing the window again didn't hide the sidebar")
 	}
-	tt.SetSize(1280, 720)
+	tt.Resize(1280, 720)
 	settle()
 	if a.side.barW != a.rightWidth() {
 		t.Error("widening the window didn't show the sidebar again")
@@ -1001,20 +1001,17 @@ func TestViewerFollowsResize(t *testing.T) {
 	a.prefs.Side = sideFiles
 	a.prefs.SideWidth = 600 // wider than the room: the panes' least decides
 	a.openView(s)
-	var card, row ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.view(c)
-		card, row = a.paneRef("side-card").Bounds(c), a.paneRef("with-side").Bounds(c)
-	}, 1300, 720)
+	tt := ui.NewTester(a.view, 1300, 720)
 	for range 3 {
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
-	for _, w := range []int{1320, 1340, 1310, 1290, 1330} {
-		tt.SetSize(w, 720)
+	for _, w := range []float32{1320, 1340, 1310, 1290, 1330} {
+		tt.Resize(w, 720)
 		tt.Frame()
+		card, row := a.paneRef("side-card").Bounds(), a.paneRef("with-side").Bounds()
 		if want := row.W - minPanes; math.Abs(float64(card.W-want)) > 0.5 {
-			t.Errorf("at %d wide the viewer is %v wide, want %v as the row is %v", w, card.W, want, row.W)
+			t.Errorf("at %v wide the viewer is %v wide, want %v as the row is %v", w, card.W, want, row.W)
 		}
 	}
 }
@@ -1049,15 +1046,15 @@ func TestDragFileIntoPane(t *testing.T) {
 	// Pane b is the right one of the two, left of the Files tab.
 	x, y := row.X+row.W/2, row.Y+row.H/2
 	tx, ty := row.X-220, float32(400)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(x+(tx-x)*f, y+(ty-y)*f)
+		tt.MoveTo(ui.Point{X: x + (tx-x)*f, Y: y + (ty-y)*f})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
 	shot(t, tt, "drag-file-into-pane")
-	tt.Release(tx, ty)
+	tt.Release(ui.Point{X: tx, Y: ty})
 	tt.Frame()
 	tt.Frame()
 	if got := sinkB.written(t); got != "'/tmp/demo/my notes.md'" {
@@ -1104,15 +1101,15 @@ func TestDragChangeIntoPane(t *testing.T) {
 	}
 	x, y := row.X+row.W/2, row.Y+row.H/2
 	tx, ty := row.X-220, float32(400)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(x+(tx-x)*f, y+(ty-y)*f)
+		tt.MoveTo(ui.Point{X: x + (tx-x)*f, Y: y + (ty-y)*f})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
 	shot(t, tt, "drag-change-into-pane")
-	tt.Release(tx, ty)
+	tt.Release(ui.Point{X: tx, Y: ty})
 	tt.Frame()
 	tt.Frame()
 	if got := sinkB.written(t); got != "'/tmp/demo/docs/my notes.md'" {

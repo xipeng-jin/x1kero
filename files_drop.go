@@ -44,7 +44,7 @@ func (a *App) dropInto(pane, dir string, files []string) {
 	if len(clash) > 1 {
 		title = locales.FilesReplaceManyTitle(len(clash))
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   title,
 		detail:  locales.FilesReplaceDetail(len(clash)),
@@ -53,7 +53,7 @@ func (a *App) dropInto(pane, dir string, files []string) {
 		run:     func() { a.copyInto(dir, files, true) },
 		alt:     locales.FilesSkip(),
 		altRun:  func() { a.copyInto(dir, files, false) },
-	}
+	})
 }
 
 // copyInto copies files and folders into dir, off the main thread,

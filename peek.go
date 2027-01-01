@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -23,17 +24,18 @@ type peek struct {
 	name string // the file's name, as the caption says it
 	mod  time.Time
 	bm   *ui.Bitmap // nil while it decodes, or when it is no image
-	// shown tells that a pane still hovers it this frame; the flyout
-	// closes, and the bitmap goes, at the end of a frame without.
-	shown bool
+	// shown tells that a pane still hovers it; cleared when hover ends.
+	shown  bool
+	paneID string
 
-	win    *mygo.Window // the flyout, once the bitmap is
-	anchor mygo.Rectangle
-	w, h   int
+	win           *mygo.Window // the flyout, once the bitmap is
+	anchor        mygo.Rectangle
+	pendingAnchor mygo.Rectangle
+	w, h          int
 }
 
-// peekable are the extensions of the images ui.DecodeBitmap reads.
-var peekable = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true}
+// peekable are the extensions of the images ui.DecodeBitmap reads (PNG, JPEG, GIF).
+var peekable = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true}
 
 // filePeekPath returns the host path of a file:// hyperlink. URL.Path is
 // already decoded once; decoding it again would corrupt literal percent
@@ -82,23 +84,46 @@ const (
 // which kerod there reads.
 func (a *App) imagePeek(paneID, link string, at, term ui.Rect) {
 	if !peekable[strings.ToLower(filepath.Ext(lineSuffix.ReplaceAllString(link, "")))] {
+		a.clearPeek(paneID)
 		return
 	}
 	if h := a.hostOf(paneID); h.remote() {
 		a.remotePeek(h, paneID, link)
 	} else if !a.localPeek(paneID, link) {
+		a.clearPeek(paneID)
 		return
 	}
 	a.peek.shown = true
+	a.peek.paneID = paneID
+	r := func(v float32) int { return int(math.Round(float64(v))) }
+	anchor := mygo.Rectangle{X: r(term.X + at.X), Y: r(term.Y + at.Y), Width: r(at.W), Height: r(at.H)}
+	a.peek.pendingAnchor = anchor
 	if a.peek.bm == nil {
+		return
+	}
+	a.showPeekBitmap()
+}
+
+func (a *App) showPeekBitmap() {
+	if a.peek.bm == nil || !a.peek.shown || a.peek.pendingAnchor == (mygo.Rectangle{}) {
 		return
 	}
 	w, h := peekSize(a.peek.bm)
 	r := func(v float32) int { return int(math.Round(float64(v))) }
-	anchor := mygo.Rectangle{X: r(term.X + at.X), Y: r(term.Y + at.Y), Width: r(at.W), Height: r(at.H)}
-	// The flyout is a window: it opens, or follows the link, once the
-	// view is built.
-	a.defer_(func() { a.showPeek(anchor, r(max(w+2*peekPad, peekMinW)), r(h+peekPad+peekCaption)) })
+	a.showPeek(a.peek.pendingAnchor, r(max(w+2*peekPad, peekMinW)), r(h+peekPad+peekCaption))
+}
+
+// clearPeek closes the flyout when paneID no longer hovers a peekable image.
+func (a *App) clearPeek(paneID string) {
+	if a.peek.path == "" && a.peek.win == nil {
+		return
+	}
+	if paneID != "" && a.peek.paneID != "" && a.peek.paneID != paneID {
+		return
+	}
+	a.closePeek()
+	a.peek = peek{}
+	a.syncPeek()
 }
 
 // localPeek decodes the image of a path of this machine, as of its
@@ -114,7 +139,7 @@ func (a *App) localPeek(paneID, link string) bool {
 	}
 	if a.peek.path != path || !a.peek.mod.Equal(fi.ModTime()) {
 		a.closePeek()
-		a.peek = peek{path: path, name: filepath.Base(path), mod: fi.ModTime()}
+		a.peek = peek{path: path, name: filepath.Base(path), mod: fi.ModTime(), paneID: paneID}
 		mod := fi.ModTime()
 		go func() {
 			data, err := os.ReadFile(path)
@@ -128,6 +153,8 @@ func (a *App) localPeek(paneID, link string) bool {
 			a.update(func() {
 				if a.peek.path == path && a.peek.mod.Equal(mod) {
 					a.peek.bm = bm
+					a.showPeekBitmap()
+					a.syncPeek()
 				}
 			})
 		}()
@@ -144,7 +171,7 @@ func (a *App) remotePeek(h *host, paneID, link string) {
 		return
 	}
 	a.closePeek()
-	a.peek = peek{path: key, name: pathpkg.Base(path)}
+	a.peek = peek{path: key, name: pathpkg.Base(path), paneID: paneID}
 	cl := h.cl
 	if cl == nil {
 		return
@@ -165,6 +192,8 @@ func (a *App) remotePeek(h *host, paneID, link string) {
 		a.update(func() {
 			if a.peek.path == key {
 				a.peek.bm = bm
+				a.showPeekBitmap()
+				a.syncPeek()
 			}
 		})
 	}()
@@ -227,21 +256,48 @@ func (a *App) closePeek() {
 
 // peekView is the flyout's: the picture, with the file's name and the
 // picture's size in pixels under it. The system draws its shadow and edge.
-func (a *App) peekView(c *ui.Context) {
-	a.looks()
-	pal := paletteFor(c)
-	c.Root().Background(ui.Transparent)
-	bm := a.peek.bm
-	if bm == nil {
-		return
-	}
-	w, h := peekSize(bm)
-	pw, ph := bm.Size()
-	ui.Column(c).Fill().Padding(peekPad, peekPad, 0, peekPad).AlignItems(ui.Center).Radius(10).Background(pal.popover).Children(func() {
-		ui.Image(c, bm).Size(w, h).Fit(ui.Contain).Radius(5)
-		ui.Row(c).Height(peekCaption).AlignSelf(ui.Stretch).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.peek.name).FontSize(11.5).TextColor(pal.textMuted).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c, itoa(pw)+" × "+itoa(ph)).FontSize(11.5).FontFeatures("tnum").TextColor(pal.textFaint).SingleLine().Shrink(0)
+func (a *App) peekView() {
+	c := ui.Current()
+	a.watchWindowThemes()
+	c.Root().Style(style.Background(style.Transparent))
+	bmSig := a.peekBmSignal()
+	nameSig := a.peekNameSignal()
+	ui.Show(func() bool { return bmSig.Get() != nil }, func() {
+		ui.Column().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.Padding(peekPad, peekPad, 0, peekPad),
+			style.Align(style.Center),
+			style.Radius(10),
+			style.Background(cPopover),
+		).Children(func() {
+			ui.Image(func() ui.ImageSource { return bmSig.Get() }).Fit(ui.Contain).Style(
+				style.Width(func() style.Length {
+					if bm := bmSig.Get(); bm != nil {
+						w, _ := peekSize(bm)
+						return style.Px(w)
+					}
+					return style.Px(1)
+				}),
+				style.Height(func() style.Length {
+					if bm := bmSig.Get(); bm != nil {
+						_, h := peekSize(bm)
+						return style.Px(h)
+					}
+					return style.Px(1)
+				}),
+				style.Radius(5),
+			)
+			ui.Row().Style(style.Height(peekCaption), style.AlignSelf(style.Stretch), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(nameSig).Style(style.FontSize(11.5), style.TextColor(cTextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				ui.Text(func() string {
+					if bm := bmSig.Get(); bm != nil {
+						pw, ph := bm.Size()
+						return itoa(pw) + " × " + itoa(ph)
+					}
+					return ""
+				}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(cTextFaint), style.SingleLine(true), style.NoShrink(true))
+			})
 		})
 	})
 }

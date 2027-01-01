@@ -13,9 +13,15 @@ import (
 func withTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	mu.Lock()
 	old := tempDir
 	tempDir = func() string { return dir }
-	t.Cleanup(func() { tempDir = old })
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		tempDir = old
+		mu.Unlock()
+	})
 	return dir
 }
 

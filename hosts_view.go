@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
@@ -38,98 +39,166 @@ func (a *App) hostNeedsRow(h *host) bool {
 // hostLine is a host in the sidebar while it needs a row of its own: its
 // header, which tells how the app stands with it, then what keeps its
 // sessions from showing, and what to do about it.
-func (a *App) hostLine(c *ui.Context, pal *palette, h *host, top float32) {
-	a.hostHeader(c, pal, h, top)
-	a.hostNote(c, pal, h)
+func (a *App) hostLine(h *host, isFirst func() bool) {
+	a.hostHeader(h, isFirst)
+	a.hostNote(h)
 }
 
 // hostHeader is a remote host's name, with how the app stands with it: a
 // dot while it connects or failed to, a chip when Kero there wants
 // updating.
-func (a *App) hostHeader(c *ui.Context, pal *palette, h *host, top float32) {
-	hdr := ui.Row(c.Key("host-"+h.name)).Height(30).Margin(top, 0, 2, 0).Padding(0, 6, 0, 8).Gap(7).AlignItems(ui.Center).Radius(6)
-	hovered := hdr.Hovered()
-	pointerTooltip(c, hdr, "tip-host-"+h.name, a.hostTip(h))
+func (a *App) hostHeader(h *host, isFirst func() bool) {
+	hovered := ui.NewSignal(false)
+	hdr := ui.Row().Key("host-"+h.name).Style(
+		style.Height(30),
+		style.MarginTop(func() float32 {
+			if isFirst() {
+				return 2
+			}
+			return 18
+		}),
+		style.MarginBottom(2),
+		style.Padding(0, 6, 0, 8),
+		style.Gap(7),
+		style.Align(style.Center),
+		style.Radius(6),
+	)
+	hdr.OnHover(func(in bool) { hovered.Set(in) })
+	pointerTooltip(hdr, func() string {
+		h.statusSignal().Get()
+		return a.hostTip(h)
+	})
 	hdr.ContextMenu(func(m *ui.Menu) { a.hostMenu(m, h) })
 	hdr.Children(func() {
-		ui.Icon(c, hostIcon).Size(14, 14).TextColor(pal.hostColor(h)).Shrink(0)
-		ui.Text(c, h.name).FontSize(13).FontWeight(650).TextColor(pal.text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		ui.Spacer(c)
-		a.hostState(c, pal, h)
-		if hovered && h.conn == connReady {
-			b := ui.ButtonBase(c.Key("add")).Size(20, 20).Radius(5).Center().TextColor(pal.textMuted).
-				Label(locales.NewSessionIn(h.name)).Tooltip(locales.ActionNewSession())
-			if b.Hovered() {
-				b.Background(pal.rowHover).TextColor(pal.text)
-			}
-			b.Children(func() { ui.Icon(c, plusIcon).Size(13, 13) })
-			if b.Clicked() {
+		ui.Icon(hostIcon).Style(style.Width(14), style.Height(14), style.TextColor(palColor(func(pal *palette) style.Color { return pal.hostColor(h) })), style.NoShrink(true))
+		ui.Text(func() string { return h.statusSignal().Get().name }).Style(style.FontSize(13), style.FontWeight(650), style.TextColor(cText), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		ui.Spacer()
+		a.hostState(h)
+		ui.Show(func() bool {
+			return hovered.Get() && h.statusSignal().Get().conn == connReady
+		}, func() {
+			b := ui.ButtonBase().Key("add").Style(
+				style.Width(20),
+				style.Height(20),
+				style.Radius(5),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				palAttr(func(pal *palette) style.Attr {
+					return style.Of(
+						style.TextColor(pal.textMuted),
+						style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+					)
+				}),
+			).Label(func() string { return locales.NewSessionIn(h.statusSignal().Get().name) }).Tooltip(locales.ActionNewSession())
+			b.Children(func() { ui.Icon(plusIcon).Style(style.Width(13), style.Height(13)) })
+			b.OnClick(func() {
 				a.newSessionOn(h, "")
-			}
-		}
+			})
+		})
 	})
 }
 
 // hostTag names a remote host in its color, after the name of one of its
 // groups, faded while the app has lost it.
-func (a *App) hostTag(c *ui.Context, pal *palette, h *host) {
-	col := pal.hostColor(h)
-	tag := ui.Row(c.Key("host")).Height(18).Padding(0, 6).Radius(5).AlignItems(ui.Center).Shrink(0).
-		Background(col.Alpha(0.14)).Tooltip(a.hostTip(h))
-	if h.conn != connReady {
-		tag.Opacity(0.55)
-	}
+func (a *App) hostTag(h *host) {
+	tag := ui.Row().Key("host").Style(
+		style.Height(18),
+		style.Padding(0, 6),
+		style.Radius(5),
+		style.Align(style.Center),
+		style.NoShrink(true),
+		style.Dynamic(func() style.Attr {
+			st := h.statusSignal().Get()
+			col := paletteFor().hostColor(h)
+			if st.conn != connReady {
+				return style.Of(style.Background(col.Alpha(0.14)), style.Opacity(0.55))
+			}
+			return style.Background(col.Alpha(0.14))
+		}),
+	).Tooltip(func() string {
+		h.statusSignal().Get()
+		return a.hostTip(h)
+	})
 	tag.Children(func() {
-		ui.Text(c, h.name).FontSize(11.5).FontWeight(600).TextColor(col).SingleLine()
+		ui.Text(h.name).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(palColor(func(pal *palette) style.Color { return pal.hostColor(h) })), style.SingleLine(true))
 	})
 }
 
 // hostState says how the app stands with a host, at the end of its row,
 // or of its first group's header: a dot while it connects or failed to,
 // a chip when Kero there wants updating or kerod restarting.
-func (a *App) hostState(c *ui.Context, pal *palette, h *host) {
-	switch {
-	case h.busy != "":
-		ui.Spinner(c).Size(12, 12)
-	case h.conn == connConnecting && h.loaded:
-		a.hostDot(c, pal, pal.attention, locales.HostReconnecting())
-	case h.conn == connConnecting:
-		a.hostDot(c, pal, pal.textFaint, locales.StatusConnecting())
-	case h.conn == connFailed:
-		a.hostDot(c, pal, pal.danger, a.hostProblem(h))
-	case h.conn == connVersion || h.behind():
-		b := ui.ButtonBase(c.Key("update")).Height(22).Padding(0, 7).Gap(5).Radius(11).AlignItems(ui.Center).
-			Label(locales.HostUpdateAction(h.name)).Tooltip(a.hostVersionDetail(h))
-		if b.Hovered() {
-			b.Background(pal.rowHover)
-		}
-		b.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(pal.attention)
-			ui.Text(c, locales.CommonUpdate()).FontSize(12).FontWeight(500).TextColor(pal.attention).SingleLine()
-		})
-		if b.Clicked() {
-			a.offerHostUpdate(h)
-		}
-	case h.stale():
-		b := ui.ButtonBase(c.Key("restart")).Height(22).Padding(0, 7).Gap(5).Radius(11).AlignItems(ui.Center).
-			Label(locales.HostRestartAction(h.name)).Tooltip(locales.HostStaleTip(h.name, h.daemonApp, h.info.Kero))
-		if b.Hovered() {
-			b.Background(pal.rowHover)
-		}
-		b.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(pal.attention)
-			ui.Text(c, locales.CommonRestart()).FontSize(12).FontWeight(500).TextColor(pal.attention).SingleLine()
-		})
-		if b.Clicked() {
-			a.offerHostRestart(h)
-		}
+func (a *App) hostState(h *host) {
+	type hostStateKey struct {
+		kind string
+		tip  string
 	}
+	ui.DynamicOn(func() hostStateKey {
+		st := h.statusSignal().Get()
+		switch {
+		case st.busy != "":
+			return hostStateKey{kind: "busy"}
+		case st.conn == connConnecting && st.loaded:
+			return hostStateKey{kind: "reconnecting"}
+		case st.conn == connConnecting:
+			return hostStateKey{kind: "connecting"}
+		case st.conn == connFailed:
+			return hostStateKey{kind: "failed", tip: a.hostProblem(h)}
+		case st.conn == connVersion || h.behind():
+			return hostStateKey{kind: "update", tip: a.hostVersionDetail(h)}
+		case h.stale():
+			return hostStateKey{kind: "stale", tip: locales.HostStaleTip(h.name, h.daemonApp, h.info.Kero)}
+		}
+		return hostStateKey{}
+	}, func(k hostStateKey) {
+		switch k.kind {
+		case "busy":
+			ui.Spinner().Style(style.Width(12), style.Height(12))
+		case "reconnecting":
+			a.hostDot(cAttention, locales.HostReconnecting())
+		case "connecting":
+			a.hostDot(cTextFaint, locales.StatusConnecting())
+		case "failed":
+			a.hostDot(cDanger, k.tip)
+		case "update":
+			b := ui.ButtonBase().Key("update").Style(
+				style.Height(22),
+				style.Padding(0, 7),
+				style.Gap(5),
+				style.Radius(11),
+				style.Align(style.Center),
+				palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
+			).Label(locales.HostUpdateAction(h.name)).Tooltip(k.tip)
+			b.Children(func() {
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention))
+				ui.Text(locales.CommonUpdate()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
+			})
+			b.OnClick(func() {
+				a.offerHostUpdate(h)
+			})
+		case "stale":
+			b := ui.ButtonBase().Key("restart").Style(
+				style.Height(22),
+				style.Padding(0, 7),
+				style.Gap(5),
+				style.Radius(11),
+				style.Align(style.Center),
+				palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
+			).Label(locales.HostRestartAction(h.name)).Tooltip(k.tip)
+			b.Children(func() {
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention))
+				ui.Text(locales.CommonRestart()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
+			})
+			b.OnClick(func() {
+				a.offerHostRestart(h)
+			})
+		}
+	})
 }
 
 // hostDot says how the app stands with a host: a dot, and its words as
 // the tooltip.
-func (a *App) hostDot(c *ui.Context, pal *palette, col ui.Color, label string) {
-	ui.Box(c).Size(7, 7).Radius(3.5).Background(col).Shrink(0).Margin(0, 4, 0, 0).Label(label).Tooltip(label)
+func (a *App) hostDot(col func() style.Color, label string) {
+	ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(col), style.NoShrink(true), style.Margin(0, 4, 0, 0)).Label(label).Tooltip(label)
 }
 
 // hostTip tells what a host is: its address, and Kero there.
@@ -157,105 +226,125 @@ func (a *App) hostProblem(h *host) string {
 
 // hostNote says, under a host's header, what keeps its sessions from
 // showing, and what to do about it.
-func (a *App) hostNote(c *ui.Context, pal *palette, h *host) {
-	ui.Column(c.Key("note-"+h.name)).Margin(0, 0, 6, 0).Padding(8, 10).Gap(6).Radius(8).Background(pal.chip).Children(func() {
-		var title, detail string
-		switch {
-		case h.busy == "install":
-			title = locales.HostInstalling(h.name)
-		case h.busy == "update":
-			title = locales.HostUpdating(h.name)
-		case h.busy == "restart":
-			title = locales.HostRestarting(h.name)
-		case h.conn == connVersion:
-			title, detail = locales.HostVersionTitle(h.name), a.hostVersionDetail(h)
-		case errors.Is(h.errKind, remote.ErrNotInstalled):
-			// What the host said says it again.
-			title = a.hostProblem(h)
-		default:
-			title, detail = a.hostProblem(h), h.err
-			if errors.Is(h.errKind, remote.ErrAuth) && h.addr.Scheme == "ssh" {
-				detail += "\n" + locales.HostAuthHint(h.addr.String())
-			}
-		}
-		ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(pal.text)
-		if detail != "" {
-			ui.Text(c, detail).FontSize(12).TextColor(pal.textMuted).LineHeight(1.35).Selectable()
-		}
-		if h.busy != "" {
-			return
-		}
-		ui.Row(c).Gap(6).Margin(2, 0, 0, 0).Children(func() {
+func (a *App) hostNote(h *host) {
+	type hostNoteKey struct {
+		name    string
+		busy    string
+		conn    connState
+		err     string
+		errKind string
+	}
+	ui.Column().Key("note-"+h.name).Style(style.Margin(0, 0, 6, 0), style.Padding(8, 10), style.Gap(6), style.Radius(8), style.Background(cChip)).Children(func() {
+		ui.DynamicOn(func() hostNoteKey {
+			st := h.statusSignal().Get()
+			return hostNoteKey{name: st.name, busy: st.busy, conn: st.conn, err: st.err, errKind: fmt.Sprint(h.errKind)}
+		}, func(_ hostNoteKey) {
+			var title, detail string
 			switch {
+			case h.busy == "install":
+				title = locales.HostInstalling(h.name)
+			case h.busy == "update":
+				title = locales.HostUpdating(h.name)
+			case h.busy == "restart":
+				title = locales.HostRestarting(h.name)
 			case h.conn == connVersion:
-				if smallButton(c, "update", locales.CommonUpdate(), true, pal) {
-					a.offerHostUpdate(h)
-				}
+				title, detail = locales.HostVersionTitle(h.name), a.hostVersionDetail(h)
 			case errors.Is(h.errKind, remote.ErrNotInstalled):
-				if smallButton(c, "install", locales.HostInstall(), true, pal) {
-					a.installOnHost(h)
+				// What the host said says it again.
+				title = a.hostProblem(h)
+			default:
+				title, detail = a.hostProblem(h), h.err
+				if errors.Is(h.errKind, remote.ErrAuth) && h.addr.Scheme == "ssh" {
+					detail += "\n" + locales.HostAuthHint(h.addr.String())
 				}
 			}
-			if h.conn == connFailed && smallButton(c, "retry", locales.CommonTryAgain(), !errors.Is(h.errKind, remote.ErrNotInstalled), pal) {
-				a.reconnectHost(h)
+			ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cText))
+			if detail != "" {
+				ui.Text(detail).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35)).Selectable()
 			}
+			if h.busy != "" {
+				return
+			}
+			ui.Row().Style(style.Gap(6), style.Margin(2, 0, 0, 0)).Children(func() {
+				switch {
+				case h.conn == connVersion:
+					smallButton("update", locales.CommonUpdate(), true, func() { a.offerHostUpdate(h) })
+				case errors.Is(h.errKind, remote.ErrNotInstalled):
+					smallButton("install", locales.HostInstall(), true, func() { a.installOnHost(h) })
+				}
+				if h.conn == connFailed {
+					smallButton("retry", locales.CommonTryAgain(), !errors.Is(h.errKind, remote.ErrNotInstalled), func() { a.reconnectHost(h) })
+				}
+			})
 		})
 	})
 }
 
 // smallButton is a button for a sidebar's note.
-func smallButton(c *ui.Context, key, label string, primary bool, pal *palette) bool {
-	b := ui.ButtonBase(c.Key(key)).Height(24).Padding(0, 10).Radius(6).AlignItems(ui.Center).Label(label)
-	bg, fg := pal.control, pal.text
-	if primary {
-		bg, fg = pal.accent, ui.Hex("#ffffff")
-	}
-	if b.Hovered() {
-		bg = bg.Mix(pal.text, 0.06)
-	}
-	b.Background(bg).TextColor(fg).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).SingleLine()
+func smallButton(key, label string, primary bool, onClick func()) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(
+		style.Height(24),
+		style.Padding(0, 10),
+		style.Radius(6),
+		style.Align(style.Center),
+		palAttr(func(pal *palette) style.Attr {
+			bg, fg := pal.control, pal.text
+			if primary {
+				bg, fg = pal.accent, pal.onAccent
+			}
+			return style.Of(
+				style.Background(bg),
+				style.TextColor(fg),
+				style.Hover(style.Background(bg.Mix(pal.text, 0.06))),
+			)
+		}),
+	).Label(label)
+	b.Children(func() {
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true))
 	})
-	return b.Clicked()
+	if onClick != nil {
+		b.OnClick(onClick)
+	}
+	return b
 }
 
 // hostMenu is a host header's context menu.
 func (a *App) hostMenu(m *ui.Menu, h *host) {
 	ready := h.conn == connReady
-	if m.Item(locales.ActionNewSession()).Disabled(!ready).Chosen() {
+	m.Item(locales.ActionNewSession()).Disabled(!ready).OnClick(func() {
 		a.newSessionOn(h, "")
-	}
-	if m.Item(locales.ActionOpenProject()).Disabled(!ready).Chosen() {
+	})
+	m.Item(locales.ActionOpenProject()).Disabled(!ready).OnClick(func() {
 		a.openProjectOn(h)
-	}
+	})
 	m.Separator()
-	if m.Item(locales.HostReconnect()).Chosen() {
+	m.Item(locales.HostReconnect()).OnClick(func() {
 		a.reconnectHost(h)
-	}
-	if m.Item(locales.HostRestartAction(h.name)).Disabled(h.rc == nil || h.busy != "").Chosen() {
+	})
+	m.Item(locales.HostRestartAction(h.name)).Disabled(h.rc == nil || h.busy != "").OnClick(func() {
 		a.offerHostRestart(h)
-	}
+	})
 	if h.info.Server || h.conn == connVersion {
-		if m.Item(locales.HostUpdateAction(h.name)).Disabled(h.rc == nil || h.busy != "" || !released(mygo.App.Version())).Chosen() {
+		m.Item(locales.HostUpdateAction(h.name)).Disabled(h.rc == nil || h.busy != "" || !released(mygo.App.Version())).OnClick(func() {
 			a.offerHostUpdate(h)
-		}
+		})
 	}
 	if errors.Is(h.errKind, remote.ErrNotInstalled) {
-		if m.Item(locales.HostInstall()).Disabled(h.busy != "").Chosen() {
+		m.Item(locales.HostInstall()).Disabled(h.busy != "").OnClick(func() {
 			a.installOnHost(h)
-		}
+		})
 	}
 	a.colorMenu(m, h)
 	m.Separator()
-	if m.Item(locales.HostCopyAddress()).Chosen() {
-		a.copyText = h.addr.String()
-	}
-	if m.Item(locales.HostSettings()).Chosen() {
+	m.Item(locales.HostCopyAddress()).OnClick(func() {
+		a.copyToClipboard(h.addr.String())
+	})
+	m.Item(locales.HostSettings()).OnClick(func() {
 		a.openSettings("hosts")
-	}
-	if m.Item(locales.HostRemove()).Chosen() {
-		a.confirm = a.removeHostConfirmation(h)
-	}
+	})
+	m.Item(locales.HostRemove()).OnClick(func() {
+		a.setConfirm(a.removeHostConfirmation(h))
+	})
 }
 
 // reconnectHost connects to a host again, now, with a new connection.
@@ -271,6 +360,7 @@ func (a *App) reconnectHost(h *host) {
 	}
 	h.retries, h.err, h.errKind = 0, "", nil
 	h.conn = connConnecting
+	a.syncState()
 	a.connectHost(h)
 }
 
@@ -303,13 +393,13 @@ func (a *App) removeHost(name string) {
 // installOnHost asks, then installs Kero on a host the app reaches over
 // SSH or WSL, as Kero's install script does, and connects.
 func (a *App) installOnHost(h *host) {
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:   true,
 		title:  locales.HostInstallTitle(h.name),
 		detail: locales.HostInstallDetail(h.name),
 		action: locales.CommonInstall(),
 		run:    func() { a.install(h) },
-	}
+	})
 	if a.win != nil {
 		a.win.Focus()
 	}
@@ -326,6 +416,7 @@ func (a *App) install(h *host) {
 		return
 	}
 	h.busy = "install"
+	a.syncState()
 	go func() {
 		out, err := cmd.CombinedOutput()
 		a.update(func() {
@@ -386,14 +477,14 @@ func (a *App) offerHostUpdate(h *host) {
 	if !h.info.Server {
 		detail = locales.HostUpdateAppDetail(h.name)
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.HostUpdateTitle(h.name, mygo.App.Version()),
 		detail:  withRunning(detail, a.busyCount(h)),
 		action:  locales.CommonUpdate(),
 		destroy: true,
 		run:     func() { a.hostRequest(h, "update") },
-	}
+	})
 	if a.win != nil {
 		a.win.Focus()
 	}
@@ -402,14 +493,14 @@ func (a *App) offerHostUpdate(h *host) {
 // offerHostRestart restarts kerod on a host, asking first while programs
 // run in its sessions.
 func (a *App) offerHostRestart(h *host) {
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.HostRestartTitle(h.name),
 		detail:  withRunning(locales.HostRestartDetail(h.name), a.busyCount(h)),
 		action:  locales.CommonRestart(),
 		destroy: true,
 		run:     func() { a.hostRequest(h, "restart") },
-	}
+	})
 	if a.win != nil {
 		a.win.Focus()
 	}
@@ -425,6 +516,7 @@ func (a *App) hostRequest(h *host, what string) {
 		return
 	}
 	h.busy = what
+	a.syncState()
 	version := mygo.App.Version()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

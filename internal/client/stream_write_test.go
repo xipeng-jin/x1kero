@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"kero/internal/proto"
 )
@@ -44,7 +44,7 @@ func (c *failing) Close() error {
 func TestStreamWritesFrames(t *testing.T) {
 	c := &recorder{}
 	s := &Stream{conn: c, closed: make(chan struct{}), Gone: make(chan struct{})}
-	theme := &terminal.Theme{Foreground: ui.Color{R: 1, G: 2, B: 3, A: 4}}
+	theme := &terminal.Theme{Foreground: style.RGBA(1, 2, 3, float32(4)/255)}
 
 	if _, err := s.Write([]byte("a keystroke")); err != nil {
 		t.Fatal(err)

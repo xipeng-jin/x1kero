@@ -20,10 +20,13 @@ func TestSIGUSR1Dumps(t *testing.T) {
 	if err := syscall.Kill(os.Getpid(), syscall.SIGUSR1); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, fmt.Sprintf("heap-%d.pprof", os.Getpid()))
+	wantProfile := filepath.Join(dir, fmt.Sprintf("heap-%d.pprof", os.Getpid()))
+	wantStats := filepath.Join(dir, fmt.Sprintf("heap-%d.stats", os.Getpid()))
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(want); err == nil {
-			return
+		if _, err := os.Stat(wantProfile); err == nil {
+			if _, err := os.Stat(wantStats); err == nil {
+				return
+			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

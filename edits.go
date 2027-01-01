@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -299,7 +300,7 @@ func (a *App) askOverwrite(t editTarget, done func(ok bool)) {
 		done(false)
 		return
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.ViewerConflictTitle(t.name),
 		detail:  locales.ViewerConflictDetail(),
@@ -312,7 +313,7 @@ func (a *App) askOverwrite(t editTarget, done func(ok bool)) {
 			done(false)
 		},
 		altDestroy: true,
-	}
+	})
 }
 
 // discard drops a text's edits, for its file as it is now.
@@ -345,7 +346,7 @@ func (a *App) askToSave(ts []editTarget, then func(dontSave bool)) {
 	if len(ts) == 1 {
 		title = locales.ViewerSaveOne(ts[0].name)
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:       true,
 		title:      title,
 		detail:     locales.ViewerSaveDetail(),
@@ -354,37 +355,52 @@ func (a *App) askToSave(ts []editTarget, then func(dontSave bool)) {
 		alt:        locales.ViewerDontSave(),
 		altRun:     func() { then(true) },
 		altDestroy: true,
-	}
+	})
 }
 
 // closeButton closes the viewer or a pane: a dot while it has edits to
 // save, as an editor's tab shows, the cross as the pointer comes over it.
-func closeButton(c *ui.Context, key string, pal *palette, label string, dirty bool, fn func()) {
-	if dirty {
-		label = locales.ViewerUnsaved() + " — " + label
-	}
-	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
-	hovered := b.Hovered() || b.Pressed()
-	if b.Pressed() {
-		b.Background(pal.rowHover.Alpha(0.12))
-	} else if hovered {
-		b.Background(pal.rowHover).TextColor(pal.text)
-	}
-	b.Children(func() {
-		if dirty && !hovered {
-			unsavedDot(c, pal)
-			return
+func closeButton(key string, label func() string, dirty func() bool, fn func()) {
+	hovered := ui.NewSignal(false)
+	pressed := ui.NewSignal(false)
+	fullLabel := func() string {
+		l := label()
+		if dirty() {
+			return locales.ViewerUnsaved() + " — " + l
 		}
-		ui.Icon(c, closeIcon).Size(16, 16)
-	})
-	if b.Clicked() {
-		fn()
+		return l
 	}
+	b := ui.ButtonBase().Key(key).Style(
+		style.Width(28),
+		style.Height(26),
+		style.Radius(6),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		palAttr(func(pal *palette) style.Attr {
+			return style.Of(
+				style.TextColor(pal.textMuted),
+				style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+				style.Pressed(style.Background(pal.rowHover.Alpha(0.12))),
+			)
+		}),
+	).Label(fullLabel).Tooltip(fullLabel)
+	b.OnHover(func(in bool) { hovered.Set(in) })
+	trackPress(b, pressed)
+	b.Children(func() {
+		ui.Show(func() bool {
+			return dirty() && !hovered.Get() && !pressed.Get()
+		}, func() {
+			unsavedDot()
+		}, func() {
+			ui.Icon(closeIcon).Style(style.Width(16), style.Height(16))
+		})
+	})
+	b.OnClick(fn)
 }
 
 // unsavedDot says a text has edits to save.
-func unsavedDot(c *ui.Context, pal *palette) ui.Element {
-	return ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(pal.textMuted)
+func unsavedDot() ui.Element {
+	return ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.NoShrink(true), style.Background(cTextMuted))
 }
 
 // bufferText is a buffer's text as its file has it, its line endings too.

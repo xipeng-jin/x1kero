@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
@@ -211,25 +212,38 @@ func searchResults(query string, shortcuts map[string]string) map[string][]strin
 	return out
 }
 
-// The search's finds on the page shown, by label, which settingRow and
-// settingsGroup highlight as they build; nil while not searching. The
-// Settings window is the only view that builds them, and sets these
-// before it does.
-var (
-	searchHits   map[string]bool
-	searchReveal string // the find to scroll to, in this build only
-)
-
 // searchHighlight marks a find of the search behind el, a row or a
 // title, as a tint wider than it by dx on each side, and taller by dy.
-func searchHighlight(c *ui.Context, el ui.Element, label string, pal *palette, dx, dy float32) {
-	hit := searchHits[label]
-	t := el.Animate("hit", b2f(hit), 180*time.Millisecond)
-	if label == searchReveal {
-		el.ScrollIntoView()
-	}
-	if t > 0 {
-		ui.Box(c.Key("hit")).Absolute().Top(-dy).Bottom(-dy).Left(-dx).Right(-dx).Radius(8).PassThrough().
-			Background(pal.accent.Alpha(0.13*t)).InsetShadow(0, 0, 0, 1, pal.accent.Alpha(0.28*t))
-	}
+func (a *App) searchHighlight(el ui.Element, label string, dx, dy float32) {
+	t := ui.AnimateTo(func() float32 {
+		return b2f(a.ss.searchHitsSignal().Get()[label])
+	}, ui.Animation{Duration: 180 * time.Millisecond})
+
+	ui.Watch(func() string {
+		r := a.ss.searchRevealSignal().Get()
+		if label != "" && r == label {
+			return r
+		}
+		return ""
+	}, func(v, _ string) {
+		if v != "" {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		}
+	})
+
+	ui.Box().Key("hit").Style(
+		s.Position(s.Absolute),
+		s.Top(-dy),
+		s.Bottom(-dy),
+		s.Left(-dx),
+		s.Right(-dx),
+		s.Radius(8),
+		palAttr(func(pal *palette) s.Attr {
+			return s.Of(
+				s.Background(pal.accent.Alpha(0.13)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: pal.accent.Alpha(0.28), Inset: true}),
+			)
+		}),
+		ui.LiveOpacity(t),
+	).PassThrough(true)
 }

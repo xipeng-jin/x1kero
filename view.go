@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
@@ -84,626 +86,1160 @@ func b2f(b bool) float32 {
 	return 0
 }
 
-func (a *App) view(c *ui.Context) {
-	a.looks()
-	pal := paletteFor(c)
-	c.SetTheme(borderless(c, pal))
+func (a *App) view() {
+	c := ui.Current()
+	a.watchWindowThemes()
 
-	if a.pendingToast != "" {
-		c.Toast(a.pendingToast)
-		a.pendingToast = ""
+	// Deliver toasts queued by app logic or background goroutines.
+	ui.Watch(a.toastSignal().Get, func(msg, _ string) {
+		if msg != "" {
+			c.Toast(msg)
+			a.pendingToast = ""
+			a.toastSignal().Set("")
+		}
+	})
+	a.shortcuts()
+
+	// Periodically advance "time ago" labels in the sidebar.
+	agoTick := ui.NewSignal(0)
+	var cancelAgo func()
+	var scheduleAgo func()
+	scheduleAgo = func() {
+		cancelAgo = c.After(20*time.Second, func() {
+			agoTick.Set(agoTick.Peek() + 1)
+			scheduleAgo()
+		})
 	}
-	a.shortcuts(c)
+	scheduleAgo()
+	ui.OnCleanup(func() {
+		if cancelAgo != nil {
+			cancelAgo()
+		}
+	})
 
-	bar := c.TitleBar()
-	row := ui.Row(c).Fill().AlignItems(ui.Stretch)
-	backdrop(c, row)
+	// Schedule unsaved backup whenever editor/viewer state changes.
+	ui.WatchFunc(func() struct{} {
+		a.editorsSignal().Get()
+		a.sideFilesSignal().Get()
+		return struct{}{}
+	}, func(_, _ struct{}) {
+		a.backupEdits()
+	}, nil)
+	ui.OnCleanup(func() {
+		if a.side.backup.cancel != nil {
+			a.side.backup.cancel()
+			a.side.backup.cancel = nil
+		}
+	})
+
+	barReader := c.TitleBar()
+	sizeReader := c.Size()
+
 	// A curve, not a spring: a spring's long tail crawls under a pixel a
 	// frame, which whole pixels turn into hops and holds, a shake as it
 	// settles. This one lands in about 13 frames, moving in every one.
-	progress := row.AnimateTo("sidebar", b2f(!a.prefs.SidebarHidden), sidebarMotion)
-	a.chrome = chromeFor(progress, a.prefs.SidebarWidth, bar)
-	shown := a.chrome.shown
-	// The right sidebar, beside a session's panes, comes and goes as the
-	// left one does, in whole pixels, as the user shows or hides it: it
-	// shows at once as the app opens with it shown, without a session for
-	// a moment, and goes at once with the panes.
-	work := a.workSession()
-	rightW := a.rightWidth()
-	// In a window too narrow for it beside the cards, it gets out of their
-	// way, coming back as the window widens, unless shown anyway.
-	winW, _ := c.Size()
-	leftW := float32(0)
-	if !a.prefs.SidebarHidden {
-		leftW = a.prefs.SidebarWidth
-	}
-	a.side.crowded = winW > 0 && winW-leftW-rightW < minCards
-	if !a.side.crowded {
-		a.side.forced = false
-	}
-	right := float32(0)
-	if p := row.AnimateTo("right", b2f(a.rightShown()), sidebarMotion); work != nil {
-		right = float32(math.Round(float64(rightW * min(max(p, 0), 1))))
-	}
-	a.side.barW = right
-	// The gaps around the cards move the window too; the right one closes
-	// as the sidebar comes beside the cards.
-	rightPad := float32(math.Round(float64(cardGap * (1 - right/rightW))))
-	a.side.edge = rightPad
-	// The cards' row's width in this frame, which the viewer's comes of:
-	// the last frame's would lag a frame as the window resizes, and shake.
-	a.side.rowW = winW - a.chrome.sideW - right - a.chrome.mainPad - rightPad
-	a.side.cf = nil
-	a.side.files.showed, a.side.files.shown = a.side.files.shown, false
-	row.Children(func() {
-		w := a.chrome.sideW
-		side := ui.Row(c).Width(w).Shrink(0).AlignItems(ui.Stretch).ClipX()
-		if h := a.local(); h.conn == connReady && h.cl != nil && !a.prefs.SidebarHidden && !a.pal.open && !a.picker.open && (a.confirm == nil || !a.confirm.open) {
-			if files := side.DroppedFiles(); len(files) > 0 {
-				go a.openProjectDirs(h, h.cl, slices.Clone(files), true)
-			}
-			if side.FileDragOver() {
-				side.Background(pal.accent.Alpha(0.08)).Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Stroke(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, pal.accent.Alpha(0.55), 8, 1)
-				})
-			}
+	sideProgress := ui.AnimateTo(func() float32 {
+		return b2f(!a.prefsSt().Get().SidebarHidden)
+	}, sidebarMotion)
+	chromeMemo := ui.NewMemo(func() chrome {
+		return chromeFor(sideProgress.Get(), a.prefsSt().Get().SidebarWidth, barReader.Get())
+	})
+	ui.Watch(chromeMemo.Get, func(ch, _ chrome) {
+		a.chrome = ch
+	})
+
+	// In a window too narrow for the right sidebar beside the cards, it gets
+	// out of their way, coming back as the window widens, unless shown anyway.
+	crowdedMemo := ui.NewMemo(func() bool {
+		p := a.prefsSt().Get()
+		winW := sizeReader.Get().Width
+		leftW := float32(0)
+		if !p.SidebarHidden {
+			leftW = p.SidebarWidth
 		}
-		side.Children(func() {
-			ui.Column(c).Width(a.prefs.SidebarWidth).Shrink(0).Margin(0, 0, 0, w-a.prefs.SidebarWidth).
-				Opacity(0.4 + 0.6*shown).Children(func() { a.sidebar(c, pal, bar) })
-		})
-		main := ui.Column(c).Grow(1).MinWidth(0).Padding(cardGap, rightPad, cardGap, a.chrome.mainPad).DragWindow()
-		main.Children(func() {
-			if shown > 0.01 {
-				a.resizeHandle(c, pal)
+		return winW > 0 && winW-leftW-a.rightWidth() < minCards
+	})
+	ui.Watch(crowdedMemo.Get, func(crowded, _ bool) {
+		a.side.crowded = crowded
+		if !crowded {
+			a.side.forced = false
+		}
+		a.syncSide()
+	})
+	rightProgress := ui.AnimateTo(func() float32 {
+		p := a.prefsSt().Get()
+		crowded := crowdedMemo.Get()
+		forced := a.side.forcedSignal().Get()
+		return b2f(p.Side != "" && (!crowded || forced))
+	}, sidebarMotion)
+	rightWMemo := ui.NewMemo(func() float32 {
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
+		a.prefsSt().Get()
+		p := rightProgress.Get()
+		if a.workSession() == nil {
+			return 0
+		}
+		rw := a.rightWidth()
+		return float32(math.Round(float64(rw * min(max(p, 0), 1))))
+	})
+	rightPadMemo := ui.NewMemo(func() float32 {
+		a.prefsSt().Get()
+		right := rightWMemo.Get()
+		rw := a.rightWidth()
+		if rw <= 0 {
+			return cardGap
+		}
+		return float32(math.Round(float64(cardGap * (1 - right/rw))))
+	})
+	rowWMemo := ui.NewMemo(func() float32 {
+		winW := sizeReader.Get().Width
+		ch := chromeMemo.Get()
+		right := rightWMemo.Get()
+		rpad := rightPadMemo.Get()
+		return winW - ch.sideW - right - ch.mainPad - rpad
+	})
+	ui.Watch(func() [3]float32 {
+		return [3]float32{rightWMemo.Get(), rightPadMemo.Get(), rowWMemo.Get()}
+	}, func(v, _ [3]float32) {
+		a.side.barW, a.side.edge, a.side.rowW = v[0], v[1], v[2]
+		a.side.barWSignal().Set(v[0])
+	})
+
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
+	backdrop(row)
+	row.Children(func() {
+		fileDragOver := ui.NewSignal(false)
+		canDropFiles := func() bool {
+			h := a.local()
+			hst := h.statusSignal().Get()
+			p := a.prefsSt().Get()
+			cf := a.confirmSignal().Get()
+			return hst.conn == connReady && hst.hasClient && !p.SidebarHidden &&
+				!a.palOpenSignal().Get() && !a.pickerOpenSignal().Get() && (cf == nil || !cf.open)
+		}
+		side := ui.Row().Style(
+			style.Width(func() style.Length { return style.Px(chromeMemo.Get().sideW) }),
+			style.NoShrink(true),
+			style.Align(style.Stretch),
+			style.Overflow(style.ClipX),
+			style.Dynamic(func() style.Attr {
+				if fileDragOver.Get() && canDropFiles() {
+					return style.Background(paletteFor().accent.Alpha(0.08))
+				}
+				return style.Attr{}
+			}),
+		)
+		onFileDragOver := func(over bool) {
+			fileDragOver.Set(over && canDropFiles())
+		}
+		onFileDrop := func(files []string) {
+			fileDragOver.Set(false)
+			if len(files) == 0 || !canDropFiles() {
+				return
 			}
-			a.card(c, pal, bar, shown)
+			h := a.local()
+			go a.openProjectDirs(h, h.cl, slices.Clone(files), true)
+		}
+		ui.Watch(canDropFiles, func(ok, _ bool) {
+			if ok {
+				side.OnFileDragOver(onFileDragOver)
+				side.OnFileDrop(onFileDrop)
+			} else {
+				side.OnFileDragOver(nil)
+				side.OnFileDrop(nil)
+			}
 		})
-		if right > 0 && work != nil {
+		var dropBorderCol style.Color
+		var dropBorderOn bool
+		ui.Effect(func() {
+			dropBorderOn = fileDragOver.Get() && canDropFiles()
+			dropBorderCol = paletteFor().accent.Alpha(0.55)
+			side.Repaint()
+		})
+		side.Draw(func(p *ui.Painter, r ui.Rect) {
+			if dropBorderOn {
+				p.Border(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, dropBorderCol, 1, 8)
+			}
+		})
+		side.Children(func() {
+			ui.Column().Style(
+				style.Width(func() style.Length {
+					return style.Px(a.prefsSt().Get().SidebarWidth)
+				}),
+				style.NoShrink(true),
+				style.MarginLeft(func() float32 {
+					return chromeMemo.Get().sideW - a.prefsSt().Get().SidebarWidth
+				}),
+				style.Opacity(func() float32 {
+					return 0.4 + 0.6*chromeMemo.Get().shown
+				}),
+			).Children(func() { a.sidebar(barReader, agoTick) })
+		})
+
+		main := ui.Column().Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.PaddingTop(cardGap),
+			style.PaddingBottom(cardGap),
+			style.PaddingRight(rightPadMemo.Get),
+			style.PaddingLeft(func() float32 { return chromeMemo.Get().mainPad }),
+		).DragWindow()
+		main.Children(func() {
+			ui.Show(func() bool { return chromeMemo.Get().shown > 0.01 }, func() {
+				a.resizeHandle()
+			})
+			a.card(barReader, chromeMemo.Get, rowWMemo.Get)
+		})
+
+		ui.Show(func() bool {
+			a.stateSt().Get()
+			a.selectedSignal().Get()
+			a.loadedSignal().Get()
+			return rightWMemo.Get() > 0 && a.workSession() != nil
+		}, func() {
 			// Its content stays at its width as it slides in from the
 			// window's edge.
-			ui.Row(c.Key("right")).Width(right).Shrink(0).AlignItems(ui.Stretch).ClipX().Children(func() {
-				ui.Column(c).Width(rightW).Shrink(0).AlignItems(ui.Stretch).Opacity(0.4 + 0.6*right/rightW).
-					Children(func() { a.rightSidebar(c, pal, work) })
+			ui.Row().Key("right").Style(
+				style.Width(func() style.Length { return style.Px(rightWMemo.Get()) }),
+				style.NoShrink(true),
+				style.Align(style.Stretch),
+				style.Overflow(style.ClipX),
+			).Children(func() {
+				ui.Column().Style(
+					style.Width(func() style.Length {
+						a.prefsSt().Get()
+						return style.Px(a.rightWidth())
+					}),
+					style.NoShrink(true),
+					style.Align(style.Stretch),
+					style.Opacity(func() float32 {
+						a.prefsSt().Get()
+						rw := a.rightWidth()
+						if rw <= 0 {
+							return 1
+						}
+						return 0.4 + 0.6*rightWMemo.Get()/rw
+					}),
+				).Children(func() { a.rightSidebar() })
 			})
 			// Over the cards and the sidebar both, which would take the
 			// pointer from it on either side of their edge.
-			a.rightHandle(c, right)
-		}
+			a.rightHandle(rightWMemo.Get)
+		})
 	})
-	a.mainControls(c, pal, rightPad)
+
+	a.mainControls(rightPadMemo.Get)
+
 	// A page staged for a screenshot takes the window's size, under its
 	// content, which hides it: at no opacity, it paints no hole there.
-	for id, e := range a.webs {
-		if e.staged && e.view != nil {
-			ui.Box(c.Key("staged-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).AlignItems(ui.Stretch).Opacity(0).Children(func() {
-				ui.WebView(c.Key("web"), e.view).Grow(1)
-			})
+	ui.For(a.stagedWebsSignal(), func(id string) string { return id }, func(id string) {
+		e := a.webs[id]
+		if e == nil || e.view == nil {
+			return
 		}
-	}
-	a.paletteView(c, pal)
-	a.pickerView(c, pal)
-	a.confirmView(c, pal)
-	a.worktreeView(c, pal)
-	// A preview that showed no more fades in anew next time.
-	if !a.previewShown {
-		a.previewKey = ""
-	}
-	a.previewShown = false
-	// An image previewed no more closes, and lets go of its bitmap.
-	if !a.peek.shown {
-		a.closePeek()
-		a.peek = peek{}
-	}
-	a.peek.shown = false
-	a.backupEdits(c)
-	if later := a.later; len(later) > 0 {
-		a.later = nil
-		for _, fn := range later {
-			fn()
-		}
-		c.Invalidate()
-	}
+		ui.Box().Key("staged-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Stretch), style.Opacity(0)).Children(func() {
+			ui.WebView(e.view).Key("web").Style(style.Grow(1))
+		})
+	})
+
+	a.paletteView()
+	a.pickerView()
+	a.confirmView()
+	a.worktreeView()
 }
 
 // resizeHandle is the sidebar's edge, which a drag moves.
-func (a *App) resizeHandle(c *ui.Context, pal *palette) {
+func (a *App) resizeHandle() {
 	// A drag leaves the keyboard in the pane the user is in, unless that
 	// pane is a browser: its page cannot hold it while the button is down.
-	h := ui.Box(c.Key("resize")).Absolute().Left(-4).Top(0).Bottom(0).Width(9).Cursor(ui.CursorResizeColumn)
-	if a.keepsFocus() {
-		h.KeepFocus()
-	}
-	if dx, _, ok := h.Dragged(); ok {
-		if a.sideDrag == 0 {
-			a.sideDrag = a.prefs.SidebarWidth
+	ui.DynamicOn(func() bool {
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.focusSignal().Get()
+		a.pressHandleSignal().Get()
+		return a.keepsFocus()
+	}, func(keep bool) {
+		h := ui.Box().Key("resize").Style(style.Position(style.Absolute), style.Left(-4), style.Top(0), style.Bottom(0), style.Width(9), style.Cursor(style.CursorResizeColumn))
+		if keep {
+			h.KeepFocus()
 		}
-		a.sideDrag += dx
-		a.prefs.SidebarWidth = min(max(a.sideDrag, minSidebar), maxSidebar)
-	} else if a.sideDrag != 0 && !h.Pressed() {
-		a.sideDrag = 0
-		a.savePrefs()
-	}
-	// The handle has the pointer, or had it and let it go: the pane the
-	// user is in takes the keyboard back, which the press took from it
-	// (#398).
-	a.handlePress("resize", h)
-	if h.DoubleClicked() {
-		a.prefs.SidebarWidth = defaultSidebar
-		a.savePrefs()
-	}
+		a.onWidthDrag(h, widthDrag{
+			handle: "resize",
+			grow:   1,
+			reset:  func() { a.prefs.SidebarWidth = defaultSidebar },
+			start:  func() float32 { return a.prefs.SidebarWidth },
+			live:   &a.sideDrag,
+			set:    func(w float32) { a.prefs.SidebarWidth = min(max(w, minSidebar), maxSidebar) },
+		})
+	})
+}
+
+// widthDrag is how a sidebar's edge moves its width (onWidthDrag).
+type widthDrag struct {
+	handle  string           // for handlePressDown/Up; "" for an edge that takes no keyboard
+	grow    float32          // 1 where a drag rightward widens, -1 where it narrows
+	reset   func()           // a double click's: the default width
+	start   func() float32   // the width as a drag begins
+	live    *float32         // the width the pointer puts, past its bounds, while dragged; 0 after
+	set     func(w float32)  // stores w, within its bounds
+	pressed *ui.Signal[bool] // true while the button is down, if not nil
+}
+
+// onWidthDrag has h move a width as d says: a double click resets it, a
+// drag moves it with the pointer, and letting go saves it.
+func (a *App) onWidthDrag(h ui.Element, d widthDrag) {
+	var dragging bool
+	var startX, startW float32
+	h.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			if d.handle != "" {
+				a.handlePressDown(d.handle)
+			}
+			if d.pressed != nil {
+				d.pressed.Set(true)
+			}
+			if ev.Clicks == 2 {
+				d.reset()
+				a.savePrefs()
+				a.syncPrefs()
+				return
+			}
+			dragging, startX, startW = true, ev.Window.X, d.start()
+			*d.live = startW
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			*d.live = startW + d.grow*(ev.Window.X-startX)
+			d.set(*d.live)
+			a.syncPrefs()
+		case ui.PointerRelease, ui.PointerCancel:
+			if d.pressed != nil {
+				d.pressed.Set(false)
+			}
+			if dragging {
+				dragging = false
+				*d.live = 0
+				a.savePrefs()
+				a.syncPrefs()
+			}
+			if d.handle != "" {
+				a.handlePressUp(d.handle)
+			}
+		}
+	})
 }
 
 // iconButton is a quiet square button with an icon, as in a toolbar.
-func iconButton(c *ui.Context, key string, svg *ui.SVG, label string, pal *palette, fn func()) {
-	b := ui.ButtonBase(c.Key(key)).Size(28, 26).Radius(6).Center().TextColor(pal.textMuted).Label(label).Tooltip(label)
-	if b.Pressed() {
-		b.Background(pal.rowHover.Alpha(0.12))
-	} else if b.Hovered() {
-		b.Background(pal.rowHover)
-		b.TextColor(pal.text)
-	}
-	b.Children(func() { ui.Icon(c, svg).Size(16, 16) })
-	if b.Clicked() {
-		fn()
-	}
+func iconButton(key string, svg *ui.SVG, label string, fn func()) {
+	iconButtonFunc(key, func() *ui.SVG { return svg }, func() string { return label }, fn)
 }
 
-// tipsAt are where pointerTooltip's tips show, by key: where the pointer
-// rested as each came, which they keep while they show.
-var tipsAt = map[string]ui.Point{}
+func iconButtonFunc(key string, svg func() *ui.SVG, label func() string, fn func()) {
+	b := ui.ButtonBase().Key(key).Style(
+		style.Width(28),
+		style.Height(26),
+		style.Radius(6),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		palAttr(func(pal *palette) style.Attr {
+			return style.Of(
+				style.TextColor(pal.textMuted),
+				style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+				style.Pressed(style.Background(pal.rowHover.Alpha(0.12))),
+			)
+		}),
+	).Label(label).Tooltip(label)
+	b.Children(func() { ui.Icon(svg).Style(style.Width(16), style.Height(16)) })
+	if fn != nil {
+		b.OnClick(fn)
+	}
+}
 
 // pointerTooltip shows s as el's tooltip, as Element.Tooltip does, but
 // where macOS shows its tooltips: below the pointer where it came to rest,
 // clear of the arrow, rather than centered above el, which a long row
 // puts far from where the user looks.
-func pointerTooltip(c *ui.Context, el ui.Element, key, s string) {
-	el.Description(s)
+func pointerTooltip[V ui.StringValue](el ui.Element, s V) {
 	const below = 18 // the arrow's height, from its tip
-	px, py, over := el.PointerPosition()
-	at, showing := tipsAt[key]
-	if !showing {
-		b := el.Bounds()
-		at = ui.Point{X: b.X + px, Y: b.Y + py + below}
-	}
-	var spot ui.Element
-	if over {
-		ui.Overlay(c, func() {
-			spot = ui.Box(c.Key(key+"-at")).Absolute().Left(at.X).Top(at.Y).Size(0, 0).PassThrough()
-		})
-	}
-	shown := false
-	ui.TooltipBase(c, el, func(tip ui.Element) {
-		shown = true
-		th := c.Theme()
-		fill, text := th.Inverse, th.InverseText
-		if fill == ui.Transparent {
-			fill = th.Text
-		}
-		if text == ui.Transparent {
-			text = th.Background
-		}
-		tip.MaxWidth(th.Space(80)).Padding(th.Space(1.25), th.Space(2)).Radius(th.Space(1.25)).
-			Background(fill).TextColor(text).FontSize(th.FontSize-1).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
-		tip.Children(func() { ui.Text(c, s) })
-		if over {
-			tip.AttachTo(spot, ui.AnchorTopLeft, ui.AnchorTopLeft)
-		}
-	})
-	if shown {
-		tipsAt[key] = at
-	} else {
-		delete(tipsAt, key)
-	}
+	el.Description(s)
+	// Making nothing in the tip keeps the theme's look; only its padding is kero's.
+	ui.TooltipBase(el, s, func(tip ui.Element) { tip.Style(style.Padding(5, 8)) })
+	el.TooltipAtPointer().TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: below})
 }
 
-func kbd(c *ui.Context, pal *palette, keys string) {
-	ui.Text(c, keys).FontSize(11).TextColor(pal.textMuted).Padding(1, 5).Radius(4).
-		Background(pal.kbd).SingleLine()
+func kbd(keys string) {
+	ui.Text(keys).Style(style.FontSize(11), style.TextColor(cTextMuted), style.Padding(1, 5), style.Radius(4), style.Background(cKbd), style.SingleLine(true))
 }
 
 // --- the sidebar ---
 
-func (a *App) sidebar(c *ui.Context, pal *palette, bar ui.TitleBar) {
-	ui.Row(c).Height(topBar).Shrink(0).AlignItems(ui.Center).Padding(0, 12, 0, lead(bar)).Gap(2).DragWindow().Children(func() {
+type sidebarSlot struct {
+	kind      string // "host" or "group"
+	host      *host
+	groupKey  string
+	projectID string
+}
+
+func (a *App) sidebar(barReader ui.Reader[ui.TitleBar], agoTick *ui.Signal[int]) {
+	ui.Row().Style(
+		style.Height(topBar),
+		style.NoShrink(true),
+		style.Align(style.Center),
+		style.Gap(2),
+		style.PaddingRight(12),
+		style.PaddingLeft(func() float32 { return lead(barReader.Get()) }),
+	).DragWindow().Children(func() {
 		// After the traffic lights on macOS, at the right; elsewhere the
 		// window controls are at the right, and the buttons at the left,
 		// where they stay as the sidebar hides (chrome.buttonsLeft).
 		if runtime.GOOS == "darwin" {
-			ui.Spacer(c)
+			ui.Spacer()
 		}
-		iconButton(c, "hide-sidebar", sidebarIcon, a.tip(locales.SidebarHide(), "sidebar.toggle"), pal, a.toggleSidebar)
-		iconButton(c, "new-session", plusIcon, a.tip(locales.ActionNewSession(), "session.new"), pal, func() { a.newSession("") })
+		iconButtonFunc("hide-sidebar", func() *ui.SVG { return sidebarIcon }, func() string {
+			return a.tipLive(locales.SidebarHide(), "sidebar.toggle")
+		}, a.toggleSidebar)
+		iconButtonFunc("new-session", func() *ui.SVG { return plusIcon }, func() string {
+			return a.tipLive(locales.ActionNewSession(), "session.new")
+		}, func() { a.newSession("") })
 	})
 	// The space between and below the rows moves the window, as the top
 	// bar does, and a double click there starts a session, as ⌘T does.
-	list := ui.Scroll(c.Key("sessions")).Grow(1).Padding(0, 10, 16, 10).DragWindow()
-	if list.WindowDoubleClicked() {
-		a.defer_(func() { a.newSession("") })
-	}
-	list.Children(func() {
-		n := 0  // the rows shown, for ⌘1–9 (Ctrl+1–9 elsewhere)
-		gi := 0 // the groups shown, the first of which sits higher
-		// Where the project dragged would go, as the last frame found it;
-		// this frame's groups find it again.
-		at := a.projMove.at
-		a.projMove.at = -1
-		// This machine's projects first, unlabeled; then each host's,
-		// under its name.
-		if local := a.local(); local.loaded {
-			for _, g := range a.hostGroups(local) {
-				a.groupView(c, pal, g, gi, at, &n)
-				gi++
-			}
-			if len(a.st.Sessions) == 0 && local.conn == connReady && len(a.hosts) == 1 {
-				ui.Text(c, locales.SidebarNoSessions()).FontSize(12.5).TextColor(pal.textFaint).Padding(8, 10)
-			}
-		}
-		// Then each host's, flat, tagged with its name: a host has a row
-		// of its own only while it needs one (hostNeedsRow).
-		for _, h := range a.hosts[1:] {
-			groups := a.hostGroups(h)
-			if a.hostNeedsRow(h) {
-				top := float32(18)
-				if gi == 0 {
-					top = 2
-				}
-				a.hostLine(c, pal, h, top)
-				gi++
-			}
-			for i, g := range groups {
-				g.first = i == 0
-				a.groupView(c, pal, g, gi, at, &n)
-				gi++
-			}
-		}
-		if a.set.SessionHistory {
-			a.endedSections(c, pal)
-		}
+	list := ui.ScrollView().Key("sessions").Style(style.Grow(1), style.Padding(0, 10, 16, 10)).DragWindow()
+	list.OnWindowDoubleClick(func() {
+		a.newSession("")
 	})
-	a.sidebarFooter(c, pal)
-	c.After(20 * time.Second) // times ago move on
+	list.Children(func() {
+		isSelected := ui.NewSelector(a.selectedSignal())
+		slotsMemo := ui.NewMemoFunc(func() []sidebarSlot {
+			a.stateSt().Get()
+			hosts := a.hostsSignal().Get()
+			for _, h := range hosts {
+				h.statusSignal().Get()
+			}
+			var slots []sidebarSlot
+			if local := a.local(); local.loaded {
+				for _, g := range a.hostGroups(local) {
+					slots = append(slots, sidebarSlot{
+						kind:      "group",
+						host:      local,
+						groupKey:  g.key(),
+						projectID: g.project.ID,
+					})
+				}
+			}
+			for _, h := range hosts[1:] {
+				if a.hostNeedsRow(h) {
+					slots = append(slots, sidebarSlot{kind: "host", host: h})
+				}
+				for _, g := range a.hostGroups(h) {
+					slots = append(slots, sidebarSlot{
+						kind:      "group",
+						host:      h,
+						groupKey:  g.key(),
+						projectID: g.project.ID,
+					})
+				}
+			}
+			return slots
+		}, slices.Equal)
+
+		sessionIndexMemo := ui.NewMemoFunc(func() map[string]int {
+			a.stateSt().Get()
+			a.prefsSt().Get()
+			a.selectedSignal().Get()
+			hosts := a.hostsSignal().Get()
+			for _, h := range hosts {
+				h.statusSignal().Get()
+			}
+			idx := map[string]int{}
+			n := 0
+			addHost := func(h *host) {
+				for _, g := range a.hostGroups(h) {
+					collapsed := a.prefs.Collapsed[g.key()]
+					for _, s := range g.sessions {
+						if !collapsed || s.ID == a.selected {
+							n++
+							idx[s.ID] = n
+						}
+					}
+				}
+			}
+			if local := a.local(); local.loaded {
+				addHost(local)
+			}
+			for _, h := range hosts[1:] {
+				addHost(h)
+			}
+			return idx
+		}, maps.Equal)
+
+		ui.For(slotsMemo, func(sl sidebarSlot) string {
+			return sl.kind + ":" + sl.host.name + ":" + sl.groupKey
+		}, func(sl sidebarSlot) {
+			isFirst := func() bool {
+				slots := slotsMemo.Get()
+				return len(slots) > 0 && slots[0] == sl
+			}
+			if sl.kind == "host" {
+				a.hostLine(sl.host, isFirst)
+				return
+			}
+			isFirstOfHost := func() bool {
+				for _, other := range slotsMemo.Get() {
+					if other.kind == "group" && other.host == sl.host {
+						return other.groupKey == sl.groupKey
+					}
+				}
+				return false
+			}
+			a.groupView(sl.host, sl.projectID, sl.groupKey, isFirst, isFirstOfHost, isSelected, sessionIndexMemo, agoTick)
+		})
+
+		ui.Show(func() bool {
+			st := a.stateSt().Get()
+			hosts := a.hostsSignal().Get()
+			localSt := a.local().statusSignal().Get()
+			return localSt.loaded && len(st.Sessions) == 0 && localSt.conn == connReady && len(hosts) == 1
+		}, func() {
+			ui.Text(locales.SidebarNoSessions()).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.Padding(8, 10))
+		})
+
+		ui.Show(func() bool {
+			return a.setSt().Get().SessionHistory
+		}, func() {
+			a.endedSections(agoTick)
+		})
+	})
+	a.sidebarFooter()
 }
 
-func (a *App) groupView(c *ui.Context, pal *palette, g group, gi, at int, n *int) {
+func (a *App) findGroup(h *host, projectID, groupKey string) (group, bool) {
+	for _, g := range a.hostGroups(h) {
+		if g.key() == groupKey && g.project.ID == projectID {
+			return g, true
+		}
+	}
+	return group{host: h, project: proto.Project{ID: projectID}}, false
+}
+
+func (a *App) groupView(h *host, projectID, groupKey string, isFirst, isFirstOfHost func() bool, isSelected *ui.Selector[string], sessionIndexMemo *ui.Memo[map[string]int], agoTick *ui.Signal[int]) {
 	// The group, its header and its rows, takes a project dragged to
 	// another place: a line shows where it would go.
-	grp := ui.Column(c.Key("group-" + g.key())).Shrink(0)
-	a.projectTarget(grp, g, at)
-	moving := g.project.ID != "" && a.projMove.id == g.project.ID
-	grp.Opacity(grp.Animate("moving", 1-0.6*b2f(moving), 120*time.Millisecond))
+	moving := ui.NewSignal(false)
+	op := ui.AnimateTo(func() float32 { return 1 - 0.6*b2f(moving.Get()) }, ui.Animation{Duration: 120 * time.Millisecond})
+
+	grp := ui.Column().Key("group-"+groupKey).Style(style.NoShrink(true), style.Opacity(op.Get))
+	a.projectTarget(grp, h, projectID)
 	grp.Children(func() {
-		a.groupBody(c, pal, g, gi, moving, n)
-		if a.projMove.id != "" && a.projMove.host == g.host && at >= 0 {
-			a.insertionLine(c, pal, g, gi, at)
-		}
+		a.groupBody(h, projectID, groupKey, isFirst, isFirstOfHost, moving, isSelected, sessionIndexMemo, agoTick)
+		a.insertionLine(h, projectID, isFirst)
 	})
 }
 
-func (a *App) groupBody(c *ui.Context, pal *palette, g group, gi int, moving bool, n *int) {
-	id, key := g.project.ID, g.key()
-	collapsed := a.prefs.Collapsed[key]
-	needs := 0
-	for _, s := range g.sessions {
-		if s.Status == proto.Waiting {
-			needs++
-		}
+func (a *App) groupBody(h *host, projectID, groupKey string, isFirst, isFirstOfHost func() bool, moving *ui.Signal[bool], isSelected *ui.Selector[string], sessionIndexMemo *ui.Memo[map[string]int], agoTick *ui.Signal[int]) {
+	id, key := projectID, groupKey
+	groupOf := func() group {
+		a.stateSt().Get()
+		g, _ := a.findGroup(h, id, key)
+		return g
 	}
-	top := float32(18)
-	if gi == 0 {
-		top = 2
+	collapsedFn := func() bool {
+		return a.prefsSt().Get().Collapsed[key]
 	}
-	// Its name starts where its sessions' names do (sessionRow), past the
-	// edge a row keeps in dark mode.
-	inset := float32(rowInset)
-	if pal.dark {
-		inset++
+	renamingFn := func() bool {
+		rp := a.renamingProjectSignal().Get()
+		return id != "" && rp == id
 	}
-	hdr := ui.Row(c.Key("project-"+key)).Height(28).Margin(top, 0, 3, 0).Padding(0, 6, 0, inset).Gap(6).AlignItems(ui.Center).Radius(6)
-	// While a project is dragged, the headers it passes do not light up.
-	hovered := hdr.Hovered() && a.projMove.id == ""
-	renaming := id != "" && a.renamingProject == id
+	hoveredSig := ui.NewSignal(false)
+
+	hdr := ui.Row().Key("project-"+key).Style(
+		style.Height(28),
+		style.MarginTop(func() float32 {
+			if isFirst() {
+				return 2
+			}
+			return 18
+		}),
+		style.MarginBottom(3),
+		style.Gap(6),
+		style.Align(style.Center),
+		style.Radius(6),
+		style.Dynamic(func() style.Attr {
+			pal := paletteFor()
+			// Its name starts where its sessions' names do (sessionRow), past the
+			// edge a row keeps in dark mode.
+			inset := float32(rowInset)
+			if pal.dark {
+				inset++
+			}
+			if moving.Get() {
+				return style.Of(style.Padding(0, 6, 0, inset), style.Background(pal.popover))
+			}
+			return style.Padding(0, 6, 0, inset)
+		}),
+	)
+	hdr.OnHover(func(in bool) { hoveredSig.Set(in) })
 	// Dragged, the header takes its project to another place among its
 	// host's: a chip of it follows the pointer, and its group fades where
 	// it was.
-	if id != "" && !renaming && len(a.hostProjects(g.host)) > 1 {
-		hdr.Drag(projectDrag{g.host, id})
-		if hdr.Dragging() {
-			a.projMove.host, a.projMove.id = g.host, id
-			floating(hdr.Background(pal.popover), pal)
-		} else if moving {
-			a.defer_(func() {
-				if a.projMove.id == id {
-					a.projMove = projectMove{at: -1}
-				}
-			})
-		}
+	if id != "" {
+		ui.Watch(func() bool {
+			a.stateSt().Get()
+			rp := a.renamingProjectSignal().Get()
+			return rp != id && len(a.hostProjects(h)) > 1
+		}, func(canDrag, _ bool) {
+			if canDrag {
+				hdr.Drag(projectDrag{h, id})
+			} else {
+				hdr.Drag(nil)
+			}
+		})
+		hdr.OnDragging(func(d bool) {
+			moving.Set(d)
+			if d {
+				a.projMove.host, a.projMove.id = h, id
+			} else if a.projMove.id == id {
+				a.projMove.host, a.projMove.id, a.projMove.at = nil, "", -1
+				a.projMove.atSignal().Set(0)
+			}
+		})
 	}
-	if hdr.Clicked() && !renaming {
-		a.toggleProject(key)
-	}
-	pointerTooltip(c, hdr, "tip-project-"+key, g.host.shortDir(g.project.Dir))
-	hdr.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.ActionNewSession()).Chosen() {
-			a.newSessionOn(g.host, id)
-		}
-		label := locales.SidebarCollapse()
-		if collapsed {
-			label = locales.SidebarExpand()
-		}
-		if m.Item(label).Chosen() {
+	hdr.OnClick(func() {
+		if a.renamingProject != id || id == "" {
 			a.toggleProject(key)
 		}
-		if m.Item(locales.SessionRename()).Disabled(id == "").Chosen() {
-			a.startProjectRename(id)
+	})
+	pointerTooltip(hdr, func() string {
+		g := groupOf()
+		return h.shortDir(g.project.Dir)
+	})
+	hdr.ContextMenu(func(m *ui.Menu) {
+		g, _ := a.findGroup(h, id, key)
+		m.Item(locales.ActionNewSession()).OnClick(func() {
+			a.newSessionOn(h, id)
+		})
+		label := locales.SidebarCollapse()
+		if a.prefs.Collapsed[key] {
+			label = locales.SidebarExpand()
 		}
+		m.Item(label).OnClick(func() {
+			a.toggleProject(key)
+		})
+		m.Item(locales.SessionRename()).Disabled(id == "").OnClick(func() {
+			a.startProjectRename(id)
+		})
 		a.projectMenu(m, g)
 		m.Separator()
 		// A remote group's menu has its host's, as the host has no header.
-		if g.host.remote() {
-			m.Submenu(g.host.name, func(m *ui.Menu) { a.hostMenu(m, g.host) })
+		if h.remote() {
+			m.Submenu(h.name, func(m *ui.Menu) { a.hostMenu(m, h) })
 		}
 		// Close All Sessions ends the sessions the project holds, not the
 		// project itself, asking first as closing the project does: what
 		// runs in them ends with them.
-		if m.Item(locales.SidebarCloseAllSessions()).Disabled(len(g.sessions) == 0).Chosen() {
+		m.Item(locales.SidebarCloseAllSessions()).Disabled(len(g.sessions) == 0).OnClick(func() {
 			name, count := g.project.Name, len(g.sessions)
-			a.confirm = &confirmation{
+			a.setConfirm(&confirmation{
 				open:    true,
 				title:   locales.ConfirmCloseAllSessionsTitle(name),
 				detail:  locales.ConfirmCloseAllSessionsDetail(count),
 				action:  locales.SidebarCloseAllSessions(),
 				destroy: true,
 				run:     func() { a.closeAllSessions(g) },
-			}
-		}
-		if m.Item(locales.SidebarCloseProjectMenu()).Disabled(id == "").Chosen() {
+			})
+		})
+		m.Item(locales.SidebarCloseProjectMenu()).Disabled(id == "").OnClick(func() {
 			name, count := g.project.Name, len(g.sessions)
-			a.confirm = &confirmation{
+			a.setConfirm(&confirmation{
 				open:    true,
 				title:   locales.ConfirmCloseTitle(name),
 				detail:  locales.ConfirmCloseProjectDetail(count),
 				action:  locales.SidebarCloseProject(),
 				destroy: true,
 				run:     func() { a.call(id, "project.close", proto.IDParams{ID: id}, nil) },
-			}
-		}
+			})
+		})
 	})
-	hdr.Children(func() {
-		if renaming {
-			in := ui.TextInputBase(c.Key("rename"), &a.renameBuf).Grow(1).MinWidth(0).FontSize(12.5).FontWeight(600).AutoFocus()
-			if in.Shortcut(0, ui.KeyEscape) {
-				a.renamingProject = ""
-				a.focusTerminal()
-			} else if in.Submitted() || (!in.Focused() && !in.Pressed() && in.Valid() && a.renameStarted(c)) {
-				a.commitProjectRename()
-			}
-			return
-		}
-		ui.Text(c, g.project.Name).FontSize(12.5).FontWeight(600).TextColor(pal.textMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		if g.host.remote() {
-			a.hostTag(c, pal, g.host)
-		}
-		if a.set.SidebarCount {
-			ui.Textf(c, "%d", len(g.sessions)).FontSize(12.5).TextColor(pal.textFaint).FontFeatures("tnum")
-		}
-		chev := ui.Icon(c, chevronIcon).Size(11, 11).TextColor(pal.textFaint)
-		turn := chev.AnimateTo("turn", 90*(1-b2f(collapsed)), ui.Snappy)
-		chev.Rotate(turn).Opacity(chev.Animate("shown", b2f(hovered || collapsed), 120*time.Millisecond))
-		ui.Spacer(c)
-		// A host with no row of its own tells how the app stands with it
-		// here: reconnecting, or wanting an update or restart.
-		if g.first && g.host.remote() && !a.hostNeedsRow(g.host) {
-			a.hostState(c, pal, g.host)
-		}
-		if needs > 0 {
-			ui.Text(c, locales.SidebarNeedsYou(needs)).FontSize(12.5).FontWeight(500).TextColor(pal.attention).SingleLine()
-		}
-		if hovered {
-			b := ui.ButtonBase(c.Key("add")).Size(20, 20).Radius(5).Center().TextColor(pal.textMuted).Label(locales.NewSessionIn(g.project.Name)).Tooltip(locales.ActionNewSession())
-			if b.Hovered() {
-				b.Background(pal.rowHover).TextColor(pal.text)
-			}
-			b.Children(func() { ui.Icon(c, plusIcon).Size(13, 13) })
-			if b.Clicked() {
-				a.newSessionOn(g.host, id)
-			}
-		}
-	})
-	if collapsed {
-		// The session shown stays in view.
+
+	isHovered := func() bool {
+		hov := hoveredSig.Get()
+		return hov && a.projMove.id == ""
+	}
+	turn := ui.AnimateTo(func() float32 {
+		return 90 * (1 - b2f(collapsedFn()))
+	}, ui.Snappy)
+	chevOp := ui.AnimateTo(func() float32 {
+		return b2f(isHovered() || collapsedFn())
+	}, ui.Animation{Duration: 120 * time.Millisecond})
+
+	needsCount := ui.NewMemo(func() int {
+		g := groupOf()
+		n := 0
 		for _, s := range g.sessions {
-			if s.ID == a.selected {
-				a.sessionRow(c, pal, s, n)
+			if s.Status == proto.Waiting {
+				n++
 			}
 		}
-		return
-	}
-	for _, s := range g.sessions {
-		a.sessionRow(c, pal, s, n)
-	}
+		return n
+	})
+
+	hdr.Children(func() {
+		ui.Show(renamingFn, func() {
+			bufSig := ui.NewSignal(a.renameBuf)
+			in := ui.TextInputBase(bufSig)
+			in.OnChange(func() { a.renameBuf = bufSig.Peek() })
+			in.OnSubmit(func() {
+				a.renameBuf = bufSig.Peek()
+				a.commitProjectRename()
+			})
+			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.FontWeight(600)).AutoFocus()
+			in.OnShortcut(0, ui.KeyEscape, func() {
+				a.renamingProject = ""
+				a.renamingProjectSignal().Set("")
+				a.focusTerminal()
+			})
+			in.OnFocus(func(focused bool) {
+				if !focused && a.renamingProject == id {
+					a.renameBuf = bufSig.Peek()
+					a.commitProjectRename()
+				}
+			})
+		}, func() {
+			ui.Text(func() string { return groupOf().project.Name }).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cTextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			if h.remote() {
+				a.hostTag(h)
+			}
+			ui.Show(func() bool { return a.setSt().Get().SidebarCount }, func() {
+				ui.Text(func() string { return itoa(len(groupOf().sessions)) }).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.FontFeatures("tnum"))
+			})
+			ui.Icon(chevronIcon).Style(
+				style.Width(11),
+				style.Height(11),
+				style.TextColor(cTextFaint),
+				style.Rotate(turn.Get),
+				style.Opacity(chevOp.Get),
+			)
+			ui.Spacer()
+			// A host with no row of its own tells how the app stands with it
+			// here: reconnecting, or wanting an update or restart.
+			if h.remote() {
+				ui.Show(func() bool {
+					h.statusSignal().Get()
+					return isFirstOfHost() && !a.hostNeedsRow(h)
+				}, func() {
+					a.hostState(h)
+				})
+			}
+			ui.Show(func() bool { return needsCount.Get() > 0 }, func() {
+				ui.Text(func() string { return locales.SidebarNeedsYou(needsCount.Get()) }).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
+			})
+			ui.Show(isHovered, func() {
+				b := ui.ButtonBase().Key("add").Style(
+					style.Width(20),
+					style.Height(20),
+					style.Radius(5),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					palAttr(func(pal *palette) style.Attr {
+						return style.Of(
+							style.TextColor(pal.textMuted),
+							style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+						)
+					}),
+				).Label(func() string { return locales.NewSessionIn(groupOf().project.Name) }).Tooltip(locales.ActionNewSession())
+				b.Children(func() { ui.Icon(plusIcon).Style(style.Width(13), style.Height(13)) })
+				b.OnClick(func() {
+					a.newSessionOn(h, id)
+				})
+			})
+		})
+	})
+
+	visibleSessionIDs := ui.NewMemoFunc(func() []string {
+		g := groupOf()
+		if collapsedFn() {
+			sel := a.selectedSignal().Get()
+			for _, s := range g.sessions {
+				if s.ID == sel {
+					return []string{s.ID}
+				}
+			}
+			return nil
+		}
+		ids := make([]string, len(g.sessions))
+		for i, s := range g.sessions {
+			ids[i] = s.ID
+		}
+		return ids
+	}, slices.Equal)
+
+	ui.For(visibleSessionIDs, func(sid string) string { return sid }, func(sid string) {
+		a.sessionRow(sid, isSelected, sessionIndexMemo, agoTick)
+	})
 }
 
-func (a *App) sessionRow(c *ui.Context, pal *palette, s *proto.Session, n *int) {
-	*n++
-	index := *n
-	selected := s.ID == a.selected
-	detailed := a.set.SidebarRows != "compact"
-	h := float32(rowH)
-	if detailed {
-		h = rowH2
+func (a *App) sessionRow(sid string, isSelected *ui.Selector[string], sessionIndexMemo *ui.Memo[map[string]int], agoTick *ui.Signal[int]) {
+	c := ui.Current()
+	selected := func() bool { return isSelected.Is(sid) }
+	detailedFn := func() bool { return a.setSt().Get().SidebarRows != "compact" }
+	renamingFn := func() bool { return a.renamingSignal().Get() == sid }
+	sessionOf := func() *proto.Session {
+		a.stateSt().Get()
+		return a.session(sid)
 	}
-	row := ui.Row(c.Key(s.ID)).Height(h).Padding(0, 10, 0, rowInset).Gap(10).AlignItems(ui.Center).Radius(8).Margin(0, 0, 1, 0)
-	hovered := row.Hovered()
-	if pal.dark {
-		// Room for the chosen row's edge in every row, so that choosing
-		// one moves no text.
-		row.Border(1, ui.Transparent)
-	}
-	bg := ui.Transparent
-	switch {
-	case selected:
-		bg = pal.rowSelected
-		chosen(row, pal)
-	case hovered:
-		bg = pal.rowHover
-	}
-	row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond}))
-	// A session of a host the app lost shows as it was, faded, until the
-	// host is back.
-	if h := a.hostOf(s.ID); h.remote() && h.conn != connReady {
-		row.Opacity(0.55)
-	}
-	if (row.Pressed() || row.Clicked()) && !selected {
-		a.selectSession(s.ID)
-	}
-	if row.DoubleClicked() {
-		a.startRename(s.ID)
-	}
-	expanded := len(s.Panes) > 1 && a.prefs.Expanded[s.ID]
-	tip := a.hostOf(s.ID).shortDir(s.WorkDir())
-	if s.Process != "" {
-		tip = s.Process + " · " + tip
-	}
-	if s.Message != "" {
-		tip = s.Message + "\n" + tip
-	}
-	g := sessionGit(s)
-	if g != nil {
-		tip += "\n" + gitSummary(g)
-	}
-	pointerTooltip(c, row, "tip-"+s.ID, tip)
-	row.ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
-	row.Children(func() {
-		if a.renaming == s.ID {
-			in := ui.TextInputBase(c.Key("rename"), &a.renameBuf).Grow(1).MinWidth(0).FontSize(13.5).AutoFocus()
-			if in.Submitted() || in.Shortcut(0, ui.KeyEscape) {
-				if in.Shortcut(0, ui.KeyEscape) {
-					a.renaming = ""
-					a.focusTerminal()
-				} else {
-					a.commitRename()
-				}
-			} else if !in.Focused() && !in.Pressed() && in.Valid() && a.renameStarted(c) {
-				a.commitRename()
-			}
-			return
+
+	hoveredSig := ui.NewSignal(false)
+	bgColor := ui.AnimateColorTo(func() style.Color {
+		pal := paletteFor()
+		switch {
+		case selected():
+			return pal.rowSelected
+		case hoveredSig.Get():
+			return pal.rowHover
+		default:
+			return style.Transparent
 		}
-		// The program the lead pane runs, or file icon for an editor-only session.
-		size := float32(14)
-		if detailed {
-			size = 16
-		}
-		paneIcon(c, pal, &s.Pane, size)
-		name := func() {
-			name := ui.Text(c, s.DisplayName(a.set.SessionName)).FontSize(13.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.text)
-			if s.Unread {
-				name.FontWeight(650)
+	}, ui.Animation{Duration: 110 * time.Millisecond})
+
+	row := ui.Row().Key(sid).Style(
+		style.Height(func() style.Length {
+			if detailedFn() {
+				return style.Px(rowH2)
 			}
-			if s.Status == proto.Exited && !s.Unread {
-				name.TextColor(pal.textMuted)
+			return style.Px(rowH)
+		}),
+		style.Padding(0, 10, 0, rowInset),
+		style.Gap(10),
+		style.Align(style.Center),
+		style.Radius(8),
+		style.Margin(0, 0, 1, 0),
+		style.Background(bgColor.Get),
+		style.Opacity(func() float32 {
+			h := a.hostOf(sid)
+			st := h.statusSignal().Get()
+			if h.remote() && st.conn != connReady {
+				return 0.55
 			}
-			if len(s.Panes) > 1 {
-				a.panesToggle(c, pal, s, expanded)
+			return 1
+		}),
+		palAttr(func(pal *palette) style.Attr {
+			if selected() {
+				return chosenAttr(pal)
 			}
-		}
-		when := func() {
-			if c.Modifiers() == ui.Cmd && index <= 9 {
-				ui.Text(c, actions.Glyphs(fmt.Sprintf("CmdOrCtrl+%d", index))).FontSize(12).TextColor(pal.textMuted).FontFeatures("tnum").SingleLine().Shrink(0)
-			} else {
-				// The name gives way to these, never they to the name.
-				ui.Text(c, ago(s.Since, c.Now())).FontSize(12.5).TextColor(pal.textFaint).FontFeatures("tnum").SingleLine().Shrink(0)
+			if pal.dark {
+				// Room for the chosen row's edge in every row, so that choosing
+				// one moves no text.
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
 			}
-		}
-		trailing := func() {
-			// Close takes the status's fixed slot, so hovering moves no text.
-			ui.Box(c.Key("trailing")).Size(20, 20).Shrink(0).Center().Children(func() {
-				if !hovered {
-					statusIconP(c, pal, s.Status, s.Unread, s.Progress, 15)
-					return
-				}
-				b := ui.ButtonBase(c.Key("close")).Size(20, 20).Radius(5).Center().TextColor(pal.textMuted).
-					Label(locales.ActionCloseSession()).Tooltip(locales.ActionCloseSession())
-				if b.Hovered() {
-					b.Background(pal.rowHover).TextColor(pal.text)
-				}
-				b.Children(func() { ui.Icon(c, closeIcon).Size(13, 13) })
-				if b.Clicked() {
-					id := s.ID
-					a.defer_(func() { a.closeSession(id, true) })
-				}
-			})
-		}
-		if detailed {
-			// The name, the time and the status over what the session is
-			// at, on a line of the whole row's width, so that a long
-			// branch reads as far as it can.
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					name()
-					ui.Spacer(c)
-					when()
-					trailing()
-				})
-				line, msg := rowDetail(s, g, a.hostOf(s.ID).shortDir(s.WorkDir()))
-				fg := pal.textFaint
-				if msg {
-					fg = pal.textMuted
-				}
-				ui.Text(c, line).FontSize(12).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0)
-			})
-		} else {
-			name()
-			// A branch of its own, as an agent's in a worktree, by the name.
-			// It gives way in a narrow row, down to its ellipsis, rather
-			// than push the time and the status out of the row: a time
-			// reads wider in some languages than in English.
-			if b := offBranch(g); b != "" {
-				ui.Text(c, b).FontSize(12).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(3).MinWidth(0).MaxWidth(120)
+			return style.Attr{}
+		}),
+	)
+	row.OnHover(func(in bool) { hoveredSig.Set(in) })
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			if ev.Clicks == 2 {
+				a.startRename(sid)
+				return
 			}
-			ui.Spacer(c)
-			when()
-			trailing()
+			if a.selected != sid {
+				a.selectSession(sid)
+			}
 		}
 	})
-	if expanded {
-		for i := range s.Panes {
-			a.paneRow(c, pal, s, &s.Panes[i], detailed)
+	pointerTooltip(row, func() string {
+		s := sessionOf()
+		if s == nil {
+			return ""
 		}
-	}
+		tip := a.hostOf(sid).shortDir(s.WorkDir())
+		if s.Process != "" {
+			tip = s.Process + " · " + tip
+		}
+		if s.Message != "" {
+			tip = s.Message + "\n" + tip
+		}
+		if g := sessionGit(s); g != nil {
+			tip += "\n" + gitSummary(g)
+		}
+		return tip
+	})
+	row.ContextMenu(func(m *ui.Menu) {
+		if s := a.session(sid); s != nil {
+			a.sessionMenu(m, s)
+		}
+	})
+	row.Children(func() {
+		ui.Show(renamingFn, func() {
+			bufSig := ui.NewSignal(a.renameBuf)
+			in := ui.TextInputBase(bufSig)
+			in.OnChange(func() { a.renameBuf = bufSig.Peek() })
+			in.OnSubmit(func() {
+				a.renameBuf = bufSig.Peek()
+				a.commitRename()
+			})
+			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).AutoFocus()
+			in.OnShortcut(0, ui.KeyEscape, func() {
+				a.renaming = ""
+				a.renamingSignal().Set("")
+				a.focusTerminal()
+			})
+			in.OnFocus(func(focused bool) {
+				if !focused && a.renaming == sid {
+					a.renameBuf = bufSig.Peek()
+					a.commitRename()
+				}
+			})
+		}, func() {
+			name := func() {
+				ui.Text(func() string {
+					nameMode := a.setSt().Get().SessionName
+					if s := sessionOf(); s != nil {
+						return s.DisplayName(nameMode)
+					}
+					return ""
+				}).Style(
+					style.FontSize(13.5),
+					style.SingleLine(true),
+					style.Ellipsis("…"),
+					style.Shrink(1),
+					style.MinWidth(0),
+					style.FontWeight(func() style.Weight {
+						if s := sessionOf(); s != nil && s.Unread {
+							return 650
+						}
+						return 400
+					}),
+					style.TextColor(func() style.Color {
+						pal := paletteFor()
+						if s := sessionOf(); s != nil && s.Status == proto.Exited && !s.Unread {
+							return pal.textMuted
+						}
+						return pal.text
+					}),
+				)
+				ui.Show(func() bool {
+					s := sessionOf()
+					return s != nil && len(s.Panes) > 1
+				}, func() {
+					a.panesToggle(sid)
+				})
+			}
+			when := func() {
+				ui.Show(func() bool {
+					idx := sessionIndexMemo.Get()[sid]
+					return c.Modifiers() == ui.Cmd && idx > 0 && idx <= 9
+				}, func() {
+					ui.Text(func() string {
+						return actions.Glyphs(fmt.Sprintf("CmdOrCtrl+%d", sessionIndexMemo.Get()[sid]))
+					}).Style(style.FontSize(12), style.TextColor(cTextMuted), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
+				}, func() {
+					// The name gives way to these, never they to the name.
+					ui.Text(func() string {
+						agoTick.Get()
+						if s := sessionOf(); s != nil {
+							return ago(s.Since, c.Now())
+						}
+						return ""
+					}).Style(style.FontSize(12.5), style.TextColor(cTextFaint), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
+				})
+			}
+			trailing := func() {
+				// Close takes the status's fixed slot, so hovering moves no text.
+				ui.Box().Key("trailing").Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Show(hoveredSig.Get, func() {
+						b := ui.ButtonBase().Key("close").Style(
+							style.Width(20),
+							style.Height(20),
+							style.Radius(5),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							palAttr(func(pal *palette) style.Attr {
+								return style.Of(
+									style.TextColor(pal.textMuted),
+									style.Hover(style.Background(pal.rowHover), style.TextColor(pal.text)),
+								)
+							}),
+						).Label(locales.ActionCloseSession()).Tooltip(locales.ActionCloseSession())
+						b.Children(func() { ui.Icon(closeIcon).Style(style.Width(13), style.Height(13)) })
+						b.OnPointer(func(ev ui.PointerEvent) {
+							// Stop press from selecting a background session.
+						})
+						b.OnClick(func() {
+							a.closeSession(sid, true)
+						})
+					}, func() {
+						statusIconFunc(func() (proto.Status, bool, int) {
+							if s := sessionOf(); s != nil {
+								return s.Status, s.Unread, s.Progress
+							}
+							return "", false, -1
+						}, 15)
+					})
+				})
+			}
+			ui.DynamicOn(detailedFn, func(detailed bool) {
+				size := float32(14)
+				if detailed {
+					size = 16
+				}
+				paneIconFunc(func() *proto.Pane {
+					if s := sessionOf(); s != nil {
+						return &s.Pane
+					}
+					return nil
+				}, size)
+				if detailed {
+					// The name, the time and the status over what the session is
+					// at, on a line of the whole row's width, so that a long
+					// branch reads as far as it can.
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							name()
+							ui.Spacer()
+							when()
+							trailing()
+						})
+						ui.Text(func() string {
+							s := sessionOf()
+							if s == nil {
+								return ""
+							}
+							line, _ := rowDetail(s, sessionGit(s), a.hostOf(sid).shortDir(s.WorkDir()))
+							return line
+						}).Style(style.FontSize(12), style.TextColor(func() style.Color {
+							pal := paletteFor()
+							s := sessionOf()
+							if s != nil {
+								if _, msg := rowDetail(s, sessionGit(s), a.hostOf(sid).shortDir(s.WorkDir())); msg {
+									return pal.textMuted
+								}
+							}
+							return pal.textFaint
+						}), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					})
+				} else {
+					name()
+					// A branch of its own, as an agent's in a worktree, by the name.
+					// It gives way in a narrow row, down to its ellipsis, rather
+					// than push the time and the status out of the row: a time
+					// reads wider in some languages than in English.
+					offBranchFn := func() string {
+						if s := sessionOf(); s != nil {
+							return offBranch(sessionGit(s))
+						}
+						return ""
+					}
+					ui.Show(func() bool { return offBranchFn() != "" }, func() {
+						ui.Text(offBranchFn).Style(style.FontSize(12), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(3), style.MinWidth(0), style.MaxWidth(120))
+					})
+					ui.Spacer()
+					when()
+					trailing()
+				}
+			})
+		})
+	})
+
+	expandedPaneIDs := ui.NewMemoFunc(func() []string {
+		s := sessionOf()
+		if s == nil || len(s.Panes) <= 1 || !a.prefsSt().Get().Expanded[sid] {
+			return nil
+		}
+		ids := make([]string, len(s.Panes))
+		for i := range s.Panes {
+			ids[i] = s.Panes[i].ID
+		}
+		return ids
+	}, slices.Equal)
+
+	ui.For(expandedPaneIDs, func(pid string) string { return pid }, func(pid string) {
+		a.paneRow(sid, pid, isSelected, detailedFn)
+	})
 }
 
 // panesToggle is a split session's count of panes by its name, which
 // shows or hides them under its row.
-func (a *App) panesToggle(c *ui.Context, pal *palette, s *proto.Session, expanded bool) {
-	label := locales.SidebarShowPanes()
-	if expanded {
-		label = locales.SidebarHidePanes()
+func (a *App) panesToggle(sid string) {
+	expandedFn := func() bool {
+		return a.prefsSt().Get().Expanded[sid]
 	}
-	b := ui.ButtonBase(c.Key("panes")).Height(18).Padding(0, 4).Gap(2).Radius(5).AlignItems(ui.Center).Shrink(0).
-		TextColor(pal.textFaint).Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(pal.chip).TextColor(pal.text)
+	labelFn := func() string {
+		if expandedFn() {
+			return locales.SidebarHidePanes()
+		}
+		return locales.SidebarShowPanes()
 	}
-	if b.Clicked() {
-		id := s.ID
-		a.defer_(func() { a.toggleSessionPanes(id) })
-	}
+	turn := ui.AnimateTo(func() float32 {
+		return 90 * b2f(expandedFn())
+	}, ui.Snappy)
+	b := ui.ButtonBase().Key("panes").Style(
+		style.Height(18),
+		style.Padding(0, 4),
+		style.Gap(2),
+		style.Radius(5),
+		style.Align(style.Center),
+		style.NoShrink(true),
+		palAttr(func(pal *palette) style.Attr {
+			return style.Of(
+				style.TextColor(pal.textFaint),
+				style.Hover(style.Background(pal.chip), style.TextColor(pal.text)),
+			)
+		}),
+	).Label(labelFn).Tooltip(labelFn)
+	b.OnClick(func() {
+		a.toggleSessionPanes(sid)
+	})
 	b.Children(func() {
-		ui.Textf(c, "%d", len(s.Panes)).FontSize(12).FontFeatures("tnum").SingleLine()
-		chev := ui.Icon(c, chevronIcon).Size(9, 9)
-		chev.Rotate(chev.AnimateTo("turn", 90*b2f(expanded), ui.Snappy))
+		ui.Text(func() string {
+			a.stateSt().Get()
+			if s := a.session(sid); s != nil {
+				return itoa(len(s.Panes))
+			}
+			return ""
+		}).Style(style.FontSize(12), style.FontFeatures("tnum"), style.SingleLine(true))
+		ui.Icon(chevronIcon).Style(
+			style.Width(9),
+			style.Height(9),
+			style.Rotate(turn.Get),
+		)
 	})
 }
 
-// paneIcon renders the icon for a pane in the left sidebar: file-type icon
-// for Editor Panes, program/status icon for terminals and browsers.
-func paneIcon(c *ui.Context, pal *palette, p *proto.Pane, size float32) {
-	if p.Editor() {
-		fileIconImage(c, pal, p.PaneName(), false, false).Size(size, size)
-		return
-	}
-	ui.Icon(c, programIcon(p)).Size(size, size).TextColor(programColor(pal, p)).Shrink(0)
+// paneIconFunc renders the reactive icon for a pane in the left sidebar:
+// file-type icon for Editor Panes, program/status icon for terminals and browsers.
+func paneIconFunc(paneOf func() *proto.Pane, size float32) {
+	ui.DynamicOn(func() bool {
+		p := paneOf()
+		return p != nil && p.Editor()
+	}, func(isEditor bool) {
+		if isEditor {
+			fileIconImageFunc(func() string {
+				if p := paneOf(); p != nil {
+					return p.PaneName()
+				}
+				return ""
+			}, false, nil).Style(style.Width(size), style.Height(size))
+			return
+		}
+		ui.Icon(func() *ui.SVG {
+			if p := paneOf(); p != nil {
+				return programIcon(p)
+			}
+			return terminalIcon
+		}).Style(style.Width(size), style.Height(size), style.TextColor(palColor(func(pal *palette) style.Color {
+			if p := paneOf(); p != nil {
+				return programColor(pal, p)
+			}
+			return pal.textMuted
+		})), style.NoShrink(true))
+	})
 }
 
 // paneRowDetails returns the secondary label (branch, folder, or relative
@@ -736,88 +1272,174 @@ const (
 // paneRow is a pane of an expanded split session, under its row: its
 // program (or file icon), its name, where it works and its status (or
 // unsaved dot). A click shows the session with that pane focused.
-func (a *App) paneRow(c *ui.Context, pal *palette, s *proto.Session, p *proto.Pane, detailed bool) {
-	sid, pid := s.ID, p.ID
+func (a *App) paneRow(sid, pid string, isSelected *ui.Selector[string], detailedFn func() bool) {
 	h := a.hostOf(sid)
-	// The pane's program under the session's, its name under the
-	// session's name.
-	inset := float32(rowInset + 14 + 10)
-	if detailed {
-		inset += 2
+	paneOf := func() (*proto.Session, *proto.Pane) {
+		a.stateSt().Get()
+		s := a.session(sid)
+		if s == nil {
+			return nil, nil
+		}
+		return s, s.PaneByID(pid)
 	}
-	row := ui.Row(c.Key(sid+"/"+pid)).Height(28).Padding(0, 10, 0, inset).Gap(8).AlignItems(ui.Center).Radius(7).Margin(0, 0, 1, 0)
-	focused := s.ID == a.selected && a.focusOf(s) == pid
-	switch {
-	case focused:
-		row.Background(pal.rowSelected)
-	case row.Hovered():
-		row.Background(pal.rowHover)
+	focusedFn := func() bool {
+		sel := isSelected.Is(sid)
+		a.focusSignal().Get()
+		s, _ := paneOf()
+		return sel && s != nil && a.focusOf(s) == pid
 	}
-	if pal.dark {
-		row.Border(1, ui.Transparent)
-	}
-	if h.remote() && h.conn != connReady {
-		row.Opacity(0.55)
-	}
-	if row.Clicked() {
-		a.defer_(func() {
-			s := a.session(sid)
-			if s == nil || s.PaneByID(pid) == nil {
-				return
+	row := ui.Row().Key(sid+"/"+pid).Style(
+		style.Height(28),
+		style.PaddingRight(10),
+		style.PaddingLeft(func() float32 {
+			// The pane's program under the session's, its name under the
+			// session's name.
+			inset := float32(rowInset + 14 + 10)
+			if detailedFn() {
+				inset += 2
 			}
-			a.setFocus(s, pid)
-			a.selectSession(sid)
-			a.focusPane(pid)
-		})
-	}
-	where, tip := paneRowDetails(h, s, p)
-	pointerTooltip(c, row, "tip-"+sid+"/"+pid, tip)
+			return inset
+		}),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Radius(7),
+		style.Margin(0, 0, 1, 0),
+		style.Opacity(func() float32 {
+			st := h.statusSignal().Get()
+			if h.remote() && st.conn != connReady {
+				return 0.55
+			}
+			return 1
+		}),
+		palAttr(func(pal *palette) style.Attr {
+			var attrs []style.Attr
+			if pal.dark {
+				attrs = append(attrs, style.BorderWidth(1), style.BorderColor(style.Transparent))
+			}
+			if focusedFn() {
+				attrs = append(attrs, style.Background(pal.rowSelected))
+			} else {
+				attrs = append(attrs, style.Hover(style.Background(pal.rowHover)))
+			}
+			return style.Of(attrs...)
+		}),
+	)
+	row.OnClick(func() {
+		s := a.session(sid)
+		if s == nil || s.PaneByID(pid) == nil {
+			return
+		}
+		a.setFocus(s, pid)
+		a.selectSession(sid)
+		a.focusPane(pid)
+	})
+	pointerTooltip(row, func() string {
+		s, p := paneOf()
+		if s == nil || p == nil {
+			return ""
+		}
+		_, tip := paneRowDetails(h, s, p)
+		return tip
+	})
 	row.ContextMenu(func(m *ui.Menu) {
-		if p.Editor() && p.Preview && m.Item(locales.PanePin()).Chosen() {
-			a.defer_(func() {
-				if s := a.session(sid); s != nil {
-					a.pinPane(s.PaneByID(pid))
+		s := a.session(sid)
+		if s == nil {
+			return
+		}
+		p := s.PaneByID(pid)
+		if p == nil {
+			return
+		}
+		if p.Editor() && p.Preview {
+			m.Item(locales.PanePin()).OnClick(func() {
+				if cur := a.session(sid); cur != nil {
+					a.pinPane(cur.PaneByID(pid))
 				}
 			})
 		}
-		if s.Zoomed != pid && m.Item(locales.ActionZoomPane()).Chosen() {
-			a.defer_(func() {
-				if s := a.session(sid); s != nil && s.PaneByID(pid) != nil {
-					a.zoomPane(s, pid)
+		if s.Zoomed != pid {
+			m.Item(locales.ActionZoomPane()).OnClick(func() {
+				if cur := a.session(sid); cur != nil && cur.PaneByID(pid) != nil {
+					a.zoomPane(cur, pid)
 					a.selectSession(sid)
 				}
 			})
 		}
-		if m.Item(locales.PaneClose()).Chosen() {
-			a.defer_(func() { a.closePane(a.session(sid), pid, true) })
-		}
+		m.Item(locales.PaneClose()).OnClick(func() {
+			a.closePane(a.session(sid), pid, true)
+		})
 	})
 	row.Children(func() {
-		size := paneRowIcon
-		if p.Editor() {
-			size = paneRowFileIcon
+		isEditorFn := func() bool {
+			_, p := paneOf()
+			return p != nil && p.Editor()
 		}
-		paneIcon(c, pal, p, size)
-		name := ui.Text(c, p.PaneName()).FontSize(12.5).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(pal.textMuted)
-		if focused || p.Unread {
-			name.TextColor(pal.text)
-		}
-		if p.Editor() && p.Preview {
-			name.Italic()
-		}
-		if where != "" && where != p.PaneName() {
-			ui.Text(c, where).FontSize(12).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(3).MinWidth(24).MaxWidth(100)
-		}
-		ui.Spacer(c)
-		if p.Editor() {
-			if a.paneUnsaved(pid) {
-				ui.Box(c).Size(paneRowIcon, paneRowIcon).Shrink(0).Center().Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
-					unsavedDot(c, pal)
-				})
+		ui.DynamicOn(isEditorFn, func(isEditor bool) {
+			size := paneRowIcon
+			if isEditor {
+				size = paneRowFileIcon
 			}
-			return
+			paneIconFunc(func() *proto.Pane {
+				_, p := paneOf()
+				return p
+			}, size)
+		})
+		ui.Text(func() string {
+			if _, p := paneOf(); p != nil {
+				return p.PaneName()
+			}
+			return ""
+		}).Style(
+			style.FontSize(12.5),
+			style.SingleLine(true),
+			style.Ellipsis("…"),
+			style.Shrink(1),
+			style.MinWidth(0),
+			style.TextColor(func() style.Color {
+				pal := paletteFor()
+				_, p := paneOf()
+				if focusedFn() || (p != nil && p.Unread) {
+					return pal.text
+				}
+				return pal.textMuted
+			}),
+			style.Italic(func() bool {
+				_, p := paneOf()
+				return p != nil && p.Editor() && p.Preview
+			}),
+		)
+		whereFn := func() string {
+			s, p := paneOf()
+			if s == nil || p == nil {
+				return ""
+			}
+			where, _ := paneRowDetails(h, s, p)
+			if where == p.PaneName() {
+				return ""
+			}
+			return where
 		}
-		statusIconP(c, pal, p.Status, p.Unread, p.Progress, paneRowIcon)
+		ui.Show(func() bool { return whereFn() != "" }, func() {
+			ui.Text(whereFn).Style(style.FontSize(12), style.TextColor(cTextFaint), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(3), style.MinWidth(24), style.MaxWidth(100))
+		})
+		ui.Spacer()
+		ui.Show(isEditorFn, func() {
+			ui.Show(func() bool {
+				a.editorsSignal().Get()
+				return a.paneUnsaved(pid)
+			}, func() {
+				ui.Box().Style(style.Width(paneRowIcon), style.Height(paneRowIcon), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(locales.ViewerUnsaved()).Tooltip(locales.ViewerUnsaved()).Children(func() {
+					unsavedDot()
+				})
+			})
+		}, func() {
+			statusIconFunc(func() (proto.Status, bool, int) {
+				if _, p := paneOf(); p != nil {
+					return p.Status, p.Unread, p.Progress
+				}
+				return "", false, -1
+			}, paneRowIcon)
+		})
 	})
 }
 
@@ -835,56 +1457,45 @@ func rowDetail(s *proto.Session, g *proto.GitInfo, dir string) (line string, msg
 	return dir, false
 }
 
-// renameStarted keeps a rename from ending in the frame it began in,
-// before its input took the focus.
-func (a *App) renameStarted(c *ui.Context) bool {
-	if a.renameFrames < 3 {
-		a.renameFrames++
-		c.Invalidate()
-		return false
-	}
-	return true
-}
-
 func (a *App) sessionMenu(m *ui.Menu, s *proto.Session) {
 	id := s.ID
-	if a.menuShortcut(m.Item(locales.SessionRename()), "session.rename").Chosen() {
+	a.menuShortcut(m.Item(locales.SessionRename()), "session.rename").OnClick(func() {
 		a.startRename(id)
-	}
+	})
 	if s.Status == proto.Exited {
-		if m.Item(locales.CommonRestart()).Chosen() {
+		m.Item(locales.CommonRestart()).OnClick(func() {
 			a.restartSession(id)
-		}
+		})
 	}
 	if s.Unread {
-		if m.Item(locales.SessionMarkRead()).Chosen() {
+		m.Item(locales.SessionMarkRead()).OnClick(func() {
 			a.call(id, "view", proto.ViewParams{ID: id}, func(error) { a.hostOf(id).viewSent = nil; a.reportView() })
-		}
+		})
 	}
 	h := a.hostOf(id)
 	m.Submenu(locales.SessionMoveToProject(), func(m *ui.Menu) {
 		// A session moves among its host's projects alone.
 		for _, p := range a.projectsOf(h) {
-			if m.Item(p.Name).Checked(p.ID == s.Project).Disabled(p.ID == s.Project).Chosen() {
-				pid := p.ID
-				a.defer_(func() { a.moveSession(id, pid) })
-			}
+			pid := p.ID
+			m.Item(p.Name).Checked(pid == s.Project).Disabled(pid == s.Project).OnClick(func() {
+				a.moveSession(id, pid)
+			})
 		}
 	})
 	m.Separator()
-	if m.Item(locales.SessionCopyId()).Chosen() {
-		a.copyText = id
-	}
-	if m.Item(locales.SessionCopyDirectory()).Disabled(s.WorkDir() == "").Chosen() {
-		a.copyText = s.WorkDir()
-	}
-	if m.Item(locales.SessionRevealIn(fileManager())).Disabled(s.WorkDir() == "" || h.remote()).Chosen() {
+	m.Item(locales.SessionCopyId()).OnClick(func() {
+		a.copyToClipboard(id)
+	})
+	m.Item(locales.SessionCopyDirectory()).Disabled(s.WorkDir() == "").OnClick(func() {
+		a.copyToClipboard(s.WorkDir())
+	})
+	m.Item(locales.SessionRevealIn(fileManager())).Disabled(s.WorkDir() == "" || h.remote()).OnClick(func() {
 		a.openLink(id, s.WorkDir())
-	}
+	})
 	m.Separator()
-	if a.menuShortcut(m.Item(locales.ActionCloseSession()), "session.close").Chosen() {
-		a.defer_(func() { a.closeSession(id, true) })
-	}
+	a.menuShortcut(m.Item(locales.ActionCloseSession()), "session.close").OnClick(func() {
+		a.closeSession(id, true)
+	})
 }
 
 // sidebarFooter is the sidebar's foot: the buttons for projects, the
@@ -892,28 +1503,39 @@ func (a *App) sessionMenu(m *ui.Menu, s *proto.Session) {
 // wants a look, each a button going to the next session of it, and
 // nothing while nothing does, or the connection to kerod while there is
 // none.
-func (a *App) sidebarFooter(c *ui.Context, pal *palette) {
-	ui.Row(c).Height(36).Shrink(0).Padding(0, 12, 4, 12).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
-		iconButton(c, "open-project", folderIcon, a.tip(locales.ActionOpenProject(), "project.open"), pal, a.openProject)
-		iconButton(c, "palette", searchIcon, a.tip(locales.ActionGoToSession(), "palette.open"), pal, a.openPalette)
-		iconButton(c, "settings", gearIcon, a.tip(locales.SettingsTitle(), "settings.open"), pal, func() { a.openSettings("") })
-		ui.Spacer(c)
-		switch a.local().conn {
-		case connReady:
-			if a.daemonStale() {
-				a.restartChip(c, pal)
+func (a *App) sidebarFooter() {
+	ui.Row().Style(style.Height(36), style.NoShrink(true), style.Padding(0, 12, 4, 12), style.Gap(2), style.Align(style.Center)).DragWindow().Children(func() {
+		iconButtonFunc("open-project", func() *ui.SVG { return folderIcon }, func() string {
+			return a.tipLive(locales.ActionOpenProject(), "project.open")
+		}, a.openProject)
+		iconButtonFunc("palette", func() *ui.SVG { return searchIcon }, func() string {
+			return a.tipLive(locales.ActionGoToSession(), "palette.open")
+		}, a.openPalette)
+		iconButtonFunc("settings", func() *ui.SVG { return gearIcon }, func() string {
+			return a.tipLive(locales.SettingsTitle(), "settings.open")
+		}, func() { a.openSettings("") })
+		ui.Spacer()
+		ui.DynamicOn(func() connState {
+			return a.local().statusSignal().Get().conn
+		}, func(conn connState) {
+			switch conn {
+			case connReady:
+				ui.Show(func() bool {
+					a.local().statusSignal().Get()
+					return a.daemonStale()
+				}, a.restartChip)
+				waiting := func(s *proto.Session) bool { return s.Status == proto.Waiting }
+				working := func(s *proto.Session) bool { return s.Status == proto.Working }
+				done := func(s *proto.Session) bool { return s.Status == proto.Idle && s.Unread }
+				a.footerChip(proto.Waiting, false, waiting, cAttention, locales.FooterNeedsYou, func() string { return a.tipLive(locales.FooterGoToIt(), "session.attention") }, a.jumpToAttention)
+				a.footerChip(proto.Working, false, working, cTextMuted, locales.FooterWorking, func() string { return locales.FooterGoToIt() }, nil)
+				a.footerChip(proto.Idle, true, done, cTextMuted, locales.FooterDone, func() string { return locales.FooterGoToIt() }, nil)
+			case connConnecting:
+				a.footerNote(cTextFaint, locales.StatusConnecting())
+			default:
+				a.footerNote(cDanger, locales.StatusDisconnected())
 			}
-			waiting := func(s *proto.Session) bool { return s.Status == proto.Waiting }
-			working := func(s *proto.Session) bool { return s.Status == proto.Working }
-			done := func(s *proto.Session) bool { return s.Status == proto.Idle && s.Unread }
-			a.footerChip(c, pal, proto.Waiting, false, waiting, pal.attention, locales.FooterNeedsYou, a.tip(locales.FooterGoToIt(), "session.attention"), a.jumpToAttention)
-			a.footerChip(c, pal, proto.Working, false, working, pal.textMuted, locales.FooterWorking, locales.FooterGoToIt(), nil)
-			a.footerChip(c, pal, proto.Idle, true, done, pal.textMuted, locales.FooterDone, locales.FooterGoToIt(), nil)
-		case connConnecting:
-			a.footerNote(c, pal, pal.textFaint, locales.StatusConnecting())
-		default:
-			a.footerNote(c, pal, pal.danger, locales.StatusDisconnected())
-		}
+		})
 	})
 }
 
@@ -921,60 +1543,78 @@ func (a *App) sidebarFooter(c *ui.Context, pal *palette) {
 // icon and the count, in fg; a click goes to the next of them, by jump,
 // or else after the one shown. one and many word its label and tooltip,
 // as "%d session needs you". It shows nothing while none is.
-func (a *App) footerChip(c *ui.Context, pal *palette, st proto.Status, unread bool, is func(*proto.Session) bool, fg ui.Color, say func(int) string, hint string, jump func()) {
-	n := 0
-	for i := range a.st.Sessions {
-		// A host the app lost says nothing new, as for the Dock's badge.
-		if h := a.hostOf(a.st.Sessions[i].ID); h.remote() && h.conn != connReady {
-			continue
+func (a *App) footerChip(st proto.Status, unread bool, is func(*proto.Session) bool, fg func() style.Color, say func(int) string, hint func() string, jump func()) {
+	countMemo := ui.NewMemo(func() int {
+		stSnap := a.stateSt().Get()
+		for _, h := range a.hostsSignal().Get() {
+			if h != nil && h.remote() {
+				h.statusSignal().Get()
+			}
 		}
-		if is(&a.st.Sessions[i]) {
-			n++
+		n := 0
+		for i := range stSnap.Sessions {
+			// A host the app lost says nothing new, as for the Dock's badge.
+			if h := a.hostOf(stSnap.Sessions[i].ID); h.remote() && h.conn != connReady {
+				continue
+			}
+			if is(&stSnap.Sessions[i]) {
+				n++
+			}
 		}
-	}
-	if n == 0 {
-		return
-	}
-	words := say(n)
-	b := ui.ButtonBase(c.Key("chip-"+string(st))).Height(24).Padding(0, 8, 0, 6).Gap(5).Radius(12).AlignItems(ui.Center).
-		Label(words).Tooltip(words + " · " + hint)
-	if b.Hovered() {
-		b.Background(pal.rowHover)
-	}
-	b.Children(func() {
-		statusIcon(c, pal, st, unread, 12)
-		ui.Textf(c, "%d", n).FontSize(12).FontWeight(500).TextColor(fg).FontFeatures("tnum")
+		return n
 	})
-	if b.Clicked() {
-		if jump == nil {
-			jump = func() { a.jumpTo(is) }
-		}
-		jump()
-	}
+	ui.Show(func() bool { return countMemo.Get() > 0 }, func() {
+		b := ui.ButtonBase().Key("chip-"+string(st)).Style(
+			style.Height(24),
+			style.Padding(0, 8, 0, 6),
+			style.Gap(5),
+			style.Radius(12),
+			style.Align(style.Center),
+			palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
+		).Label(func() string {
+			return say(countMemo.Get())
+		}).Tooltip(func() string {
+			return say(countMemo.Get()) + " · " + hint()
+		})
+		b.Children(func() {
+			statusIcon(st, unread, 12)
+			ui.Text(func() string { return itoa(countMemo.Get()) }).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.FontFeatures("tnum"))
+		})
+		b.OnClick(func() {
+			if jump != nil {
+				jump()
+			} else {
+				a.jumpTo(is)
+			}
+		})
+	})
 }
 
 // restartChip offers to restart kerod into this version of Kero, while it
 // runs another.
-func (a *App) restartChip(c *ui.Context, pal *palette) {
-	b := ui.ButtonBase(c.Key("chip-restart")).Height(24).Padding(0, 8, 0, 8).Gap(6).Radius(12).AlignItems(ui.Center).
-		Label(locales.CommonRestartService()).Tooltip(locales.UpdateRestartTip())
-	if b.Hovered() {
-		b.Background(pal.rowHover)
-	}
+func (a *App) restartChip() {
+	b := ui.ButtonBase().Key("chip-restart").Style(
+		style.Height(24),
+		style.Padding(0, 8, 0, 8),
+		style.Gap(6),
+		style.Radius(12),
+		style.Align(style.Center),
+		palAttr(func(pal *palette) style.Attr { return style.Hover(style.Background(pal.rowHover)) }),
+	).Label(locales.CommonRestartService()).Tooltip(locales.UpdateRestartTip())
 	b.Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(pal.attention)
-		ui.Text(c, locales.CommonRestartService()).FontSize(12).FontWeight(500).TextColor(pal.attention).SingleLine()
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(cAttention))
+		ui.Text(locales.CommonRestartService()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(cAttention), style.SingleLine(true))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.offerRestart()
-	}
+	})
 }
 
 // footerNote says how the connection to kerod is, by a dot.
-func (a *App) footerNote(c *ui.Context, pal *palette, dot ui.Color, label string) {
-	ui.Row(c).Gap(7).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
-		ui.Text(c, label).FontSize(12).TextColor(pal.textFaint).SingleLine().
+func (a *App) footerNote(dot func() style.Color, label string) {
+	ui.Row().Style(style.Gap(7), style.Padding(0, 6), style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot))
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(cTextFaint), style.SingleLine(true)).
 			Tooltip(locales.FooterServiceTip())
 	})
 }
@@ -1002,27 +1642,45 @@ func ago(ms int64, now time.Time) string {
 // statusIcon draws a session's status, as the sidebar shows it: a ring
 // turning while it works, an amber ring when it needs the user, a filled
 // check when it finished unseen, a faint check once seen.
-func statusIcon(c *ui.Context, pal *palette, st proto.Status, unread bool, size float32) ui.Element {
-	return statusIconP(c, pal, st, unread, -1, size)
+func statusIcon(st proto.Status, unread bool, size float32) ui.Element {
+	return statusIconP(st, unread, -1, size)
 }
 
 // statusIconP is statusIcon with a program's progress (OSC 7501), 0–100,
 // which a working ring fills instead of turning; -1 for none.
-func statusIconP(c *ui.Context, pal *palette, st proto.Status, unread bool, progress int, size float32) ui.Element {
-	box := ui.Box(c).Size(size, size).Shrink(0)
-	switch {
-	case st == proto.Working:
-		box.Label(locales.StatusWorking())
-	case st == proto.Waiting:
-		box.Label(locales.StatusNeedsYou())
-	case st == proto.Exited:
-		box.Label(locales.StatusExited())
-	case st == proto.Failed:
-		box.Label(locales.StatusFailed())
-	case unread:
-		box.Label(locales.StatusDone())
-	}
+func statusIconP(st proto.Status, unread bool, progress int, size float32) ui.Element {
+	return statusIconFunc(func() (proto.Status, bool, int) { return st, unread, progress }, size)
+}
+
+func statusIconFunc(state func() (proto.Status, bool, int), size float32) ui.Element {
+	box := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Label(func() string {
+		st, unread, _ := state()
+		switch {
+		case st == proto.Working:
+			return locales.StatusWorking()
+		case st == proto.Waiting:
+			return locales.StatusNeedsYou()
+		case st == proto.Exited:
+			return locales.StatusExited()
+		case st == proto.Failed:
+			return locales.StatusFailed()
+		case unread:
+			return locales.StatusDone()
+		}
+		return ""
+	})
+	curPal := &lightPalette
+	var curSt proto.Status
+	var curUnread bool
+	var curProgress int
+	ui.Effect(func() {
+		curPal = paletteFor()
+		curSt, curUnread, curProgress = state()
+		box.Repaint()
+	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		pal := curPal
+		st, unread, progress := curSt, curUnread, curProgress
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		rad := min(r.W, r.H)/2 - 1
 		switch {
@@ -1031,7 +1689,7 @@ func statusIconP(c *ui.Context, pal *palette, st proto.Status, unread bool, prog
 			track.Circle(cx, cy, rad)
 			p.StrokePath(&track, 1.7, pal.text.Alpha(0.13))
 			// From the top, clockwise: the circle starts at 3 o'clock.
-			p.Transform(ui.Rotation(-90), cx, cy, func() {
+			p.Transform(ui.Rotation(-90).Around(cx, cy), func() {
 				var arc ui.Path
 				arc.Circle(cx, cy, rad)
 				p.StrokePath(arc.Trim(0, max(0.02, float32(progress)/100)), 1.7, pal.text)
@@ -1042,7 +1700,7 @@ func statusIconP(c *ui.Context, pal *palette, st proto.Status, unread bool, prog
 			p.StrokePath(&track, 1.7, pal.text.Alpha(0.13))
 			p.AnimationFrame()
 			deg := float32(p.Now().UnixMilli()%1000) / 1000 * 360
-			p.Transform(ui.Rotation(deg), cx, cy, func() {
+			p.Transform(ui.Rotation(deg).Around(cx, cy), func() {
 				var arc ui.Path
 				arc.Circle(cx, cy, rad)
 				p.StrokePath(arc.Trim(0, 0.3), 1.7, pal.text)
@@ -1105,97 +1763,133 @@ func (a *App) workSession() *proto.Session {
 	return s
 }
 
-func (a *App) card(c *ui.Context, pal *palette, bar ui.TitleBar, shown float32) {
-	s := a.session(a.selected)
-	h := a.local()
-	if s != nil {
-		h = a.hostOf(s.ID)
-	}
-	if s := a.workSession(); s != nil {
-		v := a.viewOf(s)
-		if v == nil {
-			a.panes(c, pal, bar, shown, s, true)
+type emptyCardKey struct {
+	kind   string
+	host   string
+	detail string
+}
+
+func (a *App) card(barReader ui.Reader[ui.TitleBar], chromeFn func() chrome, rowWFn func() float32) {
+	ui.DynamicOn(func() string {
+		a.stateSt().Get()
+		a.selectedSignal().Get()
+		a.loadedSignal().Get()
+		a.local().statusSignal().Get()
+		if s := a.workSession(); s != nil {
+			return s.ID
+		}
+		return ""
+	}, func(sid string) {
+		if sid != "" {
+			withSide := func() bool {
+				return a.side.viewsSignal().Get()[sid]
+			}
+			// Keep the panes mounted in a stable row so toggling the Diff Viewer
+			// never tears down Terminal, Browser, or Editor Panes.
+			row := a.bindRef("with-side", ui.Row().Key("with-side").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)))
+			row.Children(func() {
+				ui.Column().Key("panes").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+					a.panes(barReader, chromeFn, sid, func() bool { return !withSide() })
+				})
+				ui.Show(withSide, func() {
+					a.sideEdge(rowWFn)
+					a.viewerCard(sid, rowWFn)
+				})
+			})
 			return
 		}
-		// The panes, then the viewer.
-		row := ui.Row(c.Key("with-side")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Bind(a.paneRef("with-side"))
-		w := a.side.rowW
-		row.Children(func() {
-			ui.Column(c.Key("panes")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-				a.panes(c, pal, bar, shown, s, false)
+
+		// No session: one card, for what the app has to say.
+		card := paned(ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(14), style.Background(cCard))).Style(style.Overflow(style.Clip))
+		card.Children(func() {
+			ui.Row().Style(
+				style.Height(headerH),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.PaddingRight(10),
+				style.PaddingLeft(func() float32 { return chromeFn().headerPad }),
+			).DragWindow().Children(func() {
+				a.sidebarButtons(barReader, chromeFn)
+				ui.Text("Kero").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(cText))
+				ui.Spacer()
+				a.controlsRoom(0)
 			})
-			a.sideEdge(c, pal, w)
-			a.viewerCard(c, pal, s, a.sideWidth(w))
-		})
-		return
-	}
-	// No session: one card, for what the app has to say.
-	card := paned(ui.Column(c).Grow(1).MinHeight(0).Radius(14).Background(pal.card), pal).Clip()
-	card.Children(func() {
-		left := a.chrome.headerPad
-		ui.Row(c).Height(headerH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, left).DragWindow().Children(func() {
-			if shown < 0.5 {
-				ui.Row(c).Absolute().Left(a.chrome.buttonsLeft(bar)).Top(0).Bottom(0).AlignItems(ui.Center).Gap(2).Opacity(1 - 2*shown).Children(func() {
-					iconButton(c, "show-sidebar", sidebarIcon, a.tip(locales.SidebarShow(), "sidebar.toggle"), pal, a.toggleSidebar)
-					iconButton(c, "new-session-2", plusIcon, a.tip(locales.ActionNewSession(), "session.new"), pal, func() { a.newSession("") })
+			ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.DynamicOn(func() emptyCardKey {
+					a.stateSt().Get()
+					a.selectedSignal().Get()
+					loaded := a.loadedSignal().Get()
+					s := a.session(a.selected)
+					h := a.local()
+					if s != nil {
+						h = a.hostOf(s.ID)
+					}
+					st := h.statusSignal().Get()
+					switch {
+					case st.conn == connVersion && h.remote():
+						return emptyCardKey{kind: "remote-version", host: h.name, detail: a.hostVersionDetail(h)}
+					case st.conn == connVersion:
+						return emptyCardKey{kind: "local-version"}
+					case st.conn == connFailed && h.cl == nil && !h.remote():
+						return emptyCardKey{kind: "failed", detail: st.err}
+					case !loaded:
+						return emptyCardKey{kind: "loading"}
+					default:
+						return emptyCardKey{kind: "empty"}
+					}
+				}, func(k emptyCardKey) {
+					switch k.kind {
+					case "remote-version":
+						a.message(locales.HostVersionTitle(k.host), k.detail, locales.HostUpdateAction(k.host), func() {
+							if h := a.hostNamed(k.host); h != nil {
+								a.offerHostUpdate(h)
+							}
+						})
+					case "local-version":
+						a.message(locales.UpdatedTitle(), locales.UpdatedDetail(), locales.CommonRestartService(), a.restartDaemon)
+					case "failed":
+						h := a.local()
+						a.message(locales.ConnCantReach(), k.detail, locales.CommonTryAgain(), func() { h.retries = 0; h.conn = connConnecting; a.syncState(); a.connect() })
+					case "loading":
+						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+							ui.Spinner().Label(locales.StatusConnectingLabel())
+						})
+					default:
+						a.emptyState()
+					}
 				})
-			}
-			ui.Text(c, "Kero").FontSize(14).FontWeight(600).TextColor(pal.text)
-			ui.Spacer(c)
-			a.controlsRoom(c, 0)
-		})
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-			switch {
-			case h.conn == connVersion && h.remote():
-				a.message(c, pal, locales.HostVersionTitle(h.name), a.hostVersionDetail(h), locales.HostUpdateAction(h.name), func() { a.offerHostUpdate(h) })
-			case h.conn == connVersion:
-				a.message(c, pal, locales.UpdatedTitle(), locales.UpdatedDetail(), locales.CommonRestartService(), a.restartDaemon)
-			case h.conn == connFailed && h.cl == nil && !h.remote():
-				a.message(c, pal, locales.ConnCantReach(), h.err, locales.CommonTryAgain(), func() { h.retries = 0; h.conn = connConnecting; a.connect() })
-			case !a.loaded:
-				ui.Column(c).Fill().Center().Children(func() {
-					ui.Spinner(c).Label(locales.StatusConnectingLabel())
-				})
-			default:
-				a.emptyState(c, pal)
-			}
+			})
 		})
 	})
 }
 
-func (a *App) message(c *ui.Context, pal *palette, title, detail, action string, fn func()) {
-	ui.Column(c).Fill().Center().Gap(10).Padding(24).Children(func() {
-		ui.Text(c, title).FontSize(17).FontWeight(600).TextColor(pal.text)
-		ui.Text(c, detail).FontSize(13).TextColor(pal.textMuted).MaxWidth(420).TextAlign(ui.Center).LineHeight(1.4)
+func (a *App) message(title, detail, action string, fn func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Padding(24)).Children(func() {
+		ui.Text(title).Style(style.FontSize(17), style.FontWeight(600), style.TextColor(cText))
+		ui.Text(detail).Style(style.FontSize(13), style.TextColor(cTextMuted), style.MaxWidth(420), style.TextAlign(style.Center), style.LineHeight(1.4))
 		if action != "" {
-			ui.Box(c).Height(8)
-			if button(c, "msg-action", action, "", true, pal) {
-				fn()
-			}
+			ui.Box().Style(style.Height(8))
+			button("msg-action", action, "", true, fn)
 		}
 	})
 }
 
-func (a *App) emptyState(c *ui.Context, pal *palette) {
-	ui.Column(c).Fill().Center().Gap(0).Padding(24).Children(func() {
-		ui.Box(c).Size(52, 52).Radius(14).Center().Background(pal.chip).TextColor(pal.textMuted).Margin(0, 0, 18, 0).Children(func() {
-			ui.Icon(c, terminalIcon).Size(26, 26)
+func (a *App) emptyState() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(0), style.Padding(24)).Children(func() {
+		ui.Box().Style(style.Width(52), style.Height(52), style.Radius(14), style.Align(style.Center), style.Justify(style.Center), style.Background(cChip), style.TextColor(cTextMuted), style.Margin(0, 0, 18, 0)).Children(func() {
+			ui.Icon(terminalIcon).Style(style.Width(26), style.Height(26))
 		})
-		ui.Text(c, locales.EmptyTitle()).FontSize(19).FontWeight(650).TextColor(pal.text)
-		ui.Text(c, locales.EmptyDetail()).
-			FontSize(13.5).TextColor(pal.textMuted).MaxWidth(380).TextAlign(ui.Center).LineHeight(1.45).Margin(8, 0, 22, 0)
-		ui.Row(c).Gap(10).Children(func() {
-			if button(c, "empty-new", locales.ActionNewSession(), a.keys("session.new"), true, pal) {
-				a.newSession("")
-			}
-			if button(c, "empty-open", locales.ActionOpenProject(), a.keys("project.open"), false, pal) {
-				a.openProject()
-			}
+		ui.Text(locales.EmptyTitle()).Style(style.FontSize(19), style.FontWeight(650), style.TextColor(cText))
+		ui.Text(locales.EmptyDetail()).
+			Style(style.FontSize(13.5), style.TextColor(cTextMuted), style.MaxWidth(380), style.TextAlign(style.Center), style.LineHeight(1.45), style.Margin(8, 0, 22, 0))
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			button("empty-new", locales.ActionNewSession(), a.keys("session.new"), true, func() { a.newSession("") })
+			button("empty-open", locales.ActionOpenProject(), a.keys("project.open"), false, a.openProject)
 		})
-		ui.Column(c).Margin(40, 0, 0, 0).Padding(14, 16).Gap(6).Radius(10).Background(pal.chip).MaxWidth(420).Children(func() {
-			ui.Text(c, locales.EmptyForAgents()).FontSize(11.5).FontWeight(600).TextColor(pal.textMuted)
-			ui.Text(c, "kero new -n review -- claude\nkero prompt review \"run the tests and fix them\"\nkero wait review && kero read review").
-				Font("monospace").FontSize(12).TextColor(pal.text).LineHeight(1.5).Selectable()
+		ui.Column().Style(style.Margin(40, 0, 0, 0), style.Padding(14, 16), style.Gap(6), style.Radius(10), style.Background(cChip), style.MaxWidth(420)).Children(func() {
+			ui.Text(locales.EmptyForAgents()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(cTextMuted))
+			ui.Text("kero new -n review -- claude\nkero prompt review \"run the tests and fix them\"\nkero wait review && kero read review").
+				Style(style.Font("monospace"), style.FontSize(12), style.TextColor(cText), style.LineHeight(1.5)).Selectable()
 		})
 	})
 }

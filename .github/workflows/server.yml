@@ -24,7 +24,7 @@ jobs:
           go-version-file: go.mod
       - name: Build
         run: sh scripts/build-server.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: server
           path: |
@@ -42,54 +42,64 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: ubuntu-latest }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: darwin, arch: arm64, runner: macos-latest }
-          # Intel's, through Rosetta, which uname -m then tells.
-          - { os: darwin, arch: amd64, runner: macos-latest, as: arch -x86_64 }
+          # Both on one Mac, as hosted macOS runners are scarce: Intel's
+          # through Rosetta, which uname -m then tells.
+          - { os: darwin, arch: arm64 amd64, runner: macos-latest }
           - { os: windows, arch: amd64, runner: windows-latest }
           - { os: windows, arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: server
           path: build/server
       - name: Install Rosetta
-        if: matrix.as != ''
+        if: matrix.os == 'darwin'
         run: sudo softwareupdate --install-rosetta --agree-to-license || true
       - name: Install and run a session
         if: matrix.os != 'windows'
         shell: bash
+        env:
+          OS: ${{ matrix.os }}
+          ARCHES: ${{ matrix.arch }}
         run: |
           set -eu
           version="$(jq -r .version mygo.json)"
-          name="kero-server-$version-${{ matrix.os }}-${{ matrix.arch }}.tar.gz"
           rel="$RUNNER_TEMP/releases/v$version"
           mkdir -p "$rel"
-          cp "build/server/$name" "$rel/"
-          (cd "$rel" && shasum -a 256 "$name" > "$name.sha256")
-          export HOME="$RUNNER_TEMP/home" XDG_CACHE_HOME="$RUNNER_TEMP/cache"
-          mkdir -p "$HOME"
-          unset DISPLAY WAYLAND_DISPLAY
-          KERO_RELEASES="file://$RUNNER_TEMP/releases" ${{ matrix.as }} /bin/sh build/server/install-server.sh --no-service
-          kero="$HOME/.local/bin/kero"
-          "$kero" version
-          "$kero" new -n check -- sh -c 'echo kero-ok; sleep 300'
-          for i in $(seq 240); do
-            "$kero" read check | grep -q kero-ok && break
-            if [ "$i" = 240 ]; then
-              "$kero" read check
-              cat "$HOME/.config/kero/kerod.log" "$HOME/Library/Application Support/kero/kerod.log" 2>/dev/null || true
-              exit 1
-            fi
-            sleep 0.25
+          for arch in $ARCHES; do
+            echo "=== $OS/$arch ==="
+            as=
+            if [ "$OS" = darwin ] && [ "$arch" = amd64 ]; then as="arch -x86_64"; fi
+            name="kero-server-$version-$OS-$arch.tar.gz"
+            cp "build/server/$name" "$rel/"
+            (cd "$rel" && shasum -a 256 "$name" > "$name.sha256")
+            (
+              export HOME="$RUNNER_TEMP/home-$arch" XDG_CACHE_HOME="$RUNNER_TEMP/cache-$arch"
+              mkdir -p "$HOME"
+              unset DISPLAY WAYLAND_DISPLAY
+              KERO_RELEASES="file://$RUNNER_TEMP/releases" $as /bin/sh build/server/install-server.sh --no-service
+              kero="$HOME/.local/bin/kero"
+              "$kero" version
+              "$kero" new -n check -- sh -c 'echo kero-ok; sleep 300'
+              for i in $(seq 240); do
+                "$kero" read check | grep -q kero-ok && break
+                if [ "$i" = 240 ]; then
+                  "$kero" read check
+                  cat "$HOME/.config/kero/kerod.log" "$HOME/Library/Application Support/kero/kerod.log" 2>/dev/null || true
+                  exit 1
+                fi
+                sleep 0.25
+              done
+              "$kero" daemon stop
+              # libghostty-vt came with the archive: none was downloaded.
+              test ! -e "$XDG_CACHE_HOME/mygo/natives"
+              test ! -e "$HOME/Library/Caches/mygo/natives"
+              sh build/server/install-server.sh --uninstall
+              test ! -e "$HOME/.local/lib/kero"
+            )
           done
-          "$kero" daemon stop
-          # libghostty-vt came with the archive: none was downloaded.
-          test ! -e "$XDG_CACHE_HOME/mygo/natives"
-          test ! -e "$HOME/Library/Caches/mygo/natives"
-          sh build/server/install-server.sh --uninstall
-          test ! -e "$HOME/.local/lib/kero"
       - name: Install and run a session
         if: matrix.os == 'windows'
         shell: pwsh

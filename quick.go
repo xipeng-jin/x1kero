@@ -3,11 +3,13 @@ package main
 import (
 	"log"
 	"math"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
@@ -33,13 +35,14 @@ const (
 
 // quickTerm is the quick terminal's state, on the main thread.
 type quickTerm struct {
-	win      *mygo.Window // the panel, made as it first shows
-	shown    bool         // shown, or sliding down
-	pane     string       // the pane its terminal shows
-	e        *termEntry   // that terminal, attached
-	ref      ui.Handle
-	creating bool // its session is being made
-	err      string
+	win          *mygo.Window // the panel, made as it first shows
+	shown        bool         // shown, or sliding down
+	pane         string       // the pane its terminal shows
+	e            *termEntry   // that terminal, attached
+	ref          ui.Element
+	pendingFocus bool
+	creating     bool // its session is being made
+	err          string
 	// keys is the global shortcut registered, and asked what the settings
 	// asked for last, which failed when it is not keys.
 	keys, asked string
@@ -93,6 +96,16 @@ func (a *App) quickSession() *proto.Session {
 	return s
 }
 
+func (a *App) focusQuick() {
+	q := &a.quick
+	if q.ref.Valid() {
+		q.pendingFocus = false
+		q.ref.Focus()
+		return
+	}
+	q.pendingFocus = true
+}
+
 // showQuick drops the quick terminal down on the display with the pointer,
 // starting its session first if it has none.
 func (a *App) showQuick() {
@@ -106,11 +119,12 @@ func (a *App) showQuick() {
 	wa := d.WorkArea
 	r := mygo.Rectangle{X: wa.X, Y: wa.Y, Width: wa.Width, Height: int(float64(wa.Height) * quickHeight)}
 	q.shown = true
-	q.ref.Focus()
+	a.focusQuick()
 	a.slideQuick(r, wa.Y-r.Height, wa.Y, nil)
 	q.win.Show()
 	q.win.Focus()
 	a.reportView()
+	a.syncQuickView()
 }
 
 // hideQuick slides the quick terminal back up, which gives the keyboard
@@ -124,6 +138,7 @@ func (a *App) hideQuick() {
 	r := q.win.Bounds()
 	a.slideQuick(r, r.Y, r.Y-r.Height, q.win.Hide)
 	a.reportView()
+	a.syncQuickView()
 }
 
 // slideQuick moves the panel, as big as r, from the top edge from to to,
@@ -215,12 +230,14 @@ func (a *App) attachQuick() {
 				q.creating = false
 				if err != nil {
 					q.err = err.Error()
+					a.syncQuickView()
 					return
 				}
 				a.addPending(h, s)
 				a.prefs.QuickSession = s.ID
 				a.savePrefs()
 				a.attachQuick()
+				a.syncQuickView()
 				a.update(func() {}) // the sidebar shows it
 			})
 		}()
@@ -236,6 +253,7 @@ func (a *App) attachQuick() {
 		// attachQuick again then.
 		if q.err == "" {
 			q.err = locales.QuickPaneIsBrowser()
+			a.syncQuickView()
 			a.update(func() {})
 		}
 		return
@@ -248,6 +266,7 @@ func (a *App) attachQuick() {
 	a.dropQuick()
 	e := &termEntry{started: time.Now()}
 	q.e, q.pane = e, p.ID
+	a.syncQuickView()
 	id := p.ID
 	dialer := h.dialer()
 	go func() {
@@ -256,6 +275,7 @@ func (a *App) attachQuick() {
 			q.win.Update(func() {
 				if q.e == e {
 					e.err = err.Error()
+					a.syncQuickView()
 				}
 			})
 			return
@@ -283,6 +303,7 @@ func (a *App) attachQuick() {
 				stream.Close()
 				if q.e == e {
 					e.err = err.Error()
+					a.syncQuickView()
 				}
 				reg <- nil
 				return
@@ -294,7 +315,8 @@ func (a *App) attachQuick() {
 			// It takes the panel's size, which another window may have
 			// given another.
 			go stream.Claim()
-			q.ref.Focus()
+			a.focusQuick()
+			a.syncQuickView()
 			reg <- term
 		})
 		term := <-reg
@@ -326,6 +348,7 @@ func (a *App) dropQuick() {
 		q.e.stream.Close()
 	}
 	q.e, q.pane = nil, ""
+	a.syncQuickView()
 }
 
 // quickChanged follows a state of kerod: the quick terminal attaches
@@ -366,41 +389,82 @@ func quickActionAllowed(id string) bool {
 // quickShortcuts consumes unavailable actions' keys, including user
 // bindings. Disabling a native menu alone can pass a Control key through
 // to the shell (for example Ctrl+D, which would end it).
-func (a *App) quickShortcuts(c *ui.Context) {
-	for _, act := range actions.All {
-		if quickActionAllowed(act.ID) {
-			continue
+func (a *App) quickShortcuts() {
+	ui.DynamicOn(func() string {
+		a.setSt().Get()
+		var b strings.Builder
+		for _, act := range actions.All {
+			if quickActionAllowed(act.ID) {
+				continue
+			}
+			b.WriteString(act.ID)
+			b.WriteByte('=')
+			b.WriteString(a.accelerator(act))
+			b.WriteByte(';')
 		}
-		mods, key := shortcutKey(a.accelerator(act))
-		if key != ui.KeyUnknown {
-			c.OnShortcut(mods, key, func() {})
+		return b.String()
+	}, func(_ string) {
+		for _, act := range actions.All {
+			if quickActionAllowed(act.ID) {
+				continue
+			}
+			mods, key := shortcutKey(a.accelerator(act))
+			if key != ui.KeyUnknown {
+				ui.Shortcut(mods, key, func() {})
+			}
 		}
-	}
+	})
+}
+
+type quickViewKey struct {
+	term *terminal.Terminal
+	err  string
 }
 
 // quickView is the panel's content: the terminal, or what keeps it.
-func (a *App) quickView(c *ui.Context) {
+func (a *App) quickView() {
+	c := ui.Current()
 	q := &a.quick
-	a.quickShortcuts(c)
-	a.looks()
-	pal := paletteFor(c)
-	c.Root().Background(lookFor(c).term.Background)
-	switch {
-	case q.e != nil && q.e.term != nil:
-		termAccess(terminal.View(c.Key("term"), q.e.term).Fill().Bind(&q.ref), q.e.term, q.ref.Focused(c))
-	case q.err != "" || q.e != nil && q.e.err != "":
-		detail := q.err
-		if q.e != nil {
-			detail = q.e.err
+	a.watchWindowThemes()
+	a.quickShortcuts()
+	c.Root().Style(style.Background(func() style.Color { return lookFor().term.Background }))
+
+	ui.DynamicOn(a.quickViewSignal().Get, func(k quickViewKey) {
+		switch {
+		case k.term != nil:
+			el := terminal.View(k.term).Key("term").Style(style.Width(style.Fill), style.Height(style.Fill))
+			el.OnKey(func(ev ui.KeyEvent) bool {
+				for _, act := range actions.All {
+					if quickActionAllowed(act.ID) {
+						continue
+					}
+					mods, key := shortcutKey(a.accelerator(act))
+					if key != ui.KeyUnknown && ev.Mods == mods && ev.Key == key {
+						return true
+					}
+				}
+				return false
+			})
+			q.ref = el
+			if q.pendingFocus {
+				q.pendingFocus = false
+				el.AutoFocus()
+			}
+			ui.OnCleanup(func() {
+				if q.ref == el {
+					q.ref = ui.Element{}
+				}
+			})
+		case k.err != "":
+			a.message(locales.PaneCantShow(), k.err, locales.CommonTryAgain(), func() {
+				q.err = ""
+				a.dropQuick()
+				a.attachQuick()
+			})
+		default:
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 		}
-		a.message(c, pal, locales.PaneCantShow(), detail, locales.CommonTryAgain(), func() {
-			q.err = ""
-			a.dropQuick()
-			a.attachQuick()
-		})
-	default:
-		ui.Column(c).Fill().Center().Children(func() { ui.Spinner(c) })
-	}
+	})
 }
 
 // quickTermFor returns the quick terminal's terminal when it shows a pane,

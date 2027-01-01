@@ -112,10 +112,10 @@ func TestDragProjectInSidebar(t *testing.T) {
 	x, y := gamma.X+gamma.W/2, gamma.Y+gamma.H/2
 	// Above alpha's middle: before it.
 	tx, ty := alpha.X+alpha.W/2, alpha.Y+2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(x+(tx-x)*f, y+(ty-y)*f)
+		tt.MoveTo(ui.Point{X: x + (tx-x)*f, Y: y + (ty-y)*f})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
@@ -125,7 +125,7 @@ func TestDragProjectInSidebar(t *testing.T) {
 		t.Errorf("dragging gamma over alpha's top: %+v, want p3 going to 0", a.projMove)
 	}
 	shot(t, tt, "project-drag")
-	tt.Release(tx, ty)
+	tt.Release(ui.Point{X: tx, Y: ty})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -150,16 +150,16 @@ func TestDragProjectInPlace(t *testing.T) {
 	tt.Frame()
 	beta, _ := tt.Find("beta")
 	x, y := beta.X+beta.W/2, beta.Y+beta.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for i := 1; i <= 8; i++ {
-		tt.Move(x, y+float32(i))
+		tt.MoveTo(ui.Point{X: x, Y: y + float32(i)})
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
 	if a.projMove.id != "p2" || a.projMove.at != -1 {
 		t.Errorf("beta over itself: %+v, want p2 going nowhere", a.projMove)
 	}
-	tt.Release(x, y+8)
+	tt.Release(ui.Point{X: x, Y: y + 8})
 	tt.Frame()
 	tt.Frame()
 	if got := projectIDs(a.st.Projects); !slices.Equal(got, []string{"p1", "p2", "p3"}) {

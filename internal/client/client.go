@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"kero/internal/detach"
 	"kero/internal/proto"
@@ -452,7 +452,7 @@ func (s *Stream) UseTheme(theme *terminal.Theme) error {
 	if theme == nil {
 		return nil
 	}
-	rgba := func(c ui.Color) [4]byte { return [4]byte{c.R, c.G, c.B, c.A} }
+	rgba := func(c style.Color) [4]byte { return [4]byte{c.R, c.G, c.B, c.A} }
 	t := proto.Theme{Foreground: rgba(theme.Foreground), Background: rgba(theme.Background), Cursor: rgba(theme.Cursor)}
 	for i, c := range theme.Palette {
 		t.Palette[i] = rgba(c)

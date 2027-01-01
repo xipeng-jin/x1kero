@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/actions"
+	"kero/internal/cli"
 	"kero/internal/client"
 	"kero/internal/proto"
 	"kero/internal/settings"
@@ -98,6 +99,51 @@ type App struct {
 	// quit asked while it runs asks nothing.
 	ending bool
 
+	// Reactive stores and domain signals for retained MyGo 1.0 views
+	// (see docs/adr/0002-retained-ui-reactive-state.md).
+	stateStore         *ui.Store[proto.State]
+	prefsStore         *ui.Store[prefs]
+	setStore           *ui.Store[settingsSnap]
+	loadedSig          *ui.Signal[bool]
+	selectedSig        *ui.Signal[string]
+	renamingSig        *ui.Signal[string]
+	renamingProjectSig *ui.Signal[string]
+	endedAllSig        *ui.Signal[bool]
+	focusSig           *ui.Signal[map[string]string]
+	keyPaneSig         *ui.Signal[string]
+	hostsSig           *ui.Signal[[]*host]
+	termsSig           *ui.Signal[map[string]termSnap]
+	stagedWebsSig      *ui.Signal[[]string]
+	editorsSig         *ui.Signal[map[string]editorSnap]
+	layoutDragSig      *ui.Signal[layoutDragSnap]
+	pressHandleSig     *ui.Signal[string]
+
+	toastSig     *ui.Signal[string]
+	copyTextSig  *ui.Signal[string]
+	confirmSig   *ui.Signal[*confirmation]
+	wtAskSig     *ui.Signal[*worktreeAsk]
+	peekBmSig    *ui.Signal[*ui.Bitmap]
+	peekNameSig  *ui.Signal[string]
+	quickViewSig *ui.Signal[quickViewKey]
+
+	palOpenSig   *ui.Signal[bool]
+	palQuerySig  *ui.Signal[string]
+	palOnlySig   *ui.Signal[bool]
+	palIndexSig  *ui.Signal[int]
+	palRevealSig *ui.Signal[uint64]
+	palConvsSig  *ui.Signal[[]hostConversation]
+
+	pickerOpenSig   *ui.Signal[bool]
+	pickerHostSig   *ui.Signal[*host]
+	pickerListSig   *ui.Signal[*proto.FSList]
+	pickerErrSig    *ui.Signal[string]
+	pickerQuerySig  *ui.Signal[string]
+	pickerHiddenSig *ui.Signal[bool]
+	pickerIndexSig  *ui.Signal[int]
+	pickerRevealSig *ui.Signal[uint64]
+
+	pendingFocus string
+
 	// hosts are the kerods the app shows, this machine's first; st is
 	// what they hold, each host's sessions and projects after the one's
 	// before, and owner the host of each session, pane and project.
@@ -118,7 +164,7 @@ type App struct {
 	ads        adBlock                // what their pages block
 	icons      favicons               // and the icons they show
 	lru        []string
-	refs       map[string]*ui.Handle // panes' terminals, and splits, by id
+	refs       map[string]ui.Element // panes' terminals, editors, and splits, by id
 	focus      map[string]string     // the pane the user is in, by session
 	keyPane    string                // the pane that has the keyboard
 	layoutDrag struct {              // the split whose divider is dragged
@@ -143,39 +189,33 @@ type App struct {
 	renameBuf       string
 	projMove        projectMove // the project dragged in the sidebar
 
-	renameFrames int
-	chrome       chrome // where the sidebar's animation puts things
+	chrome chrome // where the sidebar's animation puts things
 
 	pal     paletteState
 	find    findState
 	confirm *confirmation
 	wtAsk   *worktreeAsk
-	// endedAll shows all of the sidebar's Ended; skillMissing tells, as
-	// of skillsAt, that no kind of agent has Kero's skill (ended.go).
+	// endedAll shows all of the sidebar's Ended; skillsSig caches
+	// cli.SkillStates() so view renders never do synchronous filesystem I/O.
 	endedAll     bool
-	skillMissing bool
+	skillsSig    *ui.Signal[[]cli.SkillState]
 	skillsAt     time.Time
+	looksCache   *looks
+	looksSig     *ui.Signal[*looks]
 	sideDrag     float32 // the width as a drag of the sidebar's edge began
 	pendingToast string
-	// later are actions that change what the view is building, run once
-	// it is built.
-	later []func()
 
 	// Focus follows the mouse: the pane the pointer went into, and where
 	// the pointer was last over a pane, in the window.
 	hoverPane string
 	hoverAt   [2]float32
 
-	// Panes dragged: the zone last under the pointer, the pane whose
-	// drop preview shows and since when, and the panes just moved, which
-	// spring in.
-	lastZone     dropZone
-	previewKey   string
-	previewSince time.Time
-	previewShown bool
-	arrived      map[string]bool
-	copyText     string
-	peek         peek // the image a path Command hovers shows
+	// Panes dragged: the zone last under the pointer, and the panes just
+	// moved, which spring in.
+	lastZone dropZone
+	arrived  map[string]bool
+	copyText string
+	peek     peek // the image a path Command hovers shows
 	// from is the host whose program asked for the action being run (kero
 	// do), nil for the user's.
 	from   *host
@@ -201,7 +241,7 @@ type confirmation struct {
 
 func newApp() *App {
 	a := &App{terms: map[string]*termEntry{}, webs: map[string]*webEntry{}, editors: map[string]*editorPane{}, statuses: map[string]proto.Status{}, active: true, focused: true,
-		refs: map[string]*ui.Handle{}, focus: map[string]string{}, arrived: map[string]bool{}}
+		refs: map[string]ui.Element{}, focus: map[string]string{}, arrived: map[string]bool{}}
 	a.loadPrefs()
 	a.loadBackup()
 	a.set = settings.Load()
@@ -209,7 +249,125 @@ func newApp() *App {
 	a.applied = a.set.Clone()
 	a.selected = a.prefs.Selected
 	a.hosts = []*host{{conn: connConnecting}}
+	a.syncLooks()
 	return a
+}
+
+func (a *App) toastSignal() *ui.Signal[string] {
+	if a.toastSig == nil {
+		a.toastSig = ui.NewSignal(a.pendingToast)
+	}
+	return a.toastSig
+}
+
+func (a *App) copyTextSignal() *ui.Signal[string] {
+	if a.copyTextSig == nil {
+		a.copyTextSig = ui.NewSignal(a.copyText)
+	}
+	return a.copyTextSig
+}
+
+func (a *App) confirmSignal() *ui.Signal[*confirmation] {
+	if a.confirmSig == nil {
+		a.confirmSig = ui.NewSignal(a.confirm)
+	}
+	return a.confirmSig
+}
+
+func (a *App) wtAskSignal() *ui.Signal[*worktreeAsk] {
+	if a.wtAskSig == nil {
+		a.wtAskSig = ui.NewSignal(a.wtAsk)
+	}
+	return a.wtAskSig
+}
+
+func (a *App) peekBmSignal() *ui.Signal[*ui.Bitmap] {
+	if a.peekBmSig == nil {
+		a.peekBmSig = ui.NewSignal(a.peek.bm)
+	}
+	return a.peekBmSig
+}
+
+func (a *App) peekNameSignal() *ui.Signal[string] {
+	if a.peekNameSig == nil {
+		a.peekNameSig = ui.NewSignal(a.peek.name)
+	}
+	return a.peekNameSig
+}
+
+func (a *App) syncPeek() {
+	a.peekNameSignal().Set(a.peek.name)
+	a.peekBmSignal().Set(a.peek.bm)
+}
+
+func (a *App) quickViewSignal() *ui.Signal[quickViewKey] {
+	if a.quickViewSig == nil {
+		a.quickViewSig = ui.NewSignal(a.currentQuickViewKey())
+	}
+	return a.quickViewSig
+}
+
+func (a *App) currentQuickViewKey() quickViewKey {
+	q := &a.quick
+	var k quickViewKey
+	if q.e != nil && q.e.term != nil {
+		k.term = q.e.term
+	} else {
+		k.err = q.err
+		if q.e != nil && q.e.err != "" {
+			k.err = q.e.err
+		}
+	}
+	return k
+}
+
+func (a *App) syncQuickView() {
+	a.quickViewSignal().Set(a.currentQuickViewKey())
+}
+
+func (a *App) setWorktreeAsk(w *worktreeAsk) {
+	a.wtAsk = w
+	a.wtAskSignal().Set(w)
+}
+
+func (a *App) setConfirm(cf *confirmation) {
+	a.confirm = cf
+	a.confirmSignal().Set(cf)
+}
+
+func (a *App) copyToClipboard(text string) {
+	if a.win != nil && !a.winOpen {
+		mygo.Clipboard.WriteText(text)
+		return
+	}
+	a.copyText = text
+	a.copyTextSignal().Set(text)
+}
+
+// skillsSignal returns the signal holding cached cli.SkillStates().
+func (a *App) skillsSignal() *ui.Signal[[]cli.SkillState] {
+	if a.skillsSig == nil {
+		a.skillsSig = ui.NewSignalFunc([]cli.SkillState(nil), slices.Equal)
+	}
+	return a.skillsSig
+}
+
+// refreshSkills updates skillsSig from cli.SkillStates when forced or stale.
+// Call from handlers, Watch apply, or window setup—never from a view body.
+func (a *App) refreshSkills(now time.Time, force bool) {
+	if !force && !a.skillsAt.IsZero() && now.Sub(a.skillsAt) <= 30*time.Second {
+		return
+	}
+	a.skillsAt = now
+	a.skillsSignal().Set(cli.SkillStates())
+}
+
+func (a *App) termRightClick() terminal.RightClickAction {
+	return map[string]terminal.RightClickAction{
+		"menu":        terminal.RightClickContextMenu,
+		"paste":       terminal.RightClickPaste,
+		"copyOrPaste": terminal.RightClickCopyOrPaste,
+	}[a.set.RightClick]
 }
 
 func prefsPath() string { return filepath.Join(proto.Dir(), "app.json") }
@@ -269,12 +427,16 @@ func writePrefs(p prefs) error {
 
 // update runs fn on the main thread, and draws.
 func (a *App) update(fn func()) {
+	wrapped := func() {
+		fn()
+		a.syncModel()
+	}
 	if a.onUpdate != nil {
-		a.onUpdate(fn)
+		a.onUpdate(wrapped)
 		return
 	}
 	if a.win != nil {
-		a.win.Update(fn)
+		a.win.Update(wrapped)
 	}
 }
 
@@ -371,6 +533,7 @@ func (a *App) setState(h *host, st proto.State) {
 	}
 	a.notify(first)
 	a.updateTitle()
+	a.syncState()
 }
 
 // prunePanes drops app-side resources for panes that closed or whose
@@ -607,6 +770,7 @@ func (a *App) selectSession(id string) {
 	if changed {
 		a.savePrefs()
 	}
+	a.syncState()
 }
 
 // watching tells whether the user looks at the session: it's selected,
@@ -867,7 +1031,7 @@ func (a *App) termOptions(id string, conn *gated) terminal.Options {
 		NoBlink:       !a.set.CursorBlink,
 		OptionAsAlt:   a.set.OptionAsAlt,
 		ClipboardRead: map[string]terminal.ClipboardAccess{"ask": terminal.ClipboardAsk, "allow": terminal.ClipboardAllow, "deny": terminal.ClipboardDeny}[a.set.Clipboard],
-		RightClick:    map[string]terminal.RightClickAction{"menu": terminal.RightClickContextMenu, "paste": terminal.RightClickPaste, "copyOrPaste": terminal.RightClickCopyOrPaste}[a.set.RightClick],
+		RightClick:    a.termRightClick(),
 		// The pane's card shows under it, dimmed when the user is in
 		// another pane.
 		Transparent: true,
@@ -932,9 +1096,6 @@ func (a *App) termOptions(id string, conn *gated) terminal.Options {
 		OnCopy: func(_ string, by terminal.CopySource) {
 			if by == terminal.CopySelect {
 				a.toast(locales.ToastCopiedToClipboard())
-				if a.win != nil {
-					a.win.Invalidate()
-				}
 			}
 		},
 	}
@@ -990,7 +1151,7 @@ func (a *App) apply(s settings.Settings, save bool) error {
 		!slices.Equal(old.FontFeatures, s.FontFeatures)
 	themes := old.LightTheme != s.LightTheme || old.DarkTheme != s.DarkTheme
 	anew := old.Cursor != s.Cursor || old.CursorBlink != s.CursorBlink || old.OptionAsAlt != s.OptionAsAlt ||
-		old.Clipboard != s.Clipboard || old.RightClick != s.RightClick || old.PaddingColor != s.PaddingColor
+		old.Clipboard != s.Clipboard || old.PaddingColor != s.PaddingColor
 	light, dark := a.termThemes()
 	retune := func(t *terminal.Terminal) {
 		if font {
@@ -1011,6 +1172,9 @@ func (a *App) apply(s settings.Settings, save bool) error {
 				mode = terminal.CopyOnSelectClipboard
 			}
 			t.SetCopyOnSelect(mode)
+		}
+		if old.RightClick != s.RightClick {
+			t.SetRightClick(a.termRightClick())
 		}
 	}
 	for id, e := range a.terms {
@@ -1067,15 +1231,11 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	if !slices.Equal(old.Hosts, s.Hosts) && a.win != nil {
 		a.syncHosts()
 	}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
-	if a.setWin != nil {
-		a.setWin.Invalidate()
-	}
-	if a.quick.win != nil {
-		a.quick.win.Invalidate()
-	}
+	a.syncPrefs()
+	a.syncSettingsState()
+	a.syncQuickView()
+	a.syncSide()
+	a.syncState()
 	return saveErr
 }
 
@@ -1148,9 +1308,7 @@ func (a *App) reloadConfig() {
 		if changed && len(problems) > 0 {
 			a.toast(locales.ToastConfigProblems(len(problems)))
 		}
-		if a.setWin != nil {
-			a.setWin.Invalidate()
-		}
+		a.syncSettingsState()
 	})
 }
 
@@ -1290,14 +1448,17 @@ func (a *App) callOn(h *host, method string, params any, done func(err error)) {
 	})
 }
 
-func (a *App) toast(msg string) { a.pendingToast = msg }
+func (a *App) toast(msg string) {
+	a.pendingToast = msg
+	a.toastSignal().Set(msg)
+}
 
 // cliInstallResult reports the result in the window that started the install.
 func (a *App) cliInstallResult(fromSettings bool, msg string) {
 	if fromSettings && a.setWin != nil {
 		a.refreshAgents()
 		a.ss.toast = msg
-		a.setWin.Invalidate()
+		a.syncSettingsState()
 		return
 	}
 	a.toast(msg)
@@ -1521,7 +1682,7 @@ func (a *App) closeSessionThen(id string, ask, dontSave bool) {
 	if ask && !dontSave {
 		if ts := a.sessionTargets(s); len(ts) > 0 {
 			a.askToSave(ts, func(dontSave bool) {
-				a.defer_(func() { a.closeSessionThen(id, true, dontSave) })
+				a.closeSessionThen(id, true, dontSave)
 			})
 			return
 		}
@@ -1538,14 +1699,14 @@ func (a *App) closeSessionThen(id string, ask, dontSave bool) {
 	}
 	if ask && a.set.ConfirmClose && busy(s) {
 		name := s.DisplayName(a.set.SessionName)
-		a.confirm = &confirmation{
+		a.setConfirm(&confirmation{
 			open:    true,
 			title:   locales.ConfirmCloseTitle(name),
 			detail:  locales.ConfirmCloseSessionDetail(s.Process),
 			action:  locales.ActionCloseSession(),
 			destroy: true,
 			run:     func() { end(proto.CloseParams{ID: id}) },
-		}
+		})
 		return
 	}
 	end(proto.CloseParams{ID: id})
@@ -1581,6 +1742,7 @@ func (a *App) endSession(id string, p proto.CloseParams) {
 	}
 	a.st.Sessions = slices.DeleteFunc(a.st.Sessions, func(x proto.Session) bool { return x.ID == id })
 	a.callOn(h, "close", p, nil)
+	a.syncState()
 }
 
 // closeAllSessions closes every session of a group, leaving its
@@ -1606,7 +1768,8 @@ func (a *App) startRename(id string) {
 	if s == nil {
 		return
 	}
-	a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = id, "", s.DisplayName(a.set.SessionName), 0
+	a.renaming, a.renamingProject, a.renameBuf = id, "", s.DisplayName(a.set.SessionName)
+	a.syncState()
 }
 
 func (a *App) commitRename() {
@@ -1614,11 +1777,13 @@ func (a *App) commitRename() {
 	a.renaming = ""
 	s := a.session(id)
 	if s == nil || name == s.DisplayName(a.set.SessionName) {
+		a.syncState()
 		a.focusTerminal()
 		return
 	}
 	s.Name = name // at once; the daemon's state follows
 	a.call(id, "rename", proto.RenameParams{ID: id, Name: name}, nil)
+	a.syncState()
 	a.focusTerminal()
 	a.updateTitle()
 }
@@ -1626,9 +1791,10 @@ func (a *App) commitRename() {
 func (a *App) startProjectRename(id string) {
 	for _, p := range a.st.Projects {
 		if p.ID == id {
-			a.renaming, a.renamingProject, a.renameBuf, a.renameFrames = "", id, p.Name, 0
+			a.renaming, a.renamingProject, a.renameBuf = "", id, p.Name
 		}
 	}
+	a.syncState()
 }
 
 func (a *App) commitProjectRename() {
@@ -1640,6 +1806,7 @@ func (a *App) commitProjectRename() {
 			a.call(id, "project.rename", proto.ProjectParams{ID: id, Name: name}, nil)
 		}
 	}
+	a.syncState()
 	a.focusTerminal()
 }
 
@@ -1648,6 +1815,7 @@ func (a *App) moveSession(id, project string) {
 		s.Project = project
 	}
 	a.call(id, "move", proto.MoveParams{ID: id, Project: project, Index: -1}, nil)
+	a.syncState()
 }
 
 func (a *App) selectOffset(d int) {
@@ -1713,6 +1881,7 @@ func (a *App) jumpToAttention() {
 func (a *App) toggleSidebar() {
 	a.prefs.SidebarHidden = !a.prefs.SidebarHidden
 	a.savePrefs()
+	a.syncPrefs()
 }
 
 // toggleSessionPanes shows or hides the panes of a split session under
@@ -1732,6 +1901,7 @@ func (a *App) toggleSessionPanes(id string) {
 		a.prefs.Expanded[id] = true
 	}
 	a.savePrefs()
+	a.syncPrefs()
 }
 
 func (a *App) toggleProject(id string) {
@@ -1740,6 +1910,7 @@ func (a *App) toggleProject(id string) {
 		delete(a.prefs.Collapsed, id)
 	}
 	a.savePrefs()
+	a.syncPrefs()
 }
 
 // quitApp quits the app; tests set it.
@@ -1773,14 +1944,14 @@ func (a *App) quit() {
 // quits: other machines' keep running.
 func (a *App) quitAndEnd() {
 	n := len(a.sessionsOf(a.local()))
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.ConfirmQuitAllTitle(),
 		detail:  quitAllDetail(n, len(a.hosts) > 1),
 		action:  locales.ConfirmQuitAllAction(),
 		destroy: true,
 		run:     a.endAndQuit,
-	}
+	})
 }
 
 // endAndQuit ends this machine's sessions and its kerod, then quits.
@@ -1812,7 +1983,7 @@ func endSessions(cl *client.Client) error {
 // the user what to do: try again, or quit and leave them running.
 func (a *App) endFailed(err error) {
 	a.ending = false
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:   true,
 		title:  locales.ConfirmEndFailedTitle(),
 		detail: locales.ConfirmEndFailedDetail(err.Error()),
@@ -1820,7 +1991,7 @@ func (a *App) endFailed(err error) {
 		run:    a.endAndQuit,
 		alt:    locales.CommonQuitAnyway(),
 		altRun: quitApp,
-	}
+	})
 	// The window that was closed is where the ask goes: open one, as
 	// the quit that asks first does.
 	if !a.winOpen {
@@ -1846,14 +2017,14 @@ func (a *App) offerRestart() {
 	if h.daemonApp != "" {
 		was = h.daemonApp
 	}
-	a.confirm = &confirmation{
+	a.setConfirm(&confirmation{
 		open:    true,
 		title:   locales.ConfirmRestartServiceTitle(),
 		detail:  locales.RestartStaleDetail(was, mygo.App.Version(), locales.RestartRunning(n)),
 		action:  locales.CommonRestartService(),
 		destroy: true,
 		run:     a.restartDaemon,
-	}
+	})
 }
 
 // busyCount counts a host's sessions whose programs a restart of its

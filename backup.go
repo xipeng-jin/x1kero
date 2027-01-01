@@ -99,6 +99,7 @@ type backupState struct {
 	// said once, not once a second.
 	said    string
 	changed time.Time
+	cancel  func()
 }
 
 // loadBackup reads the viewers and the edits the app left as it last
@@ -301,8 +302,13 @@ func (a *App) backupSig() string {
 
 // backupEdits writes the backup once what it is of changed, and the user
 // paused for backupDelay.
-func (a *App) backupEdits(c *ui.Context) {
+func (a *App) backupEdits() {
+	c := ui.Current()
 	bs := &a.side.backup
+	if bs.cancel != nil {
+		bs.cancel()
+		bs.cancel = nil
+	}
 	sig := a.backupSig()
 	if sig != bs.sig {
 		bs.sig, bs.changed = sig, c.Now()
@@ -311,7 +317,10 @@ func (a *App) backupEdits(c *ui.Context) {
 		return
 	}
 	if wait := backupDelay - c.Now().Sub(bs.changed); wait > 0 {
-		c.After(wait)
+		bs.cancel = c.After(wait, func() {
+			bs.cancel = nil
+			a.backupEdits()
+		})
 		return
 	}
 	if err := writeBackup(a.backupNow()); err != nil {
@@ -323,7 +332,10 @@ func (a *App) backupEdits(c *ui.Context) {
 			bs.said = err.Error()
 			a.toast(locales.ToastBackupFailed(err.Error()))
 		}
-		c.After(backupDelay)
+		bs.cancel = c.After(backupDelay, func() {
+			bs.cancel = nil
+			a.backupEdits()
+		})
 		return
 	}
 	bs.said = ""

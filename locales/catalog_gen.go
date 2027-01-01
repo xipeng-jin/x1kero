@@ -38,7 +38,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // ActionSettings says "Settings…"
 // in the language the app shows.
-func ActionSettings() string { return In(i18n.Locale()).ActionSettings() }
+func ActionSettings() string {
+	return Catalog.Say("actionSettings", nil)
+}
 
 // ActionSettings says "Settings…"
 // in the language of msgs.
@@ -48,7 +50,9 @@ func (msgs Messages) ActionSettings() string {
 
 // ActionInstallCli says "Install Command Line Tool…"
 // in the language the app shows.
-func ActionInstallCli() string { return In(i18n.Locale()).ActionInstallCli() }
+func ActionInstallCli() string {
+	return Catalog.Say("actionInstallCli", nil)
+}
 
 // ActionInstallCli says "Install Command Line Tool…"
 // in the language of msgs.
@@ -58,7 +62,9 @@ func (msgs Messages) ActionInstallCli() string {
 
 // ActionQuitAll says "Quit and End All Sessions…"
 // in the language the app shows.
-func ActionQuitAll() string { return In(i18n.Locale()).ActionQuitAll() }
+func ActionQuitAll() string {
+	return Catalog.Say("actionQuitAll", nil)
+}
 
 // ActionQuitAll says "Quit and End All Sessions…"
 // in the language of msgs.
@@ -68,7 +74,9 @@ func (msgs Messages) ActionQuitAll() string {
 
 // ActionNewSession says "New Session"
 // in the language the app shows.
-func ActionNewSession() string { return In(i18n.Locale()).ActionNewSession() }
+func ActionNewSession() string {
+	return Catalog.Say("actionNewSession", nil)
+}
 
 // ActionNewSession says "New Session"
 // in the language of msgs.
@@ -78,7 +86,9 @@ func (msgs Messages) ActionNewSession() string {
 
 // ActionNewSessionHome says "New Session in Home"
 // in the language the app shows.
-func ActionNewSessionHome() string { return In(i18n.Locale()).ActionNewSessionHome() }
+func ActionNewSessionHome() string {
+	return Catalog.Say("actionNewSessionHome", nil)
+}
 
 // ActionNewSessionHome says "New Session in Home"
 // in the language of msgs.
@@ -88,7 +98,9 @@ func (msgs Messages) ActionNewSessionHome() string {
 
 // ActionNewSessionWorktree says "New Session in Worktree…"
 // in the language the app shows.
-func ActionNewSessionWorktree() string { return In(i18n.Locale()).ActionNewSessionWorktree() }
+func ActionNewSessionWorktree() string {
+	return Catalog.Say("actionNewSessionWorktree", nil)
+}
 
 // ActionNewSessionWorktree says "New Session in Worktree…"
 // in the language of msgs.
@@ -98,7 +110,9 @@ func (msgs Messages) ActionNewSessionWorktree() string {
 
 // ActionOpenProject says "Open Project…"
 // in the language the app shows.
-func ActionOpenProject() string { return In(i18n.Locale()).ActionOpenProject() }
+func ActionOpenProject() string {
+	return Catalog.Say("actionOpenProject", nil)
+}
 
 // ActionOpenProject says "Open Project…"
 // in the language of msgs.
@@ -108,7 +122,9 @@ func (msgs Messages) ActionOpenProject() string {
 
 // ActionGoToSession says "Go to Session…"
 // in the language the app shows.
-func ActionGoToSession() string { return In(i18n.Locale()).ActionGoToSession() }
+func ActionGoToSession() string {
+	return Catalog.Say("actionGoToSession", nil)
+}
 
 // ActionGoToSession says "Go to Session…"
 // in the language of msgs.
@@ -118,7 +134,9 @@ func (msgs Messages) ActionGoToSession() string {
 
 // ActionResumeConversation says "Resume Conversation…"
 // in the language the app shows.
-func ActionResumeConversation() string { return In(i18n.Locale()).ActionResumeConversation() }
+func ActionResumeConversation() string {
+	return Catalog.Say("actionResumeConversation", nil)
+}
 
 // ActionResumeConversation says "Resume Conversation…"
 // in the language of msgs.
@@ -128,7 +146,9 @@ func (msgs Messages) ActionResumeConversation() string {
 
 // ActionJumpToAttention says "Jump to Session Needing You"
 // in the language the app shows.
-func ActionJumpToAttention() string { return In(i18n.Locale()).ActionJumpToAttention() }
+func ActionJumpToAttention() string {
+	return Catalog.Say("actionJumpToAttention", nil)
+}
 
 // ActionJumpToAttention says "Jump to Session Needing You"
 // in the language of msgs.
@@ -138,7 +158,9 @@ func (msgs Messages) ActionJumpToAttention() string {
 
 // ActionNextSession says "Next Session"
 // in the language the app shows.
-func ActionNextSession() string { return In(i18n.Locale()).ActionNextSession() }
+func ActionNextSession() string {
+	return Catalog.Say("actionNextSession", nil)
+}
 
 // ActionNextSession says "Next Session"
 // in the language of msgs.
@@ -148,7 +170,9 @@ func (msgs Messages) ActionNextSession() string {
 
 // ActionPreviousSession says "Previous Session"
 // in the language the app shows.
-func ActionPreviousSession() string { return In(i18n.Locale()).ActionPreviousSession() }
+func ActionPreviousSession() string {
+	return Catalog.Say("actionPreviousSession", nil)
+}
 
 // ActionPreviousSession says "Previous Session"
 // in the language of msgs.
@@ -158,7 +182,9 @@ func (msgs Messages) ActionPreviousSession() string {
 
 // ActionRenameSession says "Rename Session"
 // in the language the app shows.
-func ActionRenameSession() string { return In(i18n.Locale()).ActionRenameSession() }
+func ActionRenameSession() string {
+	return Catalog.Say("actionRenameSession", nil)
+}
 
 // ActionRenameSession says "Rename Session"
 // in the language of msgs.
@@ -168,7 +194,9 @@ func (msgs Messages) ActionRenameSession() string {
 
 // ActionRestartPane says "Restart Pane"
 // in the language the app shows.
-func ActionRestartPane() string { return In(i18n.Locale()).ActionRestartPane() }
+func ActionRestartPane() string {
+	return Catalog.Say("actionRestartPane", nil)
+}
 
 // ActionRestartPane says "Restart Pane"
 // in the language of msgs.
@@ -178,7 +206,9 @@ func (msgs Messages) ActionRestartPane() string {
 
 // ActionClose says "Close"
 // in the language the app shows.
-func ActionClose() string { return In(i18n.Locale()).ActionClose() }
+func ActionClose() string {
+	return Catalog.Say("actionClose", nil)
+}
 
 // ActionClose says "Close"
 // in the language of msgs.
@@ -188,7 +218,9 @@ func (msgs Messages) ActionClose() string {
 
 // ActionCloseSession says "Close Session"
 // in the language the app shows.
-func ActionCloseSession() string { return In(i18n.Locale()).ActionCloseSession() }
+func ActionCloseSession() string {
+	return Catalog.Say("actionCloseSession", nil)
+}
 
 // ActionCloseSession says "Close Session"
 // in the language of msgs.
@@ -198,7 +230,9 @@ func (msgs Messages) ActionCloseSession() string {
 
 // ActionSplitRight says "Split Right"
 // in the language the app shows.
-func ActionSplitRight() string { return In(i18n.Locale()).ActionSplitRight() }
+func ActionSplitRight() string {
+	return Catalog.Say("actionSplitRight", nil)
+}
 
 // ActionSplitRight says "Split Right"
 // in the language of msgs.
@@ -208,7 +242,9 @@ func (msgs Messages) ActionSplitRight() string {
 
 // ActionSplitDown says "Split Down"
 // in the language the app shows.
-func ActionSplitDown() string { return In(i18n.Locale()).ActionSplitDown() }
+func ActionSplitDown() string {
+	return Catalog.Say("actionSplitDown", nil)
+}
 
 // ActionSplitDown says "Split Down"
 // in the language of msgs.
@@ -218,7 +254,9 @@ func (msgs Messages) ActionSplitDown() string {
 
 // ActionNewBrowser says "New Browser Pane"
 // in the language the app shows.
-func ActionNewBrowser() string { return In(i18n.Locale()).ActionNewBrowser() }
+func ActionNewBrowser() string {
+	return Catalog.Say("actionNewBrowser", nil)
+}
 
 // ActionNewBrowser says "New Browser Pane"
 // in the language of msgs.
@@ -228,7 +266,9 @@ func (msgs Messages) ActionNewBrowser() string {
 
 // ActionOpenLocation says "Open Location…"
 // in the language the app shows.
-func ActionOpenLocation() string { return In(i18n.Locale()).ActionOpenLocation() }
+func ActionOpenLocation() string {
+	return Catalog.Say("actionOpenLocation", nil)
+}
 
 // ActionOpenLocation says "Open Location…"
 // in the language of msgs.
@@ -238,7 +278,9 @@ func (msgs Messages) ActionOpenLocation() string {
 
 // ActionZoomPane says "Zoom Pane"
 // in the language the app shows.
-func ActionZoomPane() string { return In(i18n.Locale()).ActionZoomPane() }
+func ActionZoomPane() string {
+	return Catalog.Say("actionZoomPane", nil)
+}
 
 // ActionZoomPane says "Zoom Pane"
 // in the language of msgs.
@@ -248,7 +290,9 @@ func (msgs Messages) ActionZoomPane() string {
 
 // ActionSave says "Save"
 // in the language the app shows.
-func ActionSave() string { return In(i18n.Locale()).ActionSave() }
+func ActionSave() string {
+	return Catalog.Say("actionSave", nil)
+}
 
 // ActionSave says "Save"
 // in the language of msgs.
@@ -258,7 +302,9 @@ func (msgs Messages) ActionSave() string {
 
 // ActionFind says "Find…"
 // in the language the app shows.
-func ActionFind() string { return In(i18n.Locale()).ActionFind() }
+func ActionFind() string {
+	return Catalog.Say("actionFind", nil)
+}
 
 // ActionFind says "Find…"
 // in the language of msgs.
@@ -268,7 +314,9 @@ func (msgs Messages) ActionFind() string {
 
 // ActionFindNext says "Find Next"
 // in the language the app shows.
-func ActionFindNext() string { return In(i18n.Locale()).ActionFindNext() }
+func ActionFindNext() string {
+	return Catalog.Say("actionFindNext", nil)
+}
 
 // ActionFindNext says "Find Next"
 // in the language of msgs.
@@ -278,7 +326,9 @@ func (msgs Messages) ActionFindNext() string {
 
 // ActionFindPrevious says "Find Previous"
 // in the language the app shows.
-func ActionFindPrevious() string { return In(i18n.Locale()).ActionFindPrevious() }
+func ActionFindPrevious() string {
+	return Catalog.Say("actionFindPrevious", nil)
+}
 
 // ActionFindPrevious says "Find Previous"
 // in the language of msgs.
@@ -288,7 +338,9 @@ func (msgs Messages) ActionFindPrevious() string {
 
 // ActionNextPane says "Next Pane"
 // in the language the app shows.
-func ActionNextPane() string { return In(i18n.Locale()).ActionNextPane() }
+func ActionNextPane() string {
+	return Catalog.Say("actionNextPane", nil)
+}
 
 // ActionNextPane says "Next Pane"
 // in the language of msgs.
@@ -298,7 +350,9 @@ func (msgs Messages) ActionNextPane() string {
 
 // ActionPreviousPane says "Previous Pane"
 // in the language the app shows.
-func ActionPreviousPane() string { return In(i18n.Locale()).ActionPreviousPane() }
+func ActionPreviousPane() string {
+	return Catalog.Say("actionPreviousPane", nil)
+}
 
 // ActionPreviousPane says "Previous Pane"
 // in the language of msgs.
@@ -308,7 +362,9 @@ func (msgs Messages) ActionPreviousPane() string {
 
 // ActionPaneLeft says "Pane Left"
 // in the language the app shows.
-func ActionPaneLeft() string { return In(i18n.Locale()).ActionPaneLeft() }
+func ActionPaneLeft() string {
+	return Catalog.Say("actionPaneLeft", nil)
+}
 
 // ActionPaneLeft says "Pane Left"
 // in the language of msgs.
@@ -318,7 +374,9 @@ func (msgs Messages) ActionPaneLeft() string {
 
 // ActionPaneRight says "Pane Right"
 // in the language the app shows.
-func ActionPaneRight() string { return In(i18n.Locale()).ActionPaneRight() }
+func ActionPaneRight() string {
+	return Catalog.Say("actionPaneRight", nil)
+}
 
 // ActionPaneRight says "Pane Right"
 // in the language of msgs.
@@ -328,7 +386,9 @@ func (msgs Messages) ActionPaneRight() string {
 
 // ActionPaneAbove says "Pane Above"
 // in the language the app shows.
-func ActionPaneAbove() string { return In(i18n.Locale()).ActionPaneAbove() }
+func ActionPaneAbove() string {
+	return Catalog.Say("actionPaneAbove", nil)
+}
 
 // ActionPaneAbove says "Pane Above"
 // in the language of msgs.
@@ -338,7 +398,9 @@ func (msgs Messages) ActionPaneAbove() string {
 
 // ActionPaneBelow says "Pane Below"
 // in the language the app shows.
-func ActionPaneBelow() string { return In(i18n.Locale()).ActionPaneBelow() }
+func ActionPaneBelow() string {
+	return Catalog.Say("actionPaneBelow", nil)
+}
 
 // ActionPaneBelow says "Pane Below"
 // in the language of msgs.
@@ -348,7 +410,9 @@ func (msgs Messages) ActionPaneBelow() string {
 
 // ActionToggleSidebar says "Toggle Sidebar"
 // in the language the app shows.
-func ActionToggleSidebar() string { return In(i18n.Locale()).ActionToggleSidebar() }
+func ActionToggleSidebar() string {
+	return Catalog.Say("actionToggleSidebar", nil)
+}
 
 // ActionToggleSidebar says "Toggle Sidebar"
 // in the language of msgs.
@@ -358,7 +422,9 @@ func (msgs Messages) ActionToggleSidebar() string {
 
 // ActionBigger says "Bigger"
 // in the language the app shows.
-func ActionBigger() string { return In(i18n.Locale()).ActionBigger() }
+func ActionBigger() string {
+	return Catalog.Say("actionBigger", nil)
+}
 
 // ActionBigger says "Bigger"
 // in the language of msgs.
@@ -368,7 +434,9 @@ func (msgs Messages) ActionBigger() string {
 
 // ActionSmaller says "Smaller"
 // in the language the app shows.
-func ActionSmaller() string { return In(i18n.Locale()).ActionSmaller() }
+func ActionSmaller() string {
+	return Catalog.Say("actionSmaller", nil)
+}
 
 // ActionSmaller says "Smaller"
 // in the language of msgs.
@@ -378,7 +446,9 @@ func (msgs Messages) ActionSmaller() string {
 
 // ActionActualSize says "Actual Size"
 // in the language the app shows.
-func ActionActualSize() string { return In(i18n.Locale()).ActionActualSize() }
+func ActionActualSize() string {
+	return Catalog.Say("actionActualSize", nil)
+}
 
 // ActionActualSize says "Actual Size"
 // in the language of msgs.
@@ -388,7 +458,9 @@ func (msgs Messages) ActionActualSize() string {
 
 // MenuQuitApp says "Quit {app}"
 // in the language the app shows.
-func MenuQuitApp(app string) string { return In(i18n.Locale()).MenuQuitApp(app) }
+func MenuQuitApp(app string) string {
+	return Catalog.Say("menuQuitApp", map[string]any{"app": app})
+}
 
 // MenuQuitApp says "Quit {app}"
 // in the language of msgs.
@@ -398,7 +470,9 @@ func (msgs Messages) MenuQuitApp(app string) string {
 
 // MenuQuit says "Quit"
 // in the language the app shows.
-func MenuQuit() string { return In(i18n.Locale()).MenuQuit() }
+func MenuQuit() string {
+	return Catalog.Say("menuQuit", nil)
+}
 
 // MenuQuit says "Quit"
 // in the language of msgs.
@@ -408,7 +482,9 @@ func (msgs Messages) MenuQuit() string {
 
 // MenuQuitTip says "Sessions keep running"
 // in the language the app shows.
-func MenuQuitTip() string { return In(i18n.Locale()).MenuQuitTip() }
+func MenuQuitTip() string {
+	return Catalog.Say("menuQuitTip", nil)
+}
 
 // MenuQuitTip says "Sessions keep running"
 // in the language of msgs.
@@ -418,7 +494,9 @@ func (msgs Messages) MenuQuitTip() string {
 
 // MenuSession says "Session"
 // in the language the app shows.
-func MenuSession() string { return In(i18n.Locale()).MenuSession() }
+func MenuSession() string {
+	return Catalog.Say("menuSession", nil)
+}
 
 // MenuSession says "Session"
 // in the language of msgs.
@@ -428,7 +506,9 @@ func (msgs Messages) MenuSession() string {
 
 // MenuPane says "Pane"
 // in the language the app shows.
-func MenuPane() string { return In(i18n.Locale()).MenuPane() }
+func MenuPane() string {
+	return Catalog.Say("menuPane", nil)
+}
 
 // MenuPane says "Pane"
 // in the language of msgs.
@@ -438,7 +518,9 @@ func (msgs Messages) MenuPane() string {
 
 // MenuView says "View"
 // in the language the app shows.
-func MenuView() string { return In(i18n.Locale()).MenuView() }
+func MenuView() string {
+	return Catalog.Say("menuView", nil)
+}
 
 // MenuView says "View"
 // in the language of msgs.
@@ -448,7 +530,9 @@ func (msgs Messages) MenuView() string {
 
 // MenuEdit says "Edit"
 // in the language the app shows.
-func MenuEdit() string { return In(i18n.Locale()).MenuEdit() }
+func MenuEdit() string {
+	return Catalog.Say("menuEdit", nil)
+}
 
 // MenuEdit says "Edit"
 // in the language of msgs.
@@ -458,7 +542,9 @@ func (msgs Messages) MenuEdit() string {
 
 // MenuApp says "App"
 // in the language the app shows.
-func MenuApp() string { return In(i18n.Locale()).MenuApp() }
+func MenuApp() string {
+	return Catalog.Say("menuApp", nil)
+}
 
 // MenuApp says "App"
 // in the language of msgs.
@@ -468,7 +554,9 @@ func (msgs Messages) MenuApp() string {
 
 // CommonSearch says "Search"
 // in the language the app shows.
-func CommonSearch() string { return In(i18n.Locale()).CommonSearch() }
+func CommonSearch() string {
+	return Catalog.Say("commonSearch", nil)
+}
 
 // CommonSearch says "Search"
 // in the language of msgs.
@@ -478,7 +566,9 @@ func (msgs Messages) CommonSearch() string {
 
 // CommonNoResults says "No Results"
 // in the language the app shows.
-func CommonNoResults() string { return In(i18n.Locale()).CommonNoResults() }
+func CommonNoResults() string {
+	return Catalog.Say("commonNoResults", nil)
+}
 
 // CommonNoResults says "No Results"
 // in the language of msgs.
@@ -488,7 +578,9 @@ func (msgs Messages) CommonNoResults() string {
 
 // CommonCancel says "Cancel"
 // in the language the app shows.
-func CommonCancel() string { return In(i18n.Locale()).CommonCancel() }
+func CommonCancel() string {
+	return Catalog.Say("commonCancel", nil)
+}
 
 // CommonCancel says "Cancel"
 // in the language of msgs.
@@ -498,7 +590,9 @@ func (msgs Messages) CommonCancel() string {
 
 // CommonClose says "Close"
 // in the language the app shows.
-func CommonClose() string { return In(i18n.Locale()).CommonClose() }
+func CommonClose() string {
+	return Catalog.Say("commonClose", nil)
+}
 
 // CommonClose says "Close"
 // in the language of msgs.
@@ -508,7 +602,9 @@ func (msgs Messages) CommonClose() string {
 
 // CommonRestart says "Restart"
 // in the language the app shows.
-func CommonRestart() string { return In(i18n.Locale()).CommonRestart() }
+func CommonRestart() string {
+	return Catalog.Say("commonRestart", nil)
+}
 
 // CommonRestart says "Restart"
 // in the language of msgs.
@@ -518,7 +614,9 @@ func (msgs Messages) CommonRestart() string {
 
 // CommonRestartService says "Restart Service"
 // in the language the app shows.
-func CommonRestartService() string { return In(i18n.Locale()).CommonRestartService() }
+func CommonRestartService() string {
+	return Catalog.Say("commonRestartService", nil)
+}
 
 // CommonRestartService says "Restart Service"
 // in the language of msgs.
@@ -528,7 +626,9 @@ func (msgs Messages) CommonRestartService() string {
 
 // CommonTryAgain says "Try Again"
 // in the language the app shows.
-func CommonTryAgain() string { return In(i18n.Locale()).CommonTryAgain() }
+func CommonTryAgain() string {
+	return Catalog.Say("commonTryAgain", nil)
+}
 
 // CommonTryAgain says "Try Again"
 // in the language of msgs.
@@ -538,7 +638,9 @@ func (msgs Messages) CommonTryAgain() string {
 
 // CommonQuitAnyway says "Quit Anyway"
 // in the language the app shows.
-func CommonQuitAnyway() string { return In(i18n.Locale()).CommonQuitAnyway() }
+func CommonQuitAnyway() string {
+	return Catalog.Say("commonQuitAnyway", nil)
+}
 
 // CommonQuitAnyway says "Quit Anyway"
 // in the language of msgs.
@@ -548,7 +650,9 @@ func (msgs Messages) CommonQuitAnyway() string {
 
 // CommonOpen says "Open"
 // in the language the app shows.
-func CommonOpen() string { return In(i18n.Locale()).CommonOpen() }
+func CommonOpen() string {
+	return Catalog.Say("commonOpen", nil)
+}
 
 // CommonOpen says "Open"
 // in the language of msgs.
@@ -558,7 +662,9 @@ func (msgs Messages) CommonOpen() string {
 
 // CommonChoose says "Choose"
 // in the language the app shows.
-func CommonChoose() string { return In(i18n.Locale()).CommonChoose() }
+func CommonChoose() string {
+	return Catalog.Say("commonChoose", nil)
+}
 
 // CommonChoose says "Choose"
 // in the language of msgs.
@@ -568,7 +674,9 @@ func (msgs Messages) CommonChoose() string {
 
 // CommonShow says "Show"
 // in the language the app shows.
-func CommonShow() string { return In(i18n.Locale()).CommonShow() }
+func CommonShow() string {
+	return Catalog.Say("commonShow", nil)
+}
 
 // CommonShow says "Show"
 // in the language of msgs.
@@ -578,7 +686,9 @@ func (msgs Messages) CommonShow() string {
 
 // CommonShowIn says "Show in {app}"
 // in the language the app shows.
-func CommonShowIn(app string) string { return In(i18n.Locale()).CommonShowIn(app) }
+func CommonShowIn(app string) string {
+	return Catalog.Say("commonShowIn", map[string]any{"app": app})
+}
 
 // CommonShowIn says "Show in {app}"
 // in the language of msgs.
@@ -588,7 +698,9 @@ func (msgs Messages) CommonShowIn(app string) string {
 
 // CommonNone says "None"
 // in the language the app shows.
-func CommonNone() string { return In(i18n.Locale()).CommonNone() }
+func CommonNone() string {
+	return Catalog.Say("commonNone", nil)
+}
 
 // CommonNone says "None"
 // in the language of msgs.
@@ -598,7 +710,9 @@ func (msgs Messages) CommonNone() string {
 
 // CommonRemove says "Remove"
 // in the language the app shows.
-func CommonRemove() string { return In(i18n.Locale()).CommonRemove() }
+func CommonRemove() string {
+	return Catalog.Say("commonRemove", nil)
+}
 
 // CommonRemove says "Remove"
 // in the language of msgs.
@@ -608,7 +722,9 @@ func (msgs Messages) CommonRemove() string {
 
 // CommonSave says "Save"
 // in the language the app shows.
-func CommonSave() string { return In(i18n.Locale()).CommonSave() }
+func CommonSave() string {
+	return Catalog.Say("commonSave", nil)
+}
 
 // CommonSave says "Save"
 // in the language of msgs.
@@ -618,7 +734,9 @@ func (msgs Messages) CommonSave() string {
 
 // CommonAdd says "Add"
 // in the language the app shows.
-func CommonAdd() string { return In(i18n.Locale()).CommonAdd() }
+func CommonAdd() string {
+	return Catalog.Say("commonAdd", nil)
+}
 
 // CommonAdd says "Add"
 // in the language of msgs.
@@ -628,7 +746,9 @@ func (msgs Messages) CommonAdd() string {
 
 // CommonInstall says "Install"
 // in the language the app shows.
-func CommonInstall() string { return In(i18n.Locale()).CommonInstall() }
+func CommonInstall() string {
+	return Catalog.Say("commonInstall", nil)
+}
 
 // CommonInstall says "Install"
 // in the language of msgs.
@@ -638,7 +758,9 @@ func (msgs Messages) CommonInstall() string {
 
 // CommonReinstall says "Reinstall"
 // in the language the app shows.
-func CommonReinstall() string { return In(i18n.Locale()).CommonReinstall() }
+func CommonReinstall() string {
+	return Catalog.Say("commonReinstall", nil)
+}
 
 // CommonReinstall says "Reinstall"
 // in the language of msgs.
@@ -648,7 +770,9 @@ func (msgs Messages) CommonReinstall() string {
 
 // CommonUpdate says "Update"
 // in the language the app shows.
-func CommonUpdate() string { return In(i18n.Locale()).CommonUpdate() }
+func CommonUpdate() string {
+	return Catalog.Say("commonUpdate", nil)
+}
 
 // CommonUpdate says "Update"
 // in the language of msgs.
@@ -658,7 +782,9 @@ func (msgs Messages) CommonUpdate() string {
 
 // CloseTheMenu says "Close the menu"
 // in the language the app shows.
-func CloseTheMenu() string { return In(i18n.Locale()).CloseTheMenu() }
+func CloseTheMenu() string {
+	return Catalog.Say("closeTheMenu", nil)
+}
 
 // CloseTheMenu says "Close the menu"
 // in the language of msgs.
@@ -668,7 +794,9 @@ func (msgs Messages) CloseTheMenu() string {
 
 // FileManagerFinder says "Finder"
 // in the language the app shows.
-func FileManagerFinder() string { return In(i18n.Locale()).FileManagerFinder() }
+func FileManagerFinder() string {
+	return Catalog.Say("fileManagerFinder", nil)
+}
 
 // FileManagerFinder says "Finder"
 // in the language of msgs.
@@ -678,7 +806,9 @@ func (msgs Messages) FileManagerFinder() string {
 
 // FileManagerExplorer says "File Explorer"
 // in the language the app shows.
-func FileManagerExplorer() string { return In(i18n.Locale()).FileManagerExplorer() }
+func FileManagerExplorer() string {
+	return Catalog.Say("fileManagerExplorer", nil)
+}
 
 // FileManagerExplorer says "File Explorer"
 // in the language of msgs.
@@ -688,7 +818,9 @@ func (msgs Messages) FileManagerExplorer() string {
 
 // FileManagerFiles says "Files"
 // in the language the app shows.
-func FileManagerFiles() string { return In(i18n.Locale()).FileManagerFiles() }
+func FileManagerFiles() string {
+	return Catalog.Say("fileManagerFiles", nil)
+}
 
 // FileManagerFiles says "Files"
 // in the language of msgs.
@@ -698,7 +830,9 @@ func (msgs Messages) FileManagerFiles() string {
 
 // WindowMinimize says "Minimize"
 // in the language the app shows.
-func WindowMinimize() string { return In(i18n.Locale()).WindowMinimize() }
+func WindowMinimize() string {
+	return Catalog.Say("windowMinimize", nil)
+}
 
 // WindowMinimize says "Minimize"
 // in the language of msgs.
@@ -708,7 +842,9 @@ func (msgs Messages) WindowMinimize() string {
 
 // WindowMaximize says "Maximize"
 // in the language the app shows.
-func WindowMaximize() string { return In(i18n.Locale()).WindowMaximize() }
+func WindowMaximize() string {
+	return Catalog.Say("windowMaximize", nil)
+}
 
 // WindowMaximize says "Maximize"
 // in the language of msgs.
@@ -718,7 +854,9 @@ func (msgs Messages) WindowMaximize() string {
 
 // WindowRestore says "Restore Down"
 // in the language the app shows.
-func WindowRestore() string { return In(i18n.Locale()).WindowRestore() }
+func WindowRestore() string {
+	return Catalog.Say("windowRestore", nil)
+}
 
 // WindowRestore says "Restore Down"
 // in the language of msgs.
@@ -728,7 +866,9 @@ func (msgs Messages) WindowRestore() string {
 
 // ToastCopied says "Copied"
 // in the language the app shows.
-func ToastCopied() string { return In(i18n.Locale()).ToastCopied() }
+func ToastCopied() string {
+	return Catalog.Say("toastCopied", nil)
+}
 
 // ToastCopied says "Copied"
 // in the language of msgs.
@@ -738,7 +878,9 @@ func (msgs Messages) ToastCopied() string {
 
 // ToastCopiedToClipboard says "Copied to clipboard"
 // in the language the app shows.
-func ToastCopiedToClipboard() string { return In(i18n.Locale()).ToastCopiedToClipboard() }
+func ToastCopiedToClipboard() string {
+	return Catalog.Say("toastCopiedToClipboard", nil)
+}
 
 // ToastCopiedToClipboard says "Copied to clipboard"
 // in the language of msgs.
@@ -748,7 +890,9 @@ func (msgs Messages) ToastCopiedToClipboard() string {
 
 // ToastPrefsUnreadable says "Couldn’t read your preferences: {error}"
 // in the language the app shows.
-func ToastPrefsUnreadable(error string) string { return In(i18n.Locale()).ToastPrefsUnreadable(error) }
+func ToastPrefsUnreadable(error string) string {
+	return Catalog.Say("toastPrefsUnreadable", map[string]any{"error": error})
+}
 
 // ToastPrefsUnreadable says "Couldn’t read your preferences: {error}"
 // in the language of msgs.
@@ -758,7 +902,9 @@ func (msgs Messages) ToastPrefsUnreadable(error string) string {
 
 // ToastPrefsUnsaved says "Couldn’t save your preferences: {error}"
 // in the language the app shows.
-func ToastPrefsUnsaved(error string) string { return In(i18n.Locale()).ToastPrefsUnsaved(error) }
+func ToastPrefsUnsaved(error string) string {
+	return Catalog.Say("toastPrefsUnsaved", map[string]any{"error": error})
+}
 
 // ToastPrefsUnsaved says "Couldn’t save your preferences: {error}"
 // in the language of msgs.
@@ -769,7 +915,7 @@ func (msgs Messages) ToastPrefsUnsaved(error string) string {
 // ToastSaveSettingsFailed says "Couldn’t save the settings: {error}"
 // in the language the app shows.
 func ToastSaveSettingsFailed(error string) string {
-	return In(i18n.Locale()).ToastSaveSettingsFailed(error)
+	return Catalog.Say("toastSaveSettingsFailed", map[string]any{"error": error})
 }
 
 // ToastSaveSettingsFailed says "Couldn’t save the settings: {error}"
@@ -781,7 +927,7 @@ func (msgs Messages) ToastSaveSettingsFailed(error string) string {
 // ToastOpenConfigFailed says "Couldn’t open the configuration: {error}"
 // in the language the app shows.
 func ToastOpenConfigFailed(error string) string {
-	return In(i18n.Locale()).ToastOpenConfigFailed(error)
+	return Catalog.Say("toastOpenConfigFailed", map[string]any{"error": error})
 }
 
 // ToastOpenConfigFailed says "Couldn’t open the configuration: {error}"
@@ -793,7 +939,7 @@ func (msgs Messages) ToastOpenConfigFailed(error string) string {
 // ToastBackupUnreadable says "Couldn’t restore your unsaved edits: {error}"
 // in the language the app shows.
 func ToastBackupUnreadable(error string) string {
-	return In(i18n.Locale()).ToastBackupUnreadable(error)
+	return Catalog.Say("toastBackupUnreadable", map[string]any{"error": error})
 }
 
 // ToastBackupUnreadable says "Couldn’t restore your unsaved edits: {error}"
@@ -805,7 +951,7 @@ func (msgs Messages) ToastBackupUnreadable(error string) string {
 // ToastPasteImageFailed says "Couldn’t paste the image: {error}. Try again, or drop the image file on the pane."
 // in the language the app shows.
 func ToastPasteImageFailed(error string) string {
-	return In(i18n.Locale()).ToastPasteImageFailed(error)
+	return Catalog.Say("toastPasteImageFailed", map[string]any{"error": error})
 }
 
 // ToastPasteImageFailed says "Couldn’t paste the image: {error}. Try again, or drop the image file on the pane."
@@ -816,7 +962,9 @@ func (msgs Messages) ToastPasteImageFailed(error string) string {
 
 // ToastPasteImageDenied says "Couldn’t paste the image: Kero can’t write to {dir}. Make it writable, or drop the image file on the pane."
 // in the language the app shows.
-func ToastPasteImageDenied(dir string) string { return In(i18n.Locale()).ToastPasteImageDenied(dir) }
+func ToastPasteImageDenied(dir string) string {
+	return Catalog.Say("toastPasteImageDenied", map[string]any{"dir": dir})
+}
 
 // ToastPasteImageDenied says "Couldn’t paste the image: Kero can’t write to {dir}. Make it writable, or drop the image file on the pane."
 // in the language of msgs.
@@ -826,7 +974,9 @@ func (msgs Messages) ToastPasteImageDenied(dir string) string {
 
 // ToastPasteImageDiskFull says "Couldn’t paste the image: the disk is full. Free some space and try again."
 // in the language the app shows.
-func ToastPasteImageDiskFull() string { return In(i18n.Locale()).ToastPasteImageDiskFull() }
+func ToastPasteImageDiskFull() string {
+	return Catalog.Say("toastPasteImageDiskFull", nil)
+}
 
 // ToastPasteImageDiskFull says "Couldn’t paste the image: the disk is full. Free some space and try again."
 // in the language of msgs.
@@ -836,7 +986,9 @@ func (msgs Messages) ToastPasteImageDiskFull() string {
 
 // ToastPasteClipboardUnreadable says "Couldn’t read the clipboard. Copy it again and paste."
 // in the language the app shows.
-func ToastPasteClipboardUnreadable() string { return In(i18n.Locale()).ToastPasteClipboardUnreadable() }
+func ToastPasteClipboardUnreadable() string {
+	return Catalog.Say("toastPasteClipboardUnreadable", nil)
+}
 
 // ToastPasteClipboardUnreadable says "Couldn’t read the clipboard. Copy it again and paste."
 // in the language of msgs.
@@ -847,7 +999,7 @@ func (msgs Messages) ToastPasteClipboardUnreadable() string {
 // ToastPasteImageUnsupported says "Couldn’t paste the image: {format} isn’t supported. Copy it as PNG or JPEG, or drop the image file on the pane."
 // in the language the app shows.
 func ToastPasteImageUnsupported(format string) string {
-	return In(i18n.Locale()).ToastPasteImageUnsupported(format)
+	return Catalog.Say("toastPasteImageUnsupported", map[string]any{"format": format})
 }
 
 // ToastPasteImageUnsupported says "Couldn’t paste the image: {format} isn’t supported. Copy it as PNG or JPEG, or drop the image file on the pane."
@@ -859,7 +1011,7 @@ func (msgs Messages) ToastPasteImageUnsupported(format string) string {
 // ToastPasteReadFailed says "Couldn’t paste {name}: {error}"
 // in the language the app shows.
 func ToastPasteReadFailed(name string, error string) string {
-	return In(i18n.Locale()).ToastPasteReadFailed(name, error)
+	return Catalog.Say("toastPasteReadFailed", map[string]any{"name": name, "error": error})
 }
 
 // ToastPasteReadFailed says "Couldn’t paste {name}: {error}"
@@ -870,7 +1022,9 @@ func (msgs Messages) ToastPasteReadFailed(name string, error string) string {
 
 // ToastConfigProblems says "{count, plural, one {Your config has # problem: see Settings › Advanced} other {Your config has # problems: see Set…"
 // in the language the app shows.
-func ToastConfigProblems(count int) string { return In(i18n.Locale()).ToastConfigProblems(count) }
+func ToastConfigProblems(count int) string {
+	return Catalog.Say("toastConfigProblems", map[string]any{"count": count})
+}
 
 // ToastConfigProblems says "{count, plural, one {Your config has # problem: see Settings › Advanced} other {Your config has # problems: see Set…"
 // in the language of msgs.
@@ -880,7 +1034,9 @@ func (msgs Messages) ToastConfigProblems(count int) string {
 
 // ToastNothingNeedsYou says "Nothing needs you"
 // in the language the app shows.
-func ToastNothingNeedsYou() string { return In(i18n.Locale()).ToastNothingNeedsYou() }
+func ToastNothingNeedsYou() string {
+	return Catalog.Say("toastNothingNeedsYou", nil)
+}
 
 // ToastNothingNeedsYou says "Nothing needs you"
 // in the language of msgs.
@@ -890,7 +1046,9 @@ func (msgs Messages) ToastNothingNeedsYou() string {
 
 // ToastBackupFailed says "Couldn’t back up your unsaved edits: {error}"
 // in the language the app shows.
-func ToastBackupFailed(error string) string { return In(i18n.Locale()).ToastBackupFailed(error) }
+func ToastBackupFailed(error string) string {
+	return Catalog.Say("toastBackupFailed", map[string]any{"error": error})
+}
 
 // ToastBackupFailed says "Couldn’t back up your unsaved edits: {error}"
 // in the language of msgs.
@@ -900,7 +1058,9 @@ func (msgs Messages) ToastBackupFailed(error string) string {
 
 // CliInstallFailed says "Couldn’t install the command line tool"
 // in the language the app shows.
-func CliInstallFailed() string { return In(i18n.Locale()).CliInstallFailed() }
+func CliInstallFailed() string {
+	return Catalog.Say("cliInstallFailed", nil)
+}
 
 // CliInstallFailed says "Couldn’t install the command line tool"
 // in the language of msgs.
@@ -910,7 +1070,9 @@ func (msgs Messages) CliInstallFailed() string {
 
 // CliInstalledIn says "Installed the kero command in {dir}"
 // in the language the app shows.
-func CliInstalledIn(dir string) string { return In(i18n.Locale()).CliInstalledIn(dir) }
+func CliInstalledIn(dir string) string {
+	return Catalog.Say("cliInstalledIn", map[string]any{"dir": dir})
+}
 
 // CliInstalledIn says "Installed the kero command in {dir}"
 // in the language of msgs.
@@ -920,7 +1082,9 @@ func (msgs Messages) CliInstalledIn(dir string) string {
 
 // CliAddedToPath says "Added the kero command to your PATH: new terminals have it"
 // in the language the app shows.
-func CliAddedToPath() string { return In(i18n.Locale()).CliAddedToPath() }
+func CliAddedToPath() string {
+	return Catalog.Say("cliAddedToPath", nil)
+}
 
 // CliAddedToPath says "Added the kero command to your PATH: new terminals have it"
 // in the language of msgs.
@@ -930,7 +1094,9 @@ func (msgs Messages) CliAddedToPath() string {
 
 // NotifyNeedsYouTitle says "{name} needs you"
 // in the language the app shows.
-func NotifyNeedsYouTitle(name string) string { return In(i18n.Locale()).NotifyNeedsYouTitle(name) }
+func NotifyNeedsYouTitle(name string) string {
+	return Catalog.Say("notifyNeedsYouTitle", map[string]any{"name": name})
+}
 
 // NotifyNeedsYouTitle says "{name} needs you"
 // in the language of msgs.
@@ -940,7 +1106,9 @@ func (msgs Messages) NotifyNeedsYouTitle(name string) string {
 
 // NotifyWaitingBody says "Waiting for your answer"
 // in the language the app shows.
-func NotifyWaitingBody() string { return In(i18n.Locale()).NotifyWaitingBody() }
+func NotifyWaitingBody() string {
+	return Catalog.Say("notifyWaitingBody", nil)
+}
 
 // NotifyWaitingBody says "Waiting for your answer"
 // in the language of msgs.
@@ -950,7 +1118,9 @@ func (msgs Messages) NotifyWaitingBody() string {
 
 // NotifyFailedTitle says "{name} failed"
 // in the language the app shows.
-func NotifyFailedTitle(name string) string { return In(i18n.Locale()).NotifyFailedTitle(name) }
+func NotifyFailedTitle(name string) string {
+	return Catalog.Say("notifyFailedTitle", map[string]any{"name": name})
+}
 
 // NotifyFailedTitle says "{name} failed"
 // in the language of msgs.
@@ -960,7 +1130,9 @@ func (msgs Messages) NotifyFailedTitle(name string) string {
 
 // NotifyFailedBody says "{pane} stopped with an error"
 // in the language the app shows.
-func NotifyFailedBody(pane string) string { return In(i18n.Locale()).NotifyFailedBody(pane) }
+func NotifyFailedBody(pane string) string {
+	return Catalog.Say("notifyFailedBody", map[string]any{"pane": pane})
+}
 
 // NotifyFailedBody says "{pane} stopped with an error"
 // in the language of msgs.
@@ -970,7 +1142,9 @@ func (msgs Messages) NotifyFailedBody(pane string) string {
 
 // NotifyDoneTitle says "{name} is done"
 // in the language the app shows.
-func NotifyDoneTitle(name string) string { return In(i18n.Locale()).NotifyDoneTitle(name) }
+func NotifyDoneTitle(name string) string {
+	return Catalog.Say("notifyDoneTitle", map[string]any{"name": name})
+}
 
 // NotifyDoneTitle says "{name} is done"
 // in the language of msgs.
@@ -981,7 +1155,7 @@ func (msgs Messages) NotifyDoneTitle(name string) string {
 // NotifyDoneBody says "{agent} finished in {dir}"
 // in the language the app shows.
 func NotifyDoneBody(agent string, dir string) string {
-	return In(i18n.Locale()).NotifyDoneBody(agent, dir)
+	return Catalog.Say("notifyDoneBody", map[string]any{"agent": agent, "dir": dir})
 }
 
 // NotifyDoneBody says "{agent} finished in {dir}"
@@ -992,7 +1166,9 @@ func (msgs Messages) NotifyDoneBody(agent string, dir string) string {
 
 // OpenProjectTitle says "Open Project"
 // in the language the app shows.
-func OpenProjectTitle() string { return In(i18n.Locale()).OpenProjectTitle() }
+func OpenProjectTitle() string {
+	return Catalog.Say("openProjectTitle", nil)
+}
 
 // OpenProjectTitle says "Open Project"
 // in the language of msgs.
@@ -1002,7 +1178,9 @@ func (msgs Messages) OpenProjectTitle() string {
 
 // OpenProjectMessage says "Choose a folder: its sessions are grouped under its name."
 // in the language the app shows.
-func OpenProjectMessage() string { return In(i18n.Locale()).OpenProjectMessage() }
+func OpenProjectMessage() string {
+	return Catalog.Say("openProjectMessage", nil)
+}
 
 // OpenProjectMessage says "Choose a folder: its sessions are grouped under its name."
 // in the language of msgs.
@@ -1012,7 +1190,9 @@ func (msgs Messages) OpenProjectMessage() string {
 
 // NewSessionFolderTitle says "New Sessions Start In"
 // in the language the app shows.
-func NewSessionFolderTitle() string { return In(i18n.Locale()).NewSessionFolderTitle() }
+func NewSessionFolderTitle() string {
+	return Catalog.Say("newSessionFolderTitle", nil)
+}
 
 // NewSessionFolderTitle says "New Sessions Start In"
 // in the language of msgs.
@@ -1022,7 +1202,9 @@ func (msgs Messages) NewSessionFolderTitle() string {
 
 // NewSessionFolderMessage says "Choose the folder new sessions start in."
 // in the language the app shows.
-func NewSessionFolderMessage() string { return In(i18n.Locale()).NewSessionFolderMessage() }
+func NewSessionFolderMessage() string {
+	return Catalog.Say("newSessionFolderMessage", nil)
+}
 
 // NewSessionFolderMessage says "Choose the folder new sessions start in."
 // in the language of msgs.
@@ -1032,7 +1214,9 @@ func (msgs Messages) NewSessionFolderMessage() string {
 
 // ConfirmCloseTitle says "Close “{name}”?"
 // in the language the app shows.
-func ConfirmCloseTitle(name string) string { return In(i18n.Locale()).ConfirmCloseTitle(name) }
+func ConfirmCloseTitle(name string) string {
+	return Catalog.Say("confirmCloseTitle", map[string]any{"name": name})
+}
 
 // ConfirmCloseTitle says "Close “{name}”?"
 // in the language of msgs.
@@ -1043,7 +1227,7 @@ func (msgs Messages) ConfirmCloseTitle(name string) string {
 // ConfirmCloseAllSessionsTitle says "Close all sessions of “{name}”?"
 // in the language the app shows.
 func ConfirmCloseAllSessionsTitle(name string) string {
-	return In(i18n.Locale()).ConfirmCloseAllSessionsTitle(name)
+	return Catalog.Say("confirmCloseAllSessionsTitle", map[string]any{"name": name})
 }
 
 // ConfirmCloseAllSessionsTitle says "Close all sessions of “{name}”?"
@@ -1055,7 +1239,7 @@ func (msgs Messages) ConfirmCloseAllSessionsTitle(name string) string {
 // ConfirmCloseSessionDetail says "{process} is still running in it. Closing the session ends it."
 // in the language the app shows.
 func ConfirmCloseSessionDetail(process string) string {
-	return In(i18n.Locale()).ConfirmCloseSessionDetail(process)
+	return Catalog.Say("confirmCloseSessionDetail", map[string]any{"process": process})
 }
 
 // ConfirmCloseSessionDetail says "{process} is still running in it. Closing the session ends it."
@@ -1067,7 +1251,7 @@ func (msgs Messages) ConfirmCloseSessionDetail(process string) string {
 // ConfirmCloseProjectDetail says "{count, plural, one {This ends its # session, with what runs in it.} other {This ends its # sessions, with what runs …"
 // in the language the app shows.
 func ConfirmCloseProjectDetail(count int) string {
-	return In(i18n.Locale()).ConfirmCloseProjectDetail(count)
+	return Catalog.Say("confirmCloseProjectDetail", map[string]any{"count": count})
 }
 
 // ConfirmCloseProjectDetail says "{count, plural, one {This ends its # session, with what runs in it.} other {This ends its # sessions, with what runs …"
@@ -1079,7 +1263,7 @@ func (msgs Messages) ConfirmCloseProjectDetail(count int) string {
 // ConfirmCloseAllSessionsDetail says "{count, plural, one {The project stays; its # session ends, with what runs in it.} other {The project stays; its # se…"
 // in the language the app shows.
 func ConfirmCloseAllSessionsDetail(count int) string {
-	return In(i18n.Locale()).ConfirmCloseAllSessionsDetail(count)
+	return Catalog.Say("confirmCloseAllSessionsDetail", map[string]any{"count": count})
 }
 
 // ConfirmCloseAllSessionsDetail says "{count, plural, one {The project stays; its # session ends, with what runs in it.} other {The project stays; its # se…"
@@ -1090,7 +1274,9 @@ func (msgs Messages) ConfirmCloseAllSessionsDetail(count int) string {
 
 // ConfirmClosePaneTitle says "Close this pane?"
 // in the language the app shows.
-func ConfirmClosePaneTitle() string { return In(i18n.Locale()).ConfirmClosePaneTitle() }
+func ConfirmClosePaneTitle() string {
+	return Catalog.Say("confirmClosePaneTitle", nil)
+}
 
 // ConfirmClosePaneTitle says "Close this pane?"
 // in the language of msgs.
@@ -1101,7 +1287,7 @@ func (msgs Messages) ConfirmClosePaneTitle() string {
 // ConfirmClosePaneDetail says "{process} is still running in it. Closing the pane ends it."
 // in the language the app shows.
 func ConfirmClosePaneDetail(process string) string {
-	return In(i18n.Locale()).ConfirmClosePaneDetail(process)
+	return Catalog.Say("confirmClosePaneDetail", map[string]any{"process": process})
 }
 
 // ConfirmClosePaneDetail says "{process} is still running in it. Closing the pane ends it."
@@ -1112,7 +1298,9 @@ func (msgs Messages) ConfirmClosePaneDetail(process string) string {
 
 // ConfirmQuitAllTitle says "Quit and end all sessions?"
 // in the language the app shows.
-func ConfirmQuitAllTitle() string { return In(i18n.Locale()).ConfirmQuitAllTitle() }
+func ConfirmQuitAllTitle() string {
+	return Catalog.Say("confirmQuitAllTitle", nil)
+}
 
 // ConfirmQuitAllTitle says "Quit and end all sessions?"
 // in the language of msgs.
@@ -1122,7 +1310,9 @@ func (msgs Messages) ConfirmQuitAllTitle() string {
 
 // ConfirmQuitAllDetail says "{count, plural, one {Kero keeps sessions running when it quits. This ends the # session, with what runs in it.} other…"
 // in the language the app shows.
-func ConfirmQuitAllDetail(count int) string { return In(i18n.Locale()).ConfirmQuitAllDetail(count) }
+func ConfirmQuitAllDetail(count int) string {
+	return Catalog.Say("confirmQuitAllDetail", map[string]any{"count": count})
+}
 
 // ConfirmQuitAllDetail says "{count, plural, one {Kero keeps sessions running when it quits. This ends the # session, with what runs in it.} other…"
 // in the language of msgs.
@@ -1132,7 +1322,9 @@ func (msgs Messages) ConfirmQuitAllDetail(count int) string {
 
 // ConfirmQuitAllAction says "End Sessions and Quit"
 // in the language the app shows.
-func ConfirmQuitAllAction() string { return In(i18n.Locale()).ConfirmQuitAllAction() }
+func ConfirmQuitAllAction() string {
+	return Catalog.Say("confirmQuitAllAction", nil)
+}
 
 // ConfirmQuitAllAction says "End Sessions and Quit"
 // in the language of msgs.
@@ -1142,7 +1334,9 @@ func (msgs Messages) ConfirmQuitAllAction() string {
 
 // ConfirmEndFailedTitle says "Couldn’t end the sessions"
 // in the language the app shows.
-func ConfirmEndFailedTitle() string { return In(i18n.Locale()).ConfirmEndFailedTitle() }
+func ConfirmEndFailedTitle() string {
+	return Catalog.Say("confirmEndFailedTitle", nil)
+}
 
 // ConfirmEndFailedTitle says "Couldn’t end the sessions"
 // in the language of msgs.
@@ -1153,7 +1347,7 @@ func (msgs Messages) ConfirmEndFailedTitle() string {
 // ConfirmEndFailedDetail says "Kero could not end this machine’s sessions, so they keep running: {error}"
 // in the language the app shows.
 func ConfirmEndFailedDetail(error string) string {
-	return In(i18n.Locale()).ConfirmEndFailedDetail(error)
+	return Catalog.Say("confirmEndFailedDetail", map[string]any{"error": error})
 }
 
 // ConfirmEndFailedDetail says "Kero could not end this machine’s sessions, so they keep running: {error}"
@@ -1164,7 +1358,9 @@ func (msgs Messages) ConfirmEndFailedDetail(error string) string {
 
 // ConfirmRestartServiceTitle says "Restart the background service?"
 // in the language the app shows.
-func ConfirmRestartServiceTitle() string { return In(i18n.Locale()).ConfirmRestartServiceTitle() }
+func ConfirmRestartServiceTitle() string {
+	return Catalog.Say("confirmRestartServiceTitle", nil)
+}
 
 // ConfirmRestartServiceTitle says "Restart the background service?"
 // in the language of msgs.
@@ -1174,7 +1370,9 @@ func (msgs Messages) ConfirmRestartServiceTitle() string {
 
 // RestartEarlierVersion says "an earlier version"
 // in the language the app shows.
-func RestartEarlierVersion() string { return In(i18n.Locale()).RestartEarlierVersion() }
+func RestartEarlierVersion() string {
+	return Catalog.Say("restartEarlierVersion", nil)
+}
 
 // RestartEarlierVersion says "an earlier version"
 // in the language of msgs.
@@ -1184,7 +1382,9 @@ func (msgs Messages) RestartEarlierVersion() string {
 
 // RestartRunning says "{count, plural, one {A program is running in # session} other {Programs are running in # sessions}}"
 // in the language the app shows.
-func RestartRunning(count int) string { return In(i18n.Locale()).RestartRunning(count) }
+func RestartRunning(count int) string {
+	return Catalog.Say("restartRunning", map[string]any{"count": count})
+}
 
 // RestartRunning says "{count, plural, one {A program is running in # session} other {Programs are running in # sessions}}"
 // in the language of msgs.
@@ -1195,7 +1395,7 @@ func (msgs Messages) RestartRunning(count int) string {
 // RestartStaleDetail says "The service that runs your sessions is still Kero {was}, and this is Kero {version}. {running}: restarting ends them,…"
 // in the language the app shows.
 func RestartStaleDetail(was string, version string, running string) string {
-	return In(i18n.Locale()).RestartStaleDetail(was, version, running)
+	return Catalog.Say("restartStaleDetail", map[string]any{"was": was, "version": version, "running": running})
 }
 
 // RestartStaleDetail says "The service that runs your sessions is still Kero {was}, and this is Kero {version}. {running}: restarting ends them,…"
@@ -1206,7 +1406,9 @@ func (msgs Messages) RestartStaleDetail(was string, version string, running stri
 
 // RestartServiceDetail says "Every pane’s program ends; the shells start again in their folders, under their history."
 // in the language the app shows.
-func RestartServiceDetail() string { return In(i18n.Locale()).RestartServiceDetail() }
+func RestartServiceDetail() string {
+	return Catalog.Say("restartServiceDetail", nil)
+}
 
 // RestartServiceDetail says "Every pane’s program ends; the shells start again in their folders, under their history."
 // in the language of msgs.
@@ -1216,7 +1418,9 @@ func (msgs Messages) RestartServiceDetail() string {
 
 // SidebarOtherProject says "Other"
 // in the language the app shows.
-func SidebarOtherProject() string { return In(i18n.Locale()).SidebarOtherProject() }
+func SidebarOtherProject() string {
+	return Catalog.Say("sidebarOtherProject", nil)
+}
 
 // SidebarOtherProject says "Other"
 // in the language of msgs.
@@ -1226,7 +1430,9 @@ func (msgs Messages) SidebarOtherProject() string {
 
 // SidebarHide says "Hide Sidebar"
 // in the language the app shows.
-func SidebarHide() string { return In(i18n.Locale()).SidebarHide() }
+func SidebarHide() string {
+	return Catalog.Say("sidebarHide", nil)
+}
 
 // SidebarHide says "Hide Sidebar"
 // in the language of msgs.
@@ -1236,7 +1442,9 @@ func (msgs Messages) SidebarHide() string {
 
 // SidebarShow says "Show Sidebar"
 // in the language the app shows.
-func SidebarShow() string { return In(i18n.Locale()).SidebarShow() }
+func SidebarShow() string {
+	return Catalog.Say("sidebarShow", nil)
+}
 
 // SidebarShow says "Show Sidebar"
 // in the language of msgs.
@@ -1246,7 +1454,9 @@ func (msgs Messages) SidebarShow() string {
 
 // SidebarNoSessions says "No sessions"
 // in the language the app shows.
-func SidebarNoSessions() string { return In(i18n.Locale()).SidebarNoSessions() }
+func SidebarNoSessions() string {
+	return Catalog.Say("sidebarNoSessions", nil)
+}
 
 // SidebarNoSessions says "No sessions"
 // in the language of msgs.
@@ -1256,7 +1466,9 @@ func (msgs Messages) SidebarNoSessions() string {
 
 // SidebarCollapse says "Collapse"
 // in the language the app shows.
-func SidebarCollapse() string { return In(i18n.Locale()).SidebarCollapse() }
+func SidebarCollapse() string {
+	return Catalog.Say("sidebarCollapse", nil)
+}
 
 // SidebarCollapse says "Collapse"
 // in the language of msgs.
@@ -1266,7 +1478,9 @@ func (msgs Messages) SidebarCollapse() string {
 
 // SidebarExpand says "Expand"
 // in the language the app shows.
-func SidebarExpand() string { return In(i18n.Locale()).SidebarExpand() }
+func SidebarExpand() string {
+	return Catalog.Say("sidebarExpand", nil)
+}
 
 // SidebarExpand says "Expand"
 // in the language of msgs.
@@ -1276,7 +1490,9 @@ func (msgs Messages) SidebarExpand() string {
 
 // SidebarCloseProjectMenu says "Close Project…"
 // in the language the app shows.
-func SidebarCloseProjectMenu() string { return In(i18n.Locale()).SidebarCloseProjectMenu() }
+func SidebarCloseProjectMenu() string {
+	return Catalog.Say("sidebarCloseProjectMenu", nil)
+}
 
 // SidebarCloseProjectMenu says "Close Project…"
 // in the language of msgs.
@@ -1286,7 +1502,9 @@ func (msgs Messages) SidebarCloseProjectMenu() string {
 
 // SidebarCloseProject says "Close Project"
 // in the language the app shows.
-func SidebarCloseProject() string { return In(i18n.Locale()).SidebarCloseProject() }
+func SidebarCloseProject() string {
+	return Catalog.Say("sidebarCloseProject", nil)
+}
 
 // SidebarCloseProject says "Close Project"
 // in the language of msgs.
@@ -1296,7 +1514,9 @@ func (msgs Messages) SidebarCloseProject() string {
 
 // SidebarCloseAllSessions says "Close All Sessions"
 // in the language the app shows.
-func SidebarCloseAllSessions() string { return In(i18n.Locale()).SidebarCloseAllSessions() }
+func SidebarCloseAllSessions() string {
+	return Catalog.Say("sidebarCloseAllSessions", nil)
+}
 
 // SidebarCloseAllSessions says "Close All Sessions"
 // in the language of msgs.
@@ -1306,7 +1526,9 @@ func (msgs Messages) SidebarCloseAllSessions() string {
 
 // SidebarMove says "Move"
 // in the language the app shows.
-func SidebarMove() string { return In(i18n.Locale()).SidebarMove() }
+func SidebarMove() string {
+	return Catalog.Say("sidebarMove", nil)
+}
 
 // SidebarMove says "Move"
 // in the language of msgs.
@@ -1316,7 +1538,9 @@ func (msgs Messages) SidebarMove() string {
 
 // SidebarMoveUp says "Move Up"
 // in the language the app shows.
-func SidebarMoveUp() string { return In(i18n.Locale()).SidebarMoveUp() }
+func SidebarMoveUp() string {
+	return Catalog.Say("sidebarMoveUp", nil)
+}
 
 // SidebarMoveUp says "Move Up"
 // in the language of msgs.
@@ -1326,7 +1550,9 @@ func (msgs Messages) SidebarMoveUp() string {
 
 // SidebarMoveDown says "Move Down"
 // in the language the app shows.
-func SidebarMoveDown() string { return In(i18n.Locale()).SidebarMoveDown() }
+func SidebarMoveDown() string {
+	return Catalog.Say("sidebarMoveDown", nil)
+}
 
 // SidebarMoveDown says "Move Down"
 // in the language of msgs.
@@ -1336,7 +1562,9 @@ func (msgs Messages) SidebarMoveDown() string {
 
 // SidebarMoveToTop says "Move to Top"
 // in the language the app shows.
-func SidebarMoveToTop() string { return In(i18n.Locale()).SidebarMoveToTop() }
+func SidebarMoveToTop() string {
+	return Catalog.Say("sidebarMoveToTop", nil)
+}
 
 // SidebarMoveToTop says "Move to Top"
 // in the language of msgs.
@@ -1346,7 +1574,9 @@ func (msgs Messages) SidebarMoveToTop() string {
 
 // SidebarMoveToBottom says "Move to Bottom"
 // in the language the app shows.
-func SidebarMoveToBottom() string { return In(i18n.Locale()).SidebarMoveToBottom() }
+func SidebarMoveToBottom() string {
+	return Catalog.Say("sidebarMoveToBottom", nil)
+}
 
 // SidebarMoveToBottom says "Move to Bottom"
 // in the language of msgs.
@@ -1356,7 +1586,9 @@ func (msgs Messages) SidebarMoveToBottom() string {
 
 // SidebarNeedsYou says "{count} needs you"
 // in the language the app shows.
-func SidebarNeedsYou(count int) string { return In(i18n.Locale()).SidebarNeedsYou(count) }
+func SidebarNeedsYou(count int) string {
+	return Catalog.Say("sidebarNeedsYou", map[string]any{"count": count})
+}
 
 // SidebarNeedsYou says "{count} needs you"
 // in the language of msgs.
@@ -1366,7 +1598,9 @@ func (msgs Messages) SidebarNeedsYou(count int) string {
 
 // NewSessionIn says "New Session in {project}"
 // in the language the app shows.
-func NewSessionIn(project string) string { return In(i18n.Locale()).NewSessionIn(project) }
+func NewSessionIn(project string) string {
+	return Catalog.Say("newSessionIn", map[string]any{"project": project})
+}
 
 // NewSessionIn says "New Session in {project}"
 // in the language of msgs.
@@ -1376,7 +1610,9 @@ func (msgs Messages) NewSessionIn(project string) string {
 
 // SessionRename says "Rename"
 // in the language the app shows.
-func SessionRename() string { return In(i18n.Locale()).SessionRename() }
+func SessionRename() string {
+	return Catalog.Say("sessionRename", nil)
+}
 
 // SessionRename says "Rename"
 // in the language of msgs.
@@ -1386,7 +1622,9 @@ func (msgs Messages) SessionRename() string {
 
 // SessionMarkRead says "Mark as Read"
 // in the language the app shows.
-func SessionMarkRead() string { return In(i18n.Locale()).SessionMarkRead() }
+func SessionMarkRead() string {
+	return Catalog.Say("sessionMarkRead", nil)
+}
 
 // SessionMarkRead says "Mark as Read"
 // in the language of msgs.
@@ -1396,7 +1634,9 @@ func (msgs Messages) SessionMarkRead() string {
 
 // SessionMoveToProject says "Move to Project"
 // in the language the app shows.
-func SessionMoveToProject() string { return In(i18n.Locale()).SessionMoveToProject() }
+func SessionMoveToProject() string {
+	return Catalog.Say("sessionMoveToProject", nil)
+}
 
 // SessionMoveToProject says "Move to Project"
 // in the language of msgs.
@@ -1406,7 +1646,9 @@ func (msgs Messages) SessionMoveToProject() string {
 
 // SessionCopyId says "Copy Session ID"
 // in the language the app shows.
-func SessionCopyId() string { return In(i18n.Locale()).SessionCopyId() }
+func SessionCopyId() string {
+	return Catalog.Say("sessionCopyId", nil)
+}
 
 // SessionCopyId says "Copy Session ID"
 // in the language of msgs.
@@ -1416,7 +1658,9 @@ func (msgs Messages) SessionCopyId() string {
 
 // SessionCopyDirectory says "Copy Directory"
 // in the language the app shows.
-func SessionCopyDirectory() string { return In(i18n.Locale()).SessionCopyDirectory() }
+func SessionCopyDirectory() string {
+	return Catalog.Say("sessionCopyDirectory", nil)
+}
 
 // SessionCopyDirectory says "Copy Directory"
 // in the language of msgs.
@@ -1426,7 +1670,9 @@ func (msgs Messages) SessionCopyDirectory() string {
 
 // SessionRevealIn says "Reveal in {app}"
 // in the language the app shows.
-func SessionRevealIn(app string) string { return In(i18n.Locale()).SessionRevealIn(app) }
+func SessionRevealIn(app string) string {
+	return Catalog.Say("sessionRevealIn", map[string]any{"app": app})
+}
 
 // SessionRevealIn says "Reveal in {app}"
 // in the language of msgs.
@@ -1436,7 +1682,9 @@ func (msgs Messages) SessionRevealIn(app string) string {
 
 // SettingsTitle says "Settings"
 // in the language the app shows.
-func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
+func SettingsTitle() string {
+	return Catalog.Say("settingsTitle", nil)
+}
 
 // SettingsTitle says "Settings"
 // in the language of msgs.
@@ -1446,7 +1694,9 @@ func (msgs Messages) SettingsTitle() string {
 
 // FooterNeedsYou says "{count, plural, one {# session needs you} other {# sessions need you}}"
 // in the language the app shows.
-func FooterNeedsYou(count int) string { return In(i18n.Locale()).FooterNeedsYou(count) }
+func FooterNeedsYou(count int) string {
+	return Catalog.Say("footerNeedsYou", map[string]any{"count": count})
+}
 
 // FooterNeedsYou says "{count, plural, one {# session needs you} other {# sessions need you}}"
 // in the language of msgs.
@@ -1456,7 +1706,9 @@ func (msgs Messages) FooterNeedsYou(count int) string {
 
 // FooterWorking says "{count, plural, one {# session working} other {# sessions working}}"
 // in the language the app shows.
-func FooterWorking(count int) string { return In(i18n.Locale()).FooterWorking(count) }
+func FooterWorking(count int) string {
+	return Catalog.Say("footerWorking", map[string]any{"count": count})
+}
 
 // FooterWorking says "{count, plural, one {# session working} other {# sessions working}}"
 // in the language of msgs.
@@ -1466,7 +1718,9 @@ func (msgs Messages) FooterWorking(count int) string {
 
 // FooterDone says "{count, plural, one {# session done, unseen} other {# sessions done, unseen}}"
 // in the language the app shows.
-func FooterDone(count int) string { return In(i18n.Locale()).FooterDone(count) }
+func FooterDone(count int) string {
+	return Catalog.Say("footerDone", map[string]any{"count": count})
+}
 
 // FooterDone says "{count, plural, one {# session done, unseen} other {# sessions done, unseen}}"
 // in the language of msgs.
@@ -1476,7 +1730,9 @@ func (msgs Messages) FooterDone(count int) string {
 
 // FooterGoToIt says "Go to it"
 // in the language the app shows.
-func FooterGoToIt() string { return In(i18n.Locale()).FooterGoToIt() }
+func FooterGoToIt() string {
+	return Catalog.Say("footerGoToIt", nil)
+}
 
 // FooterGoToIt says "Go to it"
 // in the language of msgs.
@@ -1486,7 +1742,9 @@ func (msgs Messages) FooterGoToIt() string {
 
 // FooterServiceTip says "Sessions run in kerod, in the background: they keep running when you quit kero."
 // in the language the app shows.
-func FooterServiceTip() string { return In(i18n.Locale()).FooterServiceTip() }
+func FooterServiceTip() string {
+	return Catalog.Say("footerServiceTip", nil)
+}
 
 // FooterServiceTip says "Sessions run in kerod, in the background: they keep running when you quit kero."
 // in the language of msgs.
@@ -1496,7 +1754,9 @@ func (msgs Messages) FooterServiceTip() string {
 
 // StatusConnecting says "Connecting…"
 // in the language the app shows.
-func StatusConnecting() string { return In(i18n.Locale()).StatusConnecting() }
+func StatusConnecting() string {
+	return Catalog.Say("statusConnecting", nil)
+}
 
 // StatusConnecting says "Connecting…"
 // in the language of msgs.
@@ -1506,7 +1766,9 @@ func (msgs Messages) StatusConnecting() string {
 
 // StatusConnectingLabel says "Connecting"
 // in the language the app shows.
-func StatusConnectingLabel() string { return In(i18n.Locale()).StatusConnectingLabel() }
+func StatusConnectingLabel() string {
+	return Catalog.Say("statusConnectingLabel", nil)
+}
 
 // StatusConnectingLabel says "Connecting"
 // in the language of msgs.
@@ -1516,7 +1778,9 @@ func (msgs Messages) StatusConnectingLabel() string {
 
 // StatusDisconnected says "Disconnected"
 // in the language the app shows.
-func StatusDisconnected() string { return In(i18n.Locale()).StatusDisconnected() }
+func StatusDisconnected() string {
+	return Catalog.Say("statusDisconnected", nil)
+}
 
 // StatusDisconnected says "Disconnected"
 // in the language of msgs.
@@ -1526,7 +1790,9 @@ func (msgs Messages) StatusDisconnected() string {
 
 // StatusWorking says "Working"
 // in the language the app shows.
-func StatusWorking() string { return In(i18n.Locale()).StatusWorking() }
+func StatusWorking() string {
+	return Catalog.Say("statusWorking", nil)
+}
 
 // StatusWorking says "Working"
 // in the language of msgs.
@@ -1536,7 +1802,9 @@ func (msgs Messages) StatusWorking() string {
 
 // StatusNeedsYou says "Needs you"
 // in the language the app shows.
-func StatusNeedsYou() string { return In(i18n.Locale()).StatusNeedsYou() }
+func StatusNeedsYou() string {
+	return Catalog.Say("statusNeedsYou", nil)
+}
 
 // StatusNeedsYou says "Needs you"
 // in the language of msgs.
@@ -1546,7 +1814,9 @@ func (msgs Messages) StatusNeedsYou() string {
 
 // StatusExited says "Exited"
 // in the language the app shows.
-func StatusExited() string { return In(i18n.Locale()).StatusExited() }
+func StatusExited() string {
+	return Catalog.Say("statusExited", nil)
+}
 
 // StatusExited says "Exited"
 // in the language of msgs.
@@ -1556,7 +1826,9 @@ func (msgs Messages) StatusExited() string {
 
 // StatusFailed says "Failed"
 // in the language the app shows.
-func StatusFailed() string { return In(i18n.Locale()).StatusFailed() }
+func StatusFailed() string {
+	return Catalog.Say("statusFailed", nil)
+}
 
 // StatusFailed says "Failed"
 // in the language of msgs.
@@ -1566,7 +1838,9 @@ func (msgs Messages) StatusFailed() string {
 
 // StatusDone says "Done"
 // in the language the app shows.
-func StatusDone() string { return In(i18n.Locale()).StatusDone() }
+func StatusDone() string {
+	return Catalog.Say("statusDone", nil)
+}
 
 // StatusDone says "Done"
 // in the language of msgs.
@@ -1576,7 +1850,9 @@ func (msgs Messages) StatusDone() string {
 
 // UpdateRestartTip says "Kero was updated: restart the background service to run the new version"
 // in the language the app shows.
-func UpdateRestartTip() string { return In(i18n.Locale()).UpdateRestartTip() }
+func UpdateRestartTip() string {
+	return Catalog.Say("updateRestartTip", nil)
+}
 
 // UpdateRestartTip says "Kero was updated: restart the background service to run the new version"
 // in the language of msgs.
@@ -1586,7 +1862,9 @@ func (msgs Messages) UpdateRestartTip() string {
 
 // UpdatedTitle says "Kero was updated"
 // in the language the app shows.
-func UpdatedTitle() string { return In(i18n.Locale()).UpdatedTitle() }
+func UpdatedTitle() string {
+	return Catalog.Say("updatedTitle", nil)
+}
 
 // UpdatedTitle says "Kero was updated"
 // in the language of msgs.
@@ -1596,7 +1874,9 @@ func (msgs Messages) UpdatedTitle() string {
 
 // UpdatedDetail says "The background service that runs your sessions is from another version. Restart it: your sessions start again where t…"
 // in the language the app shows.
-func UpdatedDetail() string { return In(i18n.Locale()).UpdatedDetail() }
+func UpdatedDetail() string {
+	return Catalog.Say("updatedDetail", nil)
+}
 
 // UpdatedDetail says "The background service that runs your sessions is from another version. Restart it: your sessions start again where t…"
 // in the language of msgs.
@@ -1606,7 +1886,9 @@ func (msgs Messages) UpdatedDetail() string {
 
 // ConnCantReach says "Can’t reach kerod"
 // in the language the app shows.
-func ConnCantReach() string { return In(i18n.Locale()).ConnCantReach() }
+func ConnCantReach() string {
+	return Catalog.Say("connCantReach", nil)
+}
 
 // ConnCantReach says "Can’t reach kerod"
 // in the language of msgs.
@@ -1616,7 +1898,9 @@ func (msgs Messages) ConnCantReach() string {
 
 // EmptyTitle says "Start a session"
 // in the language the app shows.
-func EmptyTitle() string { return In(i18n.Locale()).EmptyTitle() }
+func EmptyTitle() string {
+	return Catalog.Say("emptyTitle", nil)
+}
 
 // EmptyTitle says "Start a session"
 // in the language of msgs.
@@ -1626,7 +1910,9 @@ func (msgs Messages) EmptyTitle() string {
 
 // EmptyDetail says "Sessions keep running in the background — quit Kero and come back to everything just as you left it."
 // in the language the app shows.
-func EmptyDetail() string { return In(i18n.Locale()).EmptyDetail() }
+func EmptyDetail() string {
+	return Catalog.Say("emptyDetail", nil)
+}
 
 // EmptyDetail says "Sessions keep running in the background — quit Kero and come back to everything just as you left it."
 // in the language of msgs.
@@ -1636,7 +1922,9 @@ func (msgs Messages) EmptyDetail() string {
 
 // EmptyForAgents says "For agents"
 // in the language the app shows.
-func EmptyForAgents() string { return In(i18n.Locale()).EmptyForAgents() }
+func EmptyForAgents() string {
+	return Catalog.Say("emptyForAgents", nil)
+}
 
 // EmptyForAgents says "For agents"
 // in the language of msgs.
@@ -1646,7 +1934,9 @@ func (msgs Messages) EmptyForAgents() string {
 
 // PaletteSettingsPage says "Settings: {page}"
 // in the language the app shows.
-func PaletteSettingsPage(page string) string { return In(i18n.Locale()).PaletteSettingsPage(page) }
+func PaletteSettingsPage(page string) string {
+	return Catalog.Say("paletteSettingsPage", map[string]any{"page": page})
+}
 
 // PaletteSettingsPage says "Settings: {page}"
 // in the language of msgs.
@@ -1656,7 +1946,9 @@ func (msgs Messages) PaletteSettingsPage(page string) string {
 
 // PaletteRestartService says "Restart Background Service"
 // in the language the app shows.
-func PaletteRestartService() string { return In(i18n.Locale()).PaletteRestartService() }
+func PaletteRestartService() string {
+	return Catalog.Say("paletteRestartService", nil)
+}
 
 // PaletteRestartService says "Restart Background Service"
 // in the language of msgs.
@@ -1666,7 +1958,9 @@ func (msgs Messages) PaletteRestartService() string {
 
 // PaletteRestartServiceDetail says "Sessions start again where they were"
 // in the language the app shows.
-func PaletteRestartServiceDetail() string { return In(i18n.Locale()).PaletteRestartServiceDetail() }
+func PaletteRestartServiceDetail() string {
+	return Catalog.Say("paletteRestartServiceDetail", nil)
+}
 
 // PaletteRestartServiceDetail says "Sessions start again where they were"
 // in the language of msgs.
@@ -1676,7 +1970,9 @@ func (msgs Messages) PaletteRestartServiceDetail() string {
 
 // PaletteOpenInBrowser says "Open in Browser Pane"
 // in the language the app shows.
-func PaletteOpenInBrowser() string { return In(i18n.Locale()).PaletteOpenInBrowser() }
+func PaletteOpenInBrowser() string {
+	return Catalog.Say("paletteOpenInBrowser", nil)
+}
 
 // PaletteOpenInBrowser says "Open in Browser Pane"
 // in the language of msgs.
@@ -1686,7 +1982,9 @@ func (msgs Messages) PaletteOpenInBrowser() string {
 
 // PaletteLabel says "Go to Session"
 // in the language the app shows.
-func PaletteLabel() string { return In(i18n.Locale()).PaletteLabel() }
+func PaletteLabel() string {
+	return Catalog.Say("paletteLabel", nil)
+}
 
 // PaletteLabel says "Go to Session"
 // in the language of msgs.
@@ -1696,7 +1994,9 @@ func (msgs Messages) PaletteLabel() string {
 
 // PalettePlaceholder says "Go to session or run a command…"
 // in the language the app shows.
-func PalettePlaceholder() string { return In(i18n.Locale()).PalettePlaceholder() }
+func PalettePlaceholder() string {
+	return Catalog.Say("palettePlaceholder", nil)
+}
 
 // PalettePlaceholder says "Go to session or run a command…"
 // in the language of msgs.
@@ -1706,7 +2006,9 @@ func (msgs Messages) PalettePlaceholder() string {
 
 // PaletteNoMatches says "No matches"
 // in the language the app shows.
-func PaletteNoMatches() string { return In(i18n.Locale()).PaletteNoMatches() }
+func PaletteNoMatches() string {
+	return Catalog.Say("paletteNoMatches", nil)
+}
 
 // PaletteNoMatches says "No matches"
 // in the language of msgs.
@@ -1716,7 +2018,9 @@ func (msgs Messages) PaletteNoMatches() string {
 
 // PaletteCommands says "Commands"
 // in the language the app shows.
-func PaletteCommands() string { return In(i18n.Locale()).PaletteCommands() }
+func PaletteCommands() string {
+	return Catalog.Say("paletteCommands", nil)
+}
 
 // PaletteCommands says "Commands"
 // in the language of msgs.
@@ -1726,7 +2030,9 @@ func (msgs Messages) PaletteCommands() string {
 
 // PaletteConversations says "Recent Conversations"
 // in the language the app shows.
-func PaletteConversations() string { return In(i18n.Locale()).PaletteConversations() }
+func PaletteConversations() string {
+	return Catalog.Say("paletteConversations", nil)
+}
 
 // PaletteConversations says "Recent Conversations"
 // in the language of msgs.
@@ -1736,7 +2042,9 @@ func (msgs Messages) PaletteConversations() string {
 
 // PaletteConversationsLabel says "Resume Conversation"
 // in the language the app shows.
-func PaletteConversationsLabel() string { return In(i18n.Locale()).PaletteConversationsLabel() }
+func PaletteConversationsLabel() string {
+	return Catalog.Say("paletteConversationsLabel", nil)
+}
 
 // PaletteConversationsLabel says "Resume Conversation"
 // in the language of msgs.
@@ -1747,7 +2055,7 @@ func (msgs Messages) PaletteConversationsLabel() string {
 // PaletteConversationsPlaceholder says "Find a conversation to resume…"
 // in the language the app shows.
 func PaletteConversationsPlaceholder() string {
-	return In(i18n.Locale()).PaletteConversationsPlaceholder()
+	return Catalog.Say("paletteConversationsPlaceholder", nil)
 }
 
 // PaletteConversationsPlaceholder says "Find a conversation to resume…"
@@ -1758,7 +2066,9 @@ func (msgs Messages) PaletteConversationsPlaceholder() string {
 
 // PaletteNoConversations says "No conversations yet. Coding agents’ conversations show here once Kero’s skill is set up for them."
 // in the language the app shows.
-func PaletteNoConversations() string { return In(i18n.Locale()).PaletteNoConversations() }
+func PaletteNoConversations() string {
+	return Catalog.Say("paletteNoConversations", nil)
+}
 
 // PaletteNoConversations says "No conversations yet. Coding agents’ conversations show here once Kero’s skill is set up for them."
 // in the language of msgs.
@@ -1768,7 +2078,9 @@ func (msgs Messages) PaletteNoConversations() string {
 
 // PaletteConversationRunning says "running"
 // in the language the app shows.
-func PaletteConversationRunning() string { return In(i18n.Locale()).PaletteConversationRunning() }
+func PaletteConversationRunning() string {
+	return Catalog.Say("paletteConversationRunning", nil)
+}
 
 // PaletteConversationRunning says "running"
 // in the language of msgs.
@@ -1778,7 +2090,9 @@ func (msgs Messages) PaletteConversationRunning() string {
 
 // AgoNow says "now"
 // in the language the app shows.
-func AgoNow() string { return In(i18n.Locale()).AgoNow() }
+func AgoNow() string {
+	return Catalog.Say("agoNow", nil)
+}
 
 // AgoNow says "now"
 // in the language of msgs.
@@ -1788,7 +2102,9 @@ func (msgs Messages) AgoNow() string {
 
 // AgoMinutes says "{n}m"
 // in the language the app shows.
-func AgoMinutes(n int) string { return In(i18n.Locale()).AgoMinutes(n) }
+func AgoMinutes(n int) string {
+	return Catalog.Say("agoMinutes", map[string]any{"n": n})
+}
 
 // AgoMinutes says "{n}m"
 // in the language of msgs.
@@ -1798,7 +2114,9 @@ func (msgs Messages) AgoMinutes(n int) string {
 
 // AgoHours says "{n}h"
 // in the language the app shows.
-func AgoHours(n int) string { return In(i18n.Locale()).AgoHours(n) }
+func AgoHours(n int) string {
+	return Catalog.Say("agoHours", map[string]any{"n": n})
+}
 
 // AgoHours says "{n}h"
 // in the language of msgs.
@@ -1808,7 +2126,9 @@ func (msgs Messages) AgoHours(n int) string {
 
 // AgoDays says "{n}d"
 // in the language the app shows.
-func AgoDays(n int) string { return In(i18n.Locale()).AgoDays(n) }
+func AgoDays(n int) string {
+	return Catalog.Say("agoDays", map[string]any{"n": n})
+}
 
 // AgoDays says "{n}d"
 // in the language of msgs.
@@ -1818,7 +2138,9 @@ func (msgs Messages) AgoDays(n int) string {
 
 // AgoWeeks says "{n}w"
 // in the language the app shows.
-func AgoWeeks(n int) string { return In(i18n.Locale()).AgoWeeks(n) }
+func AgoWeeks(n int) string {
+	return Catalog.Say("agoWeeks", map[string]any{"n": n})
+}
 
 // AgoWeeks says "{n}w"
 // in the language of msgs.
@@ -1828,7 +2150,9 @@ func (msgs Messages) AgoWeeks(n int) string {
 
 // PaneSplitLeft says "Split Left"
 // in the language the app shows.
-func PaneSplitLeft() string { return In(i18n.Locale()).PaneSplitLeft() }
+func PaneSplitLeft() string {
+	return Catalog.Say("paneSplitLeft", nil)
+}
 
 // PaneSplitLeft says "Split Left"
 // in the language of msgs.
@@ -1838,7 +2162,9 @@ func (msgs Messages) PaneSplitLeft() string {
 
 // PaneSplitUp says "Split Up"
 // in the language the app shows.
-func PaneSplitUp() string { return In(i18n.Locale()).PaneSplitUp() }
+func PaneSplitUp() string {
+	return Catalog.Say("paneSplitUp", nil)
+}
 
 // PaneSplitUp says "Split Up"
 // in the language of msgs.
@@ -1848,7 +2174,9 @@ func (msgs Messages) PaneSplitUp() string {
 
 // PaneSwap says "Swap Panes"
 // in the language the app shows.
-func PaneSwap() string { return In(i18n.Locale()).PaneSwap() }
+func PaneSwap() string {
+	return Catalog.Say("paneSwap", nil)
+}
 
 // PaneSwap says "Swap Panes"
 // in the language of msgs.
@@ -1858,7 +2186,9 @@ func (msgs Messages) PaneSwap() string {
 
 // PaneDragTip says "Drag to move this pane"
 // in the language the app shows.
-func PaneDragTip() string { return In(i18n.Locale()).PaneDragTip() }
+func PaneDragTip() string {
+	return Catalog.Say("paneDragTip", nil)
+}
 
 // PaneDragTip says "Drag to move this pane"
 // in the language of msgs.
@@ -1868,7 +2198,9 @@ func (msgs Messages) PaneDragTip() string {
 
 // PaneShowAll says "Show All Panes"
 // in the language the app shows.
-func PaneShowAll() string { return In(i18n.Locale()).PaneShowAll() }
+func PaneShowAll() string {
+	return Catalog.Say("paneShowAll", nil)
+}
 
 // PaneShowAll says "Show All Panes"
 // in the language of msgs.
@@ -1878,7 +2210,9 @@ func (msgs Messages) PaneShowAll() string {
 
 // PanePin says "Pin Pane"
 // in the language the app shows.
-func PanePin() string { return In(i18n.Locale()).PanePin() }
+func PanePin() string {
+	return Catalog.Say("panePin", nil)
+}
 
 // PanePin says "Pin Pane"
 // in the language of msgs.
@@ -1888,7 +2222,9 @@ func (msgs Messages) PanePin() string {
 
 // PaneClose says "Close Pane"
 // in the language the app shows.
-func PaneClose() string { return In(i18n.Locale()).PaneClose() }
+func PaneClose() string {
+	return Catalog.Say("paneClose", nil)
+}
 
 // PaneClose says "Close Pane"
 // in the language of msgs.
@@ -1898,7 +2234,9 @@ func (msgs Messages) PaneClose() string {
 
 // SidebarShowPanes says "Show Panes"
 // in the language the app shows.
-func SidebarShowPanes() string { return In(i18n.Locale()).SidebarShowPanes() }
+func SidebarShowPanes() string {
+	return Catalog.Say("sidebarShowPanes", nil)
+}
 
 // SidebarShowPanes says "Show Panes"
 // in the language of msgs.
@@ -1908,7 +2246,9 @@ func (msgs Messages) SidebarShowPanes() string {
 
 // SidebarHidePanes says "Hide Panes"
 // in the language the app shows.
-func SidebarHidePanes() string { return In(i18n.Locale()).SidebarHidePanes() }
+func SidebarHidePanes() string {
+	return Catalog.Say("sidebarHidePanes", nil)
+}
 
 // SidebarHidePanes says "Hide Panes"
 // in the language of msgs.
@@ -1918,7 +2258,9 @@ func (msgs Messages) SidebarHidePanes() string {
 
 // PaneNeedsPermission says "Needs your permission"
 // in the language the app shows.
-func PaneNeedsPermission() string { return In(i18n.Locale()).PaneNeedsPermission() }
+func PaneNeedsPermission() string {
+	return Catalog.Say("paneNeedsPermission", nil)
+}
 
 // PaneNeedsPermission says "Needs your permission"
 // in the language of msgs.
@@ -1928,7 +2270,9 @@ func (msgs Messages) PaneNeedsPermission() string {
 
 // PaneHasQuestion says "Has a question"
 // in the language the app shows.
-func PaneHasQuestion() string { return In(i18n.Locale()).PaneHasQuestion() }
+func PaneHasQuestion() string {
+	return Catalog.Say("paneHasQuestion", nil)
+}
 
 // PaneHasQuestion says "Has a question"
 // in the language of msgs.
@@ -1938,7 +2282,9 @@ func (msgs Messages) PaneHasQuestion() string {
 
 // PaneNeedsSignIn says "Needs you to sign in"
 // in the language the app shows.
-func PaneNeedsSignIn() string { return In(i18n.Locale()).PaneNeedsSignIn() }
+func PaneNeedsSignIn() string {
+	return Catalog.Say("paneNeedsSignIn", nil)
+}
 
 // PaneNeedsSignIn says "Needs you to sign in"
 // in the language of msgs.
@@ -1948,7 +2294,9 @@ func (msgs Messages) PaneNeedsSignIn() string {
 
 // PaneExited says "Exited {code}"
 // in the language the app shows.
-func PaneExited(code string) string { return In(i18n.Locale()).PaneExited(code) }
+func PaneExited(code string) string {
+	return Catalog.Say("paneExited", map[string]any{"code": code})
+}
 
 // PaneExited says "Exited {code}"
 // in the language of msgs.
@@ -1958,7 +2306,9 @@ func (msgs Messages) PaneExited(code string) string {
 
 // PaneForegroundTip says "Running in the foreground"
 // in the language the app shows.
-func PaneForegroundTip() string { return In(i18n.Locale()).PaneForegroundTip() }
+func PaneForegroundTip() string {
+	return Catalog.Say("paneForegroundTip", nil)
+}
 
 // PaneForegroundTip says "Running in the foreground"
 // in the language of msgs.
@@ -1968,7 +2318,9 @@ func (msgs Messages) PaneForegroundTip() string {
 
 // PaneCantShow says "Can’t show this pane"
 // in the language the app shows.
-func PaneCantShow() string { return In(i18n.Locale()).PaneCantShow() }
+func PaneCantShow() string {
+	return Catalog.Say("paneCantShow", nil)
+}
 
 // PaneCantShow says "Can’t show this pane"
 // in the language of msgs.
@@ -1978,7 +2330,9 @@ func (msgs Messages) PaneCantShow() string {
 
 // QuickPaneIsBrowser says "The pane in focus is a browser — focus a terminal pane of the session"
 // in the language the app shows.
-func QuickPaneIsBrowser() string { return In(i18n.Locale()).QuickPaneIsBrowser() }
+func QuickPaneIsBrowser() string {
+	return Catalog.Say("quickPaneIsBrowser", nil)
+}
 
 // QuickPaneIsBrowser says "The pane in focus is a browser — focus a terminal pane of the session"
 // in the language of msgs.
@@ -1988,7 +2342,9 @@ func (msgs Messages) QuickPaneIsBrowser() string {
 
 // PaneAttaching says "Attaching"
 // in the language the app shows.
-func PaneAttaching() string { return In(i18n.Locale()).PaneAttaching() }
+func PaneAttaching() string {
+	return Catalog.Say("paneAttaching", nil)
+}
 
 // PaneAttaching says "Attaching"
 // in the language of msgs.
@@ -1998,7 +2354,9 @@ func (msgs Messages) PaneAttaching() string {
 
 // PageGeneral says "General"
 // in the language the app shows.
-func PageGeneral() string { return In(i18n.Locale()).PageGeneral() }
+func PageGeneral() string {
+	return Catalog.Say("pageGeneral", nil)
+}
 
 // PageGeneral says "General"
 // in the language of msgs.
@@ -2008,7 +2366,9 @@ func (msgs Messages) PageGeneral() string {
 
 // PageAppearance says "Appearance"
 // in the language the app shows.
-func PageAppearance() string { return In(i18n.Locale()).PageAppearance() }
+func PageAppearance() string {
+	return Catalog.Say("pageAppearance", nil)
+}
 
 // PageAppearance says "Appearance"
 // in the language of msgs.
@@ -2018,7 +2378,9 @@ func (msgs Messages) PageAppearance() string {
 
 // PageTerminal says "Terminal"
 // in the language the app shows.
-func PageTerminal() string { return In(i18n.Locale()).PageTerminal() }
+func PageTerminal() string {
+	return Catalog.Say("pageTerminal", nil)
+}
 
 // PageTerminal says "Terminal"
 // in the language of msgs.
@@ -2028,7 +2390,9 @@ func (msgs Messages) PageTerminal() string {
 
 // PageShell says "Shell"
 // in the language the app shows.
-func PageShell() string { return In(i18n.Locale()).PageShell() }
+func PageShell() string {
+	return Catalog.Say("pageShell", nil)
+}
 
 // PageShell says "Shell"
 // in the language of msgs.
@@ -2038,7 +2402,9 @@ func (msgs Messages) PageShell() string {
 
 // PageNotifications says "Notifications"
 // in the language the app shows.
-func PageNotifications() string { return In(i18n.Locale()).PageNotifications() }
+func PageNotifications() string {
+	return Catalog.Say("pageNotifications", nil)
+}
 
 // PageNotifications says "Notifications"
 // in the language of msgs.
@@ -2048,7 +2414,9 @@ func (msgs Messages) PageNotifications() string {
 
 // PageKeyboard says "Keyboard"
 // in the language the app shows.
-func PageKeyboard() string { return In(i18n.Locale()).PageKeyboard() }
+func PageKeyboard() string {
+	return Catalog.Say("pageKeyboard", nil)
+}
 
 // PageKeyboard says "Keyboard"
 // in the language of msgs.
@@ -2058,7 +2426,9 @@ func (msgs Messages) PageKeyboard() string {
 
 // PageAgents says "Agents"
 // in the language the app shows.
-func PageAgents() string { return In(i18n.Locale()).PageAgents() }
+func PageAgents() string {
+	return Catalog.Say("pageAgents", nil)
+}
 
 // PageAgents says "Agents"
 // in the language of msgs.
@@ -2068,7 +2438,9 @@ func (msgs Messages) PageAgents() string {
 
 // PageAdvanced says "Advanced"
 // in the language the app shows.
-func PageAdvanced() string { return In(i18n.Locale()).PageAdvanced() }
+func PageAdvanced() string {
+	return Catalog.Say("pageAdvanced", nil)
+}
 
 // PageAdvanced says "Advanced"
 // in the language of msgs.
@@ -2078,7 +2450,9 @@ func (msgs Messages) PageAdvanced() string {
 
 // SvcNotRunning says "Not running"
 // in the language the app shows.
-func SvcNotRunning() string { return In(i18n.Locale()).SvcNotRunning() }
+func SvcNotRunning() string {
+	return Catalog.Say("svcNotRunning", nil)
+}
 
 // SvcNotRunning says "Not running"
 // in the language of msgs.
@@ -2089,7 +2463,7 @@ func (msgs Messages) SvcNotRunning() string {
 // SvcRunning says "Running (pid {pid}) for {duration} · {sessions, plural, one {# session} other {# sessions}}, {panes, plural, one {# …"
 // in the language the app shows.
 func SvcRunning(pid string, duration string, sessions int, panes int) string {
-	return In(i18n.Locale()).SvcRunning(pid, duration, sessions, panes)
+	return Catalog.Say("svcRunning", map[string]any{"pid": pid, "duration": duration, "sessions": sessions, "panes": panes})
 }
 
 // SvcRunning says "Running (pid {pid}) for {duration} · {sessions, plural, one {# session} other {# sessions}}, {panes, plural, one {# …"
@@ -2100,7 +2474,9 @@ func (msgs Messages) SvcRunning(pid string, duration string, sessions int, panes
 
 // SvcStale says " · still an earlier Kero: restart it to update"
 // in the language the app shows.
-func SvcStale() string { return In(i18n.Locale()).SvcStale() }
+func SvcStale() string {
+	return Catalog.Say("svcStale", nil)
+}
 
 // SvcStale says " · still an earlier Kero: restart it to update"
 // in the language of msgs.
@@ -2111,7 +2487,7 @@ func (msgs Messages) SvcStale() string {
 // SvcRunningUnreadable says "Running (pid {pid}) for {duration} · the sessions could not be read"
 // in the language the app shows.
 func SvcRunningUnreadable(pid string, duration string) string {
-	return In(i18n.Locale()).SvcRunningUnreadable(pid, duration)
+	return Catalog.Say("svcRunningUnreadable", map[string]any{"pid": pid, "duration": duration})
 }
 
 // SvcRunningUnreadable says "Running (pid {pid}) for {duration} · the sessions could not be read"
@@ -2122,7 +2498,9 @@ func (msgs Messages) SvcRunningUnreadable(pid string, duration string) string {
 
 // SvcAnotherVersion says "Running · another version of Kero: restart it"
 // in the language the app shows.
-func SvcAnotherVersion() string { return In(i18n.Locale()).SvcAnotherVersion() }
+func SvcAnotherVersion() string {
+	return Catalog.Say("svcAnotherVersion", nil)
+}
 
 // SvcAnotherVersion says "Running · another version of Kero: restart it"
 // in the language of msgs.
@@ -2132,7 +2510,9 @@ func (msgs Messages) SvcAnotherVersion() string {
 
 // DurUnderMinute says "under a minute"
 // in the language the app shows.
-func DurUnderMinute() string { return In(i18n.Locale()).DurUnderMinute() }
+func DurUnderMinute() string {
+	return Catalog.Say("durUnderMinute", nil)
+}
 
 // DurUnderMinute says "under a minute"
 // in the language of msgs.
@@ -2142,7 +2522,9 @@ func (msgs Messages) DurUnderMinute() string {
 
 // DurMinutes says "{n} min"
 // in the language the app shows.
-func DurMinutes(n int) string { return In(i18n.Locale()).DurMinutes(n) }
+func DurMinutes(n int) string {
+	return Catalog.Say("durMinutes", map[string]any{"n": n})
+}
 
 // DurMinutes says "{n} min"
 // in the language of msgs.
@@ -2152,7 +2534,9 @@ func (msgs Messages) DurMinutes(n int) string {
 
 // DurHours says "{n} h"
 // in the language the app shows.
-func DurHours(n int) string { return In(i18n.Locale()).DurHours(n) }
+func DurHours(n int) string {
+	return Catalog.Say("durHours", map[string]any{"n": n})
+}
 
 // DurHours says "{n} h"
 // in the language of msgs.
@@ -2162,7 +2546,9 @@ func (msgs Messages) DurHours(n int) string {
 
 // DurDays says "{n, plural, one {# day} other {# days}}"
 // in the language the app shows.
-func DurDays(n int) string { return In(i18n.Locale()).DurDays(n) }
+func DurDays(n int) string {
+	return Catalog.Say("durDays", map[string]any{"n": n})
+}
 
 // DurDays says "{n, plural, one {# day} other {# days}}"
 // in the language of msgs.
@@ -2172,7 +2558,9 @@ func (msgs Messages) DurDays(n int) string {
 
 // SettingsOpenConfigLabel says "Open the config file"
 // in the language the app shows.
-func SettingsOpenConfigLabel() string { return In(i18n.Locale()).SettingsOpenConfigLabel() }
+func SettingsOpenConfigLabel() string {
+	return Catalog.Say("settingsOpenConfigLabel", nil)
+}
 
 // SettingsOpenConfigLabel says "Open the config file"
 // in the language of msgs.
@@ -2182,7 +2570,9 @@ func (msgs Messages) SettingsOpenConfigLabel() string {
 
 // SettingsOpenConfig says "Open config file"
 // in the language the app shows.
-func SettingsOpenConfig() string { return In(i18n.Locale()).SettingsOpenConfig() }
+func SettingsOpenConfig() string {
+	return Catalog.Say("settingsOpenConfig", nil)
+}
 
 // SettingsOpenConfig says "Open config file"
 // in the language of msgs.
@@ -2192,7 +2582,9 @@ func (msgs Messages) SettingsOpenConfig() string {
 
 // SettingsSearchLabel says "Search settings"
 // in the language the app shows.
-func SettingsSearchLabel() string { return In(i18n.Locale()).SettingsSearchLabel() }
+func SettingsSearchLabel() string {
+	return Catalog.Say("settingsSearchLabel", nil)
+}
 
 // SettingsSearchLabel says "Search settings"
 // in the language of msgs.
@@ -2202,7 +2594,9 @@ func (msgs Messages) SettingsSearchLabel() string {
 
 // SettingsClearSearch says "Clear the search"
 // in the language the app shows.
-func SettingsClearSearch() string { return In(i18n.Locale()).SettingsClearSearch() }
+func SettingsClearSearch() string {
+	return Catalog.Say("settingsClearSearch", nil)
+}
 
 // SettingsClearSearch says "Clear the search"
 // in the language of msgs.
@@ -2212,7 +2606,9 @@ func (msgs Messages) SettingsClearSearch() string {
 
 // SetSessions says "Sessions"
 // in the language the app shows.
-func SetSessions() string { return In(i18n.Locale()).SetSessions() }
+func SetSessions() string {
+	return Catalog.Say("setSessions", nil)
+}
 
 // SetSessions says "Sessions"
 // in the language of msgs.
@@ -2222,7 +2618,9 @@ func (msgs Messages) SetSessions() string {
 
 // SetSessionsDetail says "Sessions keep running in the background when Kero quits; {action} ends them."
 // in the language the app shows.
-func SetSessionsDetail(action string) string { return In(i18n.Locale()).SetSessionsDetail(action) }
+func SetSessionsDetail(action string) string {
+	return Catalog.Say("setSessionsDetail", map[string]any{"action": action})
+}
 
 // SetSessionsDetail says "Sessions keep running in the background when Kero quits; {action} ends them."
 // in the language of msgs.
@@ -2232,7 +2630,9 @@ func (msgs Messages) SetSessionsDetail(action string) string {
 
 // SetNewSessionsStartIn says "New sessions start in"
 // in the language the app shows.
-func SetNewSessionsStartIn() string { return In(i18n.Locale()).SetNewSessionsStartIn() }
+func SetNewSessionsStartIn() string {
+	return Catalog.Say("setNewSessionsStartIn", nil)
+}
 
 // SetNewSessionsStartIn says "New sessions start in"
 // in the language of msgs.
@@ -2242,7 +2642,9 @@ func (msgs Messages) SetNewSessionsStartIn() string {
 
 // SetDirCurrent says "Current Folder"
 // in the language the app shows.
-func SetDirCurrent() string { return In(i18n.Locale()).SetDirCurrent() }
+func SetDirCurrent() string {
+	return Catalog.Say("setDirCurrent", nil)
+}
 
 // SetDirCurrent says "Current Folder"
 // in the language of msgs.
@@ -2252,7 +2654,9 @@ func (msgs Messages) SetDirCurrent() string {
 
 // SetDirProject says "Project"
 // in the language the app shows.
-func SetDirProject() string { return In(i18n.Locale()).SetDirProject() }
+func SetDirProject() string {
+	return Catalog.Say("setDirProject", nil)
+}
 
 // SetDirProject says "Project"
 // in the language of msgs.
@@ -2262,7 +2666,9 @@ func (msgs Messages) SetDirProject() string {
 
 // SetDirHome says "Home"
 // in the language the app shows.
-func SetDirHome() string { return In(i18n.Locale()).SetDirHome() }
+func SetDirHome() string {
+	return Catalog.Say("setDirHome", nil)
+}
 
 // SetDirHome says "Home"
 // in the language of msgs.
@@ -2272,7 +2678,9 @@ func (msgs Messages) SetDirHome() string {
 
 // SetDirCustom says "Custom…"
 // in the language the app shows.
-func SetDirCustom() string { return In(i18n.Locale()).SetDirCustom() }
+func SetDirCustom() string {
+	return Catalog.Say("setDirCustom", nil)
+}
 
 // SetDirCustom says "Custom…"
 // in the language of msgs.
@@ -2282,7 +2690,9 @@ func (msgs Messages) SetDirCustom() string {
 
 // SetNewSessionFolderDetail says "Sessions on other hosts start in their home, as they do here when the folder is gone."
 // in the language the app shows.
-func SetNewSessionFolderDetail() string { return In(i18n.Locale()).SetNewSessionFolderDetail() }
+func SetNewSessionFolderDetail() string {
+	return Catalog.Say("setNewSessionFolderDetail", nil)
+}
 
 // SetNewSessionFolderDetail says "Sessions on other hosts start in their home, as they do here when the folder is gone."
 // in the language of msgs.
@@ -2292,7 +2702,9 @@ func (msgs Messages) SetNewSessionFolderDetail() string {
 
 // SetChooseFolder says "Choose…"
 // in the language the app shows.
-func SetChooseFolder() string { return In(i18n.Locale()).SetChooseFolder() }
+func SetChooseFolder() string {
+	return Catalog.Say("setChooseFolder", nil)
+}
 
 // SetChooseFolder says "Choose…"
 // in the language of msgs.
@@ -2302,7 +2714,9 @@ func (msgs Messages) SetChooseFolder() string {
 
 // SetSessionName says "Name sessions after"
 // in the language the app shows.
-func SetSessionName() string { return In(i18n.Locale()).SetSessionName() }
+func SetSessionName() string {
+	return Catalog.Say("setSessionName", nil)
+}
 
 // SetSessionName says "Name sessions after"
 // in the language of msgs.
@@ -2312,7 +2726,9 @@ func (msgs Messages) SetSessionName() string {
 
 // SetSessionNameDetail says "Until you or an agent name one. With Pane You’re In, a pane running only its shell defers to the pane that needs yo…"
 // in the language the app shows.
-func SetSessionNameDetail() string { return In(i18n.Locale()).SetSessionNameDetail() }
+func SetSessionNameDetail() string {
+	return Catalog.Say("setSessionNameDetail", nil)
+}
 
 // SetSessionNameDetail says "Until you or an agent name one. With Pane You’re In, a pane running only its shell defers to the pane that needs yo…"
 // in the language of msgs.
@@ -2322,7 +2738,9 @@ func (msgs Messages) SetSessionNameDetail() string {
 
 // SetNameFocused says "Pane You’re In"
 // in the language the app shows.
-func SetNameFocused() string { return In(i18n.Locale()).SetNameFocused() }
+func SetNameFocused() string {
+	return Catalog.Say("setNameFocused", nil)
+}
 
 // SetNameFocused says "Pane You’re In"
 // in the language of msgs.
@@ -2332,7 +2750,9 @@ func (msgs Messages) SetNameFocused() string {
 
 // SetNameLead says "Pane That Needs You"
 // in the language the app shows.
-func SetNameLead() string { return In(i18n.Locale()).SetNameLead() }
+func SetNameLead() string {
+	return Catalog.Say("setNameLead", nil)
+}
 
 // SetNameLead says "Pane That Needs You"
 // in the language of msgs.
@@ -2342,7 +2762,9 @@ func (msgs Messages) SetNameLead() string {
 
 // SetNameFolder says "Folder"
 // in the language the app shows.
-func SetNameFolder() string { return In(i18n.Locale()).SetNameFolder() }
+func SetNameFolder() string {
+	return Catalog.Say("setNameFolder", nil)
+}
 
 // SetNameFolder says "Folder"
 // in the language of msgs.
@@ -2352,7 +2774,9 @@ func (msgs Messages) SetNameFolder() string {
 
 // SetSidebarRows says "Sidebar rows"
 // in the language the app shows.
-func SetSidebarRows() string { return In(i18n.Locale()).SetSidebarRows() }
+func SetSidebarRows() string {
+	return Catalog.Say("setSidebarRows", nil)
+}
 
 // SetSidebarRows says "Sidebar rows"
 // in the language of msgs.
@@ -2362,7 +2786,9 @@ func (msgs Messages) SetSidebarRows() string {
 
 // SetSidebarRowsDetail says "Detailed rows add a line under each session’s name: its status message, else its branch and changes."
 // in the language the app shows.
-func SetSidebarRowsDetail() string { return In(i18n.Locale()).SetSidebarRowsDetail() }
+func SetSidebarRowsDetail() string {
+	return Catalog.Say("setSidebarRowsDetail", nil)
+}
 
 // SetSidebarRowsDetail says "Detailed rows add a line under each session’s name: its status message, else its branch and changes."
 // in the language of msgs.
@@ -2372,7 +2798,9 @@ func (msgs Messages) SetSidebarRowsDetail() string {
 
 // SetRowsDetailed says "Detailed"
 // in the language the app shows.
-func SetRowsDetailed() string { return In(i18n.Locale()).SetRowsDetailed() }
+func SetRowsDetailed() string {
+	return Catalog.Say("setRowsDetailed", nil)
+}
 
 // SetRowsDetailed says "Detailed"
 // in the language of msgs.
@@ -2382,7 +2810,9 @@ func (msgs Messages) SetRowsDetailed() string {
 
 // SetRowsCompact says "Compact"
 // in the language the app shows.
-func SetRowsCompact() string { return In(i18n.Locale()).SetRowsCompact() }
+func SetRowsCompact() string {
+	return Catalog.Say("setRowsCompact", nil)
+}
 
 // SetRowsCompact says "Compact"
 // in the language of msgs.
@@ -2392,7 +2822,9 @@ func (msgs Messages) SetRowsCompact() string {
 
 // SetSidebarCount says "Session count"
 // in the language the app shows.
-func SetSidebarCount() string { return In(i18n.Locale()).SetSidebarCount() }
+func SetSidebarCount() string {
+	return Catalog.Say("setSidebarCount", nil)
+}
 
 // SetSidebarCount says "Session count"
 // in the language of msgs.
@@ -2402,7 +2834,9 @@ func (msgs Messages) SetSidebarCount() string {
 
 // SetSidebarCountDetail says "Show, beside each project’s name, how many sessions it holds."
 // in the language the app shows.
-func SetSidebarCountDetail() string { return In(i18n.Locale()).SetSidebarCountDetail() }
+func SetSidebarCountDetail() string {
+	return Catalog.Say("setSidebarCountDetail", nil)
+}
 
 // SetSidebarCountDetail says "Show, beside each project’s name, how many sessions it holds."
 // in the language of msgs.
@@ -2412,7 +2846,9 @@ func (msgs Messages) SetSidebarCountDetail() string {
 
 // SetFocusFollowsMouse says "Focus follows mouse"
 // in the language the app shows.
-func SetFocusFollowsMouse() string { return In(i18n.Locale()).SetFocusFollowsMouse() }
+func SetFocusFollowsMouse() string {
+	return Catalog.Say("setFocusFollowsMouse", nil)
+}
 
 // SetFocusFollowsMouse says "Focus follows mouse"
 // in the language of msgs.
@@ -2422,7 +2858,9 @@ func (msgs Messages) SetFocusFollowsMouse() string {
 
 // SetFocusFollowsMouseDetail says "A pane takes the focus when the pointer moves into it, without a click."
 // in the language the app shows.
-func SetFocusFollowsMouseDetail() string { return In(i18n.Locale()).SetFocusFollowsMouseDetail() }
+func SetFocusFollowsMouseDetail() string {
+	return Catalog.Say("setFocusFollowsMouseDetail", nil)
+}
 
 // SetFocusFollowsMouseDetail says "A pane takes the focus when the pointer moves into it, without a click."
 // in the language of msgs.
@@ -2432,7 +2870,9 @@ func (msgs Messages) SetFocusFollowsMouseDetail() string {
 
 // SetAskBeforeClosing says "Ask before closing a running program"
 // in the language the app shows.
-func SetAskBeforeClosing() string { return In(i18n.Locale()).SetAskBeforeClosing() }
+func SetAskBeforeClosing() string {
+	return Catalog.Say("setAskBeforeClosing", nil)
+}
 
 // SetAskBeforeClosing says "Ask before closing a running program"
 // in the language of msgs.
@@ -2442,7 +2882,9 @@ func (msgs Messages) SetAskBeforeClosing() string {
 
 // SetAskBeforeClosingDetail says "When a pane or session you close has a program other than the shell running."
 // in the language the app shows.
-func SetAskBeforeClosingDetail() string { return In(i18n.Locale()).SetAskBeforeClosingDetail() }
+func SetAskBeforeClosingDetail() string {
+	return Catalog.Say("setAskBeforeClosingDetail", nil)
+}
 
 // SetAskBeforeClosingDetail says "When a pane or session you close has a program other than the shell running."
 // in the language of msgs.
@@ -2452,7 +2894,9 @@ func (msgs Messages) SetAskBeforeClosingDetail() string {
 
 // SetQuitEndsSessions says "End sessions when Kero quits"
 // in the language the app shows.
-func SetQuitEndsSessions() string { return In(i18n.Locale()).SetQuitEndsSessions() }
+func SetQuitEndsSessions() string {
+	return Catalog.Say("setQuitEndsSessions", nil)
+}
 
 // SetQuitEndsSessions says "End sessions when Kero quits"
 // in the language of msgs.
@@ -2462,7 +2906,9 @@ func (msgs Messages) SetQuitEndsSessions() string {
 
 // SetQuitEndsSessionsDetail says "Quitting also ends this machine's sessions and stops kerod. It asks first while a program still runs."
 // in the language the app shows.
-func SetQuitEndsSessionsDetail() string { return In(i18n.Locale()).SetQuitEndsSessionsDetail() }
+func SetQuitEndsSessionsDetail() string {
+	return Catalog.Say("setQuitEndsSessionsDetail", nil)
+}
 
 // SetQuitEndsSessionsDetail says "Quitting also ends this machine's sessions and stops kerod. It asks first while a program still runs."
 // in the language of msgs.
@@ -2472,7 +2918,9 @@ func (msgs Messages) SetQuitEndsSessionsDetail() string {
 
 // SetRestoreSessions says "Restore sessions after a restart"
 // in the language the app shows.
-func SetRestoreSessions() string { return In(i18n.Locale()).SetRestoreSessions() }
+func SetRestoreSessions() string {
+	return Catalog.Say("setRestoreSessions", nil)
+}
 
 // SetRestoreSessions says "Restore sessions after a restart"
 // in the language of msgs.
@@ -2482,7 +2930,9 @@ func (msgs Messages) SetRestoreSessions() string {
 
 // SetRestoreSessionsDetail says "If the background service stops, as when the Mac restarts, sessions start again in their folders, under their history."
 // in the language the app shows.
-func SetRestoreSessionsDetail() string { return In(i18n.Locale()).SetRestoreSessionsDetail() }
+func SetRestoreSessionsDetail() string {
+	return Catalog.Say("setRestoreSessionsDetail", nil)
+}
 
 // SetRestoreSessionsDetail says "If the background service stops, as when the Mac restarts, sessions start again in their folders, under their history."
 // in the language of msgs.
@@ -2492,7 +2942,9 @@ func (msgs Messages) SetRestoreSessionsDetail() string {
 
 // SetResumeAgents says "Resume agents"
 // in the language the app shows.
-func SetResumeAgents() string { return In(i18n.Locale()).SetResumeAgents() }
+func SetResumeAgents() string {
+	return Catalog.Say("setResumeAgents", nil)
+}
 
 // SetResumeAgents says "Resume agents"
 // in the language of msgs.
@@ -2502,7 +2954,9 @@ func (msgs Messages) SetResumeAgents() string {
 
 // SetResumeAgentsDetail says "Claude Code, Codex, Pi and OpenCode pick up their conversation where it was, once Kero’s skill is set up for them i…"
 // in the language the app shows.
-func SetResumeAgentsDetail() string { return In(i18n.Locale()).SetResumeAgentsDetail() }
+func SetResumeAgentsDetail() string {
+	return Catalog.Say("setResumeAgentsDetail", nil)
+}
 
 // SetResumeAgentsDetail says "Claude Code, Codex, Pi and OpenCode pick up their conversation where it was, once Kero’s skill is set up for them i…"
 // in the language of msgs.
@@ -2512,7 +2966,9 @@ func (msgs Messages) SetResumeAgentsDetail() string {
 
 // SetStartup says "Startup"
 // in the language the app shows.
-func SetStartup() string { return In(i18n.Locale()).SetStartup() }
+func SetStartup() string {
+	return Catalog.Say("setStartup", nil)
+}
 
 // SetStartup says "Startup"
 // in the language of msgs.
@@ -2522,7 +2978,9 @@ func (msgs Messages) SetStartup() string {
 
 // SetOpenAtLogin says "Open Kero at login"
 // in the language the app shows.
-func SetOpenAtLogin() string { return In(i18n.Locale()).SetOpenAtLogin() }
+func SetOpenAtLogin() string {
+	return Catalog.Say("setOpenAtLogin", nil)
+}
 
 // SetOpenAtLogin says "Open Kero at login"
 // in the language of msgs.
@@ -2532,7 +2990,9 @@ func (msgs Messages) SetOpenAtLogin() string {
 
 // SetLoginFailed says "Couldn’t change it: {error}"
 // in the language the app shows.
-func SetLoginFailed(error string) string { return In(i18n.Locale()).SetLoginFailed(error) }
+func SetLoginFailed(error string) string {
+	return Catalog.Say("setLoginFailed", map[string]any{"error": error})
+}
 
 // SetLoginFailed says "Couldn’t change it: {error}"
 // in the language of msgs.
@@ -2542,7 +3002,9 @@ func (msgs Messages) SetLoginFailed(error string) string {
 
 // SetAppIcon says "Show app icon"
 // in the language the app shows.
-func SetAppIcon() string { return In(i18n.Locale()).SetAppIcon() }
+func SetAppIcon() string {
+	return Catalog.Say("setAppIcon", nil)
+}
 
 // SetAppIcon says "Show app icon"
 // in the language of msgs.
@@ -2552,7 +3014,9 @@ func (msgs Messages) SetAppIcon() string {
 
 // SetAppIconBoth says "Dock and menu bar"
 // in the language the app shows.
-func SetAppIconBoth() string { return In(i18n.Locale()).SetAppIconBoth() }
+func SetAppIconBoth() string {
+	return Catalog.Say("setAppIconBoth", nil)
+}
 
 // SetAppIconBoth says "Dock and menu bar"
 // in the language of msgs.
@@ -2562,7 +3026,9 @@ func (msgs Messages) SetAppIconBoth() string {
 
 // SetAppIconDock says "Dock only"
 // in the language the app shows.
-func SetAppIconDock() string { return In(i18n.Locale()).SetAppIconDock() }
+func SetAppIconDock() string {
+	return Catalog.Say("setAppIconDock", nil)
+}
 
 // SetAppIconDock says "Dock only"
 // in the language of msgs.
@@ -2572,7 +3038,9 @@ func (msgs Messages) SetAppIconDock() string {
 
 // SetAppIconMenuBar says "Menu bar only"
 // in the language the app shows.
-func SetAppIconMenuBar() string { return In(i18n.Locale()).SetAppIconMenuBar() }
+func SetAppIconMenuBar() string {
+	return Catalog.Say("setAppIconMenuBar", nil)
+}
 
 // SetAppIconMenuBar says "Menu bar only"
 // in the language of msgs.
@@ -2582,7 +3050,9 @@ func (msgs Messages) SetAppIconMenuBar() string {
 
 // SetAppIconDetail says "Closing the window keeps Kero running in the menu bar."
 // in the language the app shows.
-func SetAppIconDetail() string { return In(i18n.Locale()).SetAppIconDetail() }
+func SetAppIconDetail() string {
+	return Catalog.Say("setAppIconDetail", nil)
+}
 
 // SetAppIconDetail says "Closing the window keeps Kero running in the menu bar."
 // in the language of msgs.
@@ -2592,7 +3062,9 @@ func (msgs Messages) SetAppIconDetail() string {
 
 // AwakeTitle says "Keep computer awake"
 // in the language the app shows.
-func AwakeTitle() string { return In(i18n.Locale()).AwakeTitle() }
+func AwakeTitle() string {
+	return Catalog.Say("awakeTitle", nil)
+}
 
 // AwakeTitle says "Keep computer awake"
 // in the language of msgs.
@@ -2602,7 +3074,9 @@ func (msgs Messages) AwakeTitle() string {
 
 // AwakeOff says "Off"
 // in the language the app shows.
-func AwakeOff() string { return In(i18n.Locale()).AwakeOff() }
+func AwakeOff() string {
+	return Catalog.Say("awakeOff", nil)
+}
 
 // AwakeOff says "Off"
 // in the language of msgs.
@@ -2612,7 +3086,9 @@ func (msgs Messages) AwakeOff() string {
 
 // AwakeOn says "Always"
 // in the language the app shows.
-func AwakeOn() string { return In(i18n.Locale()).AwakeOn() }
+func AwakeOn() string {
+	return Catalog.Say("awakeOn", nil)
+}
 
 // AwakeOn says "Always"
 // in the language of msgs.
@@ -2622,7 +3098,9 @@ func (msgs Messages) AwakeOn() string {
 
 // AwakeAgents says "While agents work"
 // in the language the app shows.
-func AwakeAgents() string { return In(i18n.Locale()).AwakeAgents() }
+func AwakeAgents() string {
+	return Catalog.Say("awakeAgents", nil)
+}
 
 // AwakeAgents says "While agents work"
 // in the language of msgs.
@@ -2632,7 +3110,9 @@ func (msgs Messages) AwakeAgents() string {
 
 // AwakeDetail says "Kero keeps this computer from sleeping as long as it runs, or while an agent on it works. On battery, closing a Mac…"
 // in the language the app shows.
-func AwakeDetail() string { return In(i18n.Locale()).AwakeDetail() }
+func AwakeDetail() string {
+	return Catalog.Say("awakeDetail", nil)
+}
 
 // AwakeDetail says "Kero keeps this computer from sleeping as long as it runs, or while an agent on it works. On battery, closing a Mac…"
 // in the language of msgs.
@@ -2642,7 +3122,9 @@ func (msgs Messages) AwakeDetail() string {
 
 // AwakeDisplay says "Keep display on"
 // in the language the app shows.
-func AwakeDisplay() string { return In(i18n.Locale()).AwakeDisplay() }
+func AwakeDisplay() string {
+	return Catalog.Say("awakeDisplay", nil)
+}
 
 // AwakeDisplay says "Keep display on"
 // in the language of msgs.
@@ -2652,7 +3134,9 @@ func (msgs Messages) AwakeDisplay() string {
 
 // AwakeDisplayDetail says "While Kero keeps this computer awake, the display stays on too, for agents that look at the screen."
 // in the language the app shows.
-func AwakeDisplayDetail() string { return In(i18n.Locale()).AwakeDisplayDetail() }
+func AwakeDisplayDetail() string {
+	return Catalog.Say("awakeDisplayDetail", nil)
+}
 
 // AwakeDisplayDetail says "While Kero keeps this computer awake, the display stays on too, for agents that look at the screen."
 // in the language of msgs.
@@ -2662,7 +3146,9 @@ func (msgs Messages) AwakeDisplayDetail() string {
 
 // TrayOpen says "Open {app}"
 // in the language the app shows.
-func TrayOpen(app string) string { return In(i18n.Locale()).TrayOpen(app) }
+func TrayOpen(app string) string {
+	return Catalog.Say("trayOpen", map[string]any{"app": app})
+}
 
 // TrayOpen says "Open {app}"
 // in the language of msgs.
@@ -2672,7 +3158,9 @@ func (msgs Messages) TrayOpen(app string) string {
 
 // SetVersionNoUpdate says " · this copy can’t update itself"
 // in the language the app shows.
-func SetVersionNoUpdate() string { return In(i18n.Locale()).SetVersionNoUpdate() }
+func SetVersionNoUpdate() string {
+	return Catalog.Say("setVersionNoUpdate", nil)
+}
 
 // SetVersionNoUpdate says " · this copy can’t update itself"
 // in the language of msgs.
@@ -2682,7 +3170,9 @@ func (msgs Messages) SetVersionNoUpdate() string {
 
 // SetVersionNotChecked says " · not checked yet"
 // in the language the app shows.
-func SetVersionNotChecked() string { return In(i18n.Locale()).SetVersionNotChecked() }
+func SetVersionNotChecked() string {
+	return Catalog.Say("setVersionNotChecked", nil)
+}
 
 // SetVersionNotChecked says " · not checked yet"
 // in the language of msgs.
@@ -2693,7 +3183,7 @@ func (msgs Messages) SetVersionNotChecked() string {
 // SetVersionLastChecked says " · last checked {duration} ago"
 // in the language the app shows.
 func SetVersionLastChecked(duration string) string {
-	return In(i18n.Locale()).SetVersionLastChecked(duration)
+	return Catalog.Say("setVersionLastChecked", map[string]any{"duration": duration})
 }
 
 // SetVersionLastChecked says " · last checked {duration} ago"
@@ -2704,7 +3194,9 @@ func (msgs Messages) SetVersionLastChecked(duration string) string {
 
 // SetUpdates says "Updates"
 // in the language the app shows.
-func SetUpdates() string { return In(i18n.Locale()).SetUpdates() }
+func SetUpdates() string {
+	return Catalog.Say("setUpdates", nil)
+}
 
 // SetUpdates says "Updates"
 // in the language of msgs.
@@ -2714,7 +3206,9 @@ func (msgs Messages) SetUpdates() string {
 
 // SetVersion says "Version"
 // in the language the app shows.
-func SetVersion() string { return In(i18n.Locale()).SetVersion() }
+func SetVersion() string {
+	return Catalog.Say("setVersion", nil)
+}
 
 // SetVersion says "Version"
 // in the language of msgs.
@@ -2724,7 +3218,9 @@ func (msgs Messages) SetVersion() string {
 
 // SetCheckForUpdates says "Check for Updates"
 // in the language the app shows.
-func SetCheckForUpdates() string { return In(i18n.Locale()).SetCheckForUpdates() }
+func SetCheckForUpdates() string {
+	return Catalog.Say("setCheckForUpdates", nil)
+}
 
 // SetCheckForUpdates says "Check for Updates"
 // in the language of msgs.
@@ -2734,7 +3230,9 @@ func (msgs Messages) SetCheckForUpdates() string {
 
 // SetAutoCheck says "Check for updates automatically"
 // in the language the app shows.
-func SetAutoCheck() string { return In(i18n.Locale()).SetAutoCheck() }
+func SetAutoCheck() string {
+	return Catalog.Say("setAutoCheck", nil)
+}
 
 // SetAutoCheck says "Check for updates automatically"
 // in the language of msgs.
@@ -2744,7 +3242,9 @@ func (msgs Messages) SetAutoCheck() string {
 
 // SetAutoCheckDetail says "Once a day, while Kero is open."
 // in the language the app shows.
-func SetAutoCheckDetail() string { return In(i18n.Locale()).SetAutoCheckDetail() }
+func SetAutoCheckDetail() string {
+	return Catalog.Say("setAutoCheckDetail", nil)
+}
 
 // SetAutoCheckDetail says "Once a day, while Kero is open."
 // in the language of msgs.
@@ -2754,7 +3254,9 @@ func (msgs Messages) SetAutoCheckDetail() string {
 
 // SetAutoInstall says "Download and install updates automatically"
 // in the language the app shows.
-func SetAutoInstall() string { return In(i18n.Locale()).SetAutoInstall() }
+func SetAutoInstall() string {
+	return Catalog.Say("setAutoInstall", nil)
+}
 
 // SetAutoInstall says "Download and install updates automatically"
 // in the language of msgs.
@@ -2764,7 +3266,9 @@ func (msgs Messages) SetAutoInstall() string {
 
 // SetAutoInstallDetail says "They take effect the next time Kero opens."
 // in the language the app shows.
-func SetAutoInstallDetail() string { return In(i18n.Locale()).SetAutoInstallDetail() }
+func SetAutoInstallDetail() string {
+	return Catalog.Say("setAutoInstallDetail", nil)
+}
 
 // SetAutoInstallDetail says "They take effect the next time Kero opens."
 // in the language of msgs.
@@ -2774,7 +3278,9 @@ func (msgs Messages) SetAutoInstallDetail() string {
 
 // SetAppearance says "Appearance"
 // in the language the app shows.
-func SetAppearance() string { return In(i18n.Locale()).SetAppearance() }
+func SetAppearance() string {
+	return Catalog.Say("setAppearance", nil)
+}
 
 // SetAppearance says "Appearance"
 // in the language of msgs.
@@ -2784,7 +3290,9 @@ func (msgs Messages) SetAppearance() string {
 
 // SetThemeSystem says "System"
 // in the language the app shows.
-func SetThemeSystem() string { return In(i18n.Locale()).SetThemeSystem() }
+func SetThemeSystem() string {
+	return Catalog.Say("setThemeSystem", nil)
+}
 
 // SetThemeSystem says "System"
 // in the language of msgs.
@@ -2794,7 +3302,9 @@ func (msgs Messages) SetThemeSystem() string {
 
 // SetThemeLight says "Light"
 // in the language the app shows.
-func SetThemeLight() string { return In(i18n.Locale()).SetThemeLight() }
+func SetThemeLight() string {
+	return Catalog.Say("setThemeLight", nil)
+}
 
 // SetThemeLight says "Light"
 // in the language of msgs.
@@ -2804,7 +3314,9 @@ func (msgs Messages) SetThemeLight() string {
 
 // SetThemeDark says "Dark"
 // in the language the app shows.
-func SetThemeDark() string { return In(i18n.Locale()).SetThemeDark() }
+func SetThemeDark() string {
+	return Catalog.Say("setThemeDark", nil)
+}
 
 // SetThemeDark says "Dark"
 // in the language of msgs.
@@ -2814,7 +3326,9 @@ func (msgs Messages) SetThemeDark() string {
 
 // SetLanguage says "Language"
 // in the language the app shows.
-func SetLanguage() string { return In(i18n.Locale()).SetLanguage() }
+func SetLanguage() string {
+	return Catalog.Say("setLanguage", nil)
+}
 
 // SetLanguage says "Language"
 // in the language of msgs.
@@ -2824,7 +3338,9 @@ func (msgs Messages) SetLanguage() string {
 
 // SetLanguageSystem says "System"
 // in the language the app shows.
-func SetLanguageSystem() string { return In(i18n.Locale()).SetLanguageSystem() }
+func SetLanguageSystem() string {
+	return Catalog.Say("setLanguageSystem", nil)
+}
 
 // SetLanguageSystem says "System"
 // in the language of msgs.
@@ -2834,7 +3350,9 @@ func (msgs Messages) SetLanguageSystem() string {
 
 // SetTranslucent says "Translucent window"
 // in the language the app shows.
-func SetTranslucent() string { return In(i18n.Locale()).SetTranslucent() }
+func SetTranslucent() string {
+	return Catalog.Say("setTranslucent", nil)
+}
 
 // SetTranslucent says "Translucent window"
 // in the language of msgs.
@@ -2844,7 +3362,9 @@ func (msgs Messages) SetTranslucent() string {
 
 // SetTranslucentDetail says "Let the desktop show through the window’s background."
 // in the language the app shows.
-func SetTranslucentDetail() string { return In(i18n.Locale()).SetTranslucentDetail() }
+func SetTranslucentDetail() string {
+	return Catalog.Say("setTranslucentDetail", nil)
+}
 
 // SetTranslucentDetail says "Let the desktop show through the window’s background."
 // in the language of msgs.
@@ -2854,7 +3374,9 @@ func (msgs Messages) SetTranslucentDetail() string {
 
 // SetDimUnfocused says "Dim unfocused panes"
 // in the language the app shows.
-func SetDimUnfocused() string { return In(i18n.Locale()).SetDimUnfocused() }
+func SetDimUnfocused() string {
+	return Catalog.Say("setDimUnfocused", nil)
+}
 
 // SetDimUnfocused says "Dim unfocused panes"
 // in the language of msgs.
@@ -2864,7 +3386,9 @@ func (msgs Messages) SetDimUnfocused() string {
 
 // SetDimUnfocusedDetail says "When a session has several panes, the terminals and editors you’re not in fade; browsers stay clear."
 // in the language the app shows.
-func SetDimUnfocusedDetail() string { return In(i18n.Locale()).SetDimUnfocusedDetail() }
+func SetDimUnfocusedDetail() string {
+	return Catalog.Say("setDimUnfocusedDetail", nil)
+}
 
 // SetDimUnfocusedDetail says "When a session has several panes, the terminals and editors you’re not in fade; browsers stay clear."
 // in the language of msgs.
@@ -2874,7 +3398,9 @@ func (msgs Messages) SetDimUnfocusedDetail() string {
 
 // SetBackground says "Theme"
 // in the language the app shows.
-func SetBackground() string { return In(i18n.Locale()).SetBackground() }
+func SetBackground() string {
+	return Catalog.Say("setBackground", nil)
+}
 
 // SetBackground says "Theme"
 // in the language of msgs.
@@ -2884,7 +3410,9 @@ func (msgs Messages) SetBackground() string {
 
 // BgPetal says "Petal"
 // in the language the app shows.
-func BgPetal() string { return In(i18n.Locale()).BgPetal() }
+func BgPetal() string {
+	return Catalog.Say("bgPetal", nil)
+}
 
 // BgPetal says "Petal"
 // in the language of msgs.
@@ -2894,7 +3422,9 @@ func (msgs Messages) BgPetal() string {
 
 // BgMist says "Mist"
 // in the language the app shows.
-func BgMist() string { return In(i18n.Locale()).BgMist() }
+func BgMist() string {
+	return Catalog.Say("bgMist", nil)
+}
 
 // BgMist says "Mist"
 // in the language of msgs.
@@ -2904,7 +3434,9 @@ func (msgs Messages) BgMist() string {
 
 // BgMeadow says "Meadow"
 // in the language the app shows.
-func BgMeadow() string { return In(i18n.Locale()).BgMeadow() }
+func BgMeadow() string {
+	return Catalog.Say("bgMeadow", nil)
+}
 
 // BgMeadow says "Meadow"
 // in the language of msgs.
@@ -2914,7 +3446,9 @@ func (msgs Messages) BgMeadow() string {
 
 // BgDusk says "Dusk"
 // in the language the app shows.
-func BgDusk() string { return In(i18n.Locale()).BgDusk() }
+func BgDusk() string {
+	return Catalog.Say("bgDusk", nil)
+}
 
 // BgDusk says "Dusk"
 // in the language of msgs.
@@ -2924,7 +3458,9 @@ func (msgs Messages) BgDusk() string {
 
 // BgTide says "Tide"
 // in the language the app shows.
-func BgTide() string { return In(i18n.Locale()).BgTide() }
+func BgTide() string {
+	return Catalog.Say("bgTide", nil)
+}
 
 // BgTide says "Tide"
 // in the language of msgs.
@@ -2934,7 +3470,9 @@ func (msgs Messages) BgTide() string {
 
 // BgApricot says "Apricot"
 // in the language the app shows.
-func BgApricot() string { return In(i18n.Locale()).BgApricot() }
+func BgApricot() string {
+	return Catalog.Say("bgApricot", nil)
+}
 
 // BgApricot says "Apricot"
 // in the language of msgs.
@@ -2944,7 +3482,9 @@ func (msgs Messages) BgApricot() string {
 
 // BgAurora says "Aurora"
 // in the language the app shows.
-func BgAurora() string { return In(i18n.Locale()).BgAurora() }
+func BgAurora() string {
+	return Catalog.Say("bgAurora", nil)
+}
 
 // BgAurora says "Aurora"
 // in the language of msgs.
@@ -2954,7 +3494,9 @@ func (msgs Messages) BgAurora() string {
 
 // BgDune says "Dune"
 // in the language the app shows.
-func BgDune() string { return In(i18n.Locale()).BgDune() }
+func BgDune() string {
+	return Catalog.Say("bgDune", nil)
+}
 
 // BgDune says "Dune"
 // in the language of msgs.
@@ -2964,7 +3506,9 @@ func (msgs Messages) BgDune() string {
 
 // BgPaper says "Paper"
 // in the language the app shows.
-func BgPaper() string { return In(i18n.Locale()).BgPaper() }
+func BgPaper() string {
+	return Catalog.Say("bgPaper", nil)
+}
 
 // BgPaper says "Paper"
 // in the language of msgs.
@@ -2974,7 +3518,9 @@ func (msgs Messages) BgPaper() string {
 
 // BgPlain says "Plain"
 // in the language the app shows.
-func BgPlain() string { return In(i18n.Locale()).BgPlain() }
+func BgPlain() string {
+	return Catalog.Say("bgPlain", nil)
+}
 
 // BgPlain says "Plain"
 // in the language of msgs.
@@ -2984,7 +3530,9 @@ func (msgs Messages) BgPlain() string {
 
 // SetText says "Text"
 // in the language the app shows.
-func SetText() string { return In(i18n.Locale()).SetText() }
+func SetText() string {
+	return Catalog.Say("setText", nil)
+}
 
 // SetText says "Text"
 // in the language of msgs.
@@ -2994,7 +3542,9 @@ func (msgs Messages) SetText() string {
 
 // SetFont says "Font"
 // in the language the app shows.
-func SetFont() string { return In(i18n.Locale()).SetFont() }
+func SetFont() string {
+	return Catalog.Say("setFont", nil)
+}
 
 // SetFont says "Font"
 // in the language of msgs.
@@ -3004,7 +3554,9 @@ func (msgs Messages) SetFont() string {
 
 // SetFontDetail says "JetBrains Mono with Nerd Fonts’ icons comes with Kero. Any installed monospaced font works; names separated by comm…"
 // in the language the app shows.
-func SetFontDetail() string { return In(i18n.Locale()).SetFontDetail() }
+func SetFontDetail() string {
+	return Catalog.Say("setFontDetail", nil)
+}
 
 // SetFontDetail says "JetBrains Mono with Nerd Fonts’ icons comes with Kero. Any installed monospaced font works; names separated by comm…"
 // in the language of msgs.
@@ -3014,7 +3566,9 @@ func (msgs Messages) SetFontDetail() string {
 
 // SetFontSystem says "System"
 // in the language the app shows.
-func SetFontSystem() string { return In(i18n.Locale()).SetFontSystem() }
+func SetFontSystem() string {
+	return Catalog.Say("setFontSystem", nil)
+}
 
 // SetFontSystem says "System"
 // in the language of msgs.
@@ -3024,7 +3578,9 @@ func (msgs Messages) SetFontSystem() string {
 
 // SetUseFont says "Use “{name}”"
 // in the language the app shows.
-func SetUseFont(name string) string { return In(i18n.Locale()).SetUseFont(name) }
+func SetUseFont(name string) string {
+	return Catalog.Say("setUseFont", map[string]any{"name": name})
+}
 
 // SetUseFont says "Use “{name}”"
 // in the language of msgs.
@@ -3034,7 +3590,9 @@ func (msgs Messages) SetUseFont(name string) string {
 
 // SetSize says "Size"
 // in the language the app shows.
-func SetSize() string { return In(i18n.Locale()).SetSize() }
+func SetSize() string {
+	return Catalog.Say("setSize", nil)
+}
 
 // SetSize says "Size"
 // in the language of msgs.
@@ -3045,7 +3603,7 @@ func (msgs Messages) SetSize() string {
 // SetSizeDetail says "{bigger} and {smaller} change it too."
 // in the language the app shows.
 func SetSizeDetail(bigger string, smaller string) string {
-	return In(i18n.Locale()).SetSizeDetail(bigger, smaller)
+	return Catalog.Say("setSizeDetail", map[string]any{"bigger": bigger, "smaller": smaller})
 }
 
 // SetSizeDetail says "{bigger} and {smaller} change it too."
@@ -3056,7 +3614,9 @@ func (msgs Messages) SetSizeDetail(bigger string, smaller string) string {
 
 // SetCellWidth says "Cell width"
 // in the language the app shows.
-func SetCellWidth() string { return In(i18n.Locale()).SetCellWidth() }
+func SetCellWidth() string {
+	return Catalog.Say("setCellWidth", nil)
+}
 
 // SetCellWidth says "Cell width"
 // in the language of msgs.
@@ -3066,7 +3626,9 @@ func (msgs Messages) SetCellWidth() string {
 
 // SetCellWidthDetail says "Widen or narrow terminal cells without scaling glyphs or changing line height."
 // in the language the app shows.
-func SetCellWidthDetail() string { return In(i18n.Locale()).SetCellWidthDetail() }
+func SetCellWidthDetail() string {
+	return Catalog.Say("setCellWidthDetail", nil)
+}
 
 // SetCellWidthDetail says "Widen or narrow terminal cells without scaling glyphs or changing line height."
 // in the language of msgs.
@@ -3076,7 +3638,9 @@ func (msgs Messages) SetCellWidthDetail() string {
 
 // SetLineHeight says "Line height"
 // in the language the app shows.
-func SetLineHeight() string { return In(i18n.Locale()).SetLineHeight() }
+func SetLineHeight() string {
+	return Catalog.Say("setLineHeight", nil)
+}
 
 // SetLineHeight says "Line height"
 // in the language of msgs.
@@ -3086,7 +3650,9 @@ func (msgs Messages) SetLineHeight() string {
 
 // SetWeight says "Weight"
 // in the language the app shows.
-func SetWeight() string { return In(i18n.Locale()).SetWeight() }
+func SetWeight() string {
+	return Catalog.Say("setWeight", nil)
+}
 
 // SetWeight says "Weight"
 // in the language of msgs.
@@ -3096,7 +3662,9 @@ func (msgs Messages) SetWeight() string {
 
 // SetWeightLight says "Light"
 // in the language the app shows.
-func SetWeightLight() string { return In(i18n.Locale()).SetWeightLight() }
+func SetWeightLight() string {
+	return Catalog.Say("setWeightLight", nil)
+}
 
 // SetWeightLight says "Light"
 // in the language of msgs.
@@ -3106,7 +3674,9 @@ func (msgs Messages) SetWeightLight() string {
 
 // SetWeightRegular says "Regular"
 // in the language the app shows.
-func SetWeightRegular() string { return In(i18n.Locale()).SetWeightRegular() }
+func SetWeightRegular() string {
+	return Catalog.Say("setWeightRegular", nil)
+}
 
 // SetWeightRegular says "Regular"
 // in the language of msgs.
@@ -3116,7 +3686,9 @@ func (msgs Messages) SetWeightRegular() string {
 
 // SetWeightMedium says "Medium"
 // in the language the app shows.
-func SetWeightMedium() string { return In(i18n.Locale()).SetWeightMedium() }
+func SetWeightMedium() string {
+	return Catalog.Say("setWeightMedium", nil)
+}
 
 // SetWeightMedium says "Medium"
 // in the language of msgs.
@@ -3126,7 +3698,9 @@ func (msgs Messages) SetWeightMedium() string {
 
 // SetWeightSemibold says "Semibold"
 // in the language the app shows.
-func SetWeightSemibold() string { return In(i18n.Locale()).SetWeightSemibold() }
+func SetWeightSemibold() string {
+	return Catalog.Say("setWeightSemibold", nil)
+}
 
 // SetWeightSemibold says "Semibold"
 // in the language of msgs.
@@ -3136,7 +3710,9 @@ func (msgs Messages) SetWeightSemibold() string {
 
 // SetLigatures says "Ligatures"
 // in the language the app shows.
-func SetLigatures() string { return In(i18n.Locale()).SetLigatures() }
+func SetLigatures() string {
+	return Catalog.Say("setLigatures", nil)
+}
 
 // SetLigatures says "Ligatures"
 // in the language of msgs.
@@ -3146,7 +3722,9 @@ func (msgs Messages) SetLigatures() string {
 
 // SetLigaturesDetail says "Join characters as the font draws them, as => and !=."
 // in the language the app shows.
-func SetLigaturesDetail() string { return In(i18n.Locale()).SetLigaturesDetail() }
+func SetLigaturesDetail() string {
+	return Catalog.Say("setLigaturesDetail", nil)
+}
 
 // SetLigaturesDetail says "Join characters as the font draws them, as => and !=."
 // in the language of msgs.
@@ -3156,7 +3734,9 @@ func (msgs Messages) SetLigaturesDetail() string {
 
 // SetFontFeatures says "Font features"
 // in the language the app shows.
-func SetFontFeatures() string { return In(i18n.Locale()).SetFontFeatures() }
+func SetFontFeatures() string {
+	return Catalog.Say("setFontFeatures", nil)
+}
 
 // SetFontFeatures says "Font features"
 // in the language of msgs.
@@ -3166,7 +3746,9 @@ func (msgs Messages) SetFontFeatures() string {
 
 // SetFontFeaturesDetail says "OpenType features, as Ghostty’s font-feature: ss01 turns one on, -calt off, cv05=2 picks an alternate."
 // in the language the app shows.
-func SetFontFeaturesDetail() string { return In(i18n.Locale()).SetFontFeaturesDetail() }
+func SetFontFeaturesDetail() string {
+	return Catalog.Say("setFontFeaturesDetail", nil)
+}
 
 // SetFontFeaturesDetail says "OpenType features, as Ghostty’s font-feature: ss01 turns one on, -calt off, cv05=2 picks an alternate."
 // in the language of msgs.
@@ -3176,7 +3758,9 @@ func (msgs Messages) SetFontFeaturesDetail() string {
 
 // SetThicken says "Thicken text"
 // in the language the app shows.
-func SetThicken() string { return In(i18n.Locale()).SetThicken() }
+func SetThicken() string {
+	return Catalog.Say("setThicken", nil)
+}
 
 // SetThicken says "Thicken text"
 // in the language of msgs.
@@ -3186,7 +3770,9 @@ func (msgs Messages) SetThicken() string {
 
 // SetThickenDetail says "A heavier stroke, as Ghostty’s font-thicken."
 // in the language the app shows.
-func SetThickenDetail() string { return In(i18n.Locale()).SetThickenDetail() }
+func SetThickenDetail() string {
+	return Catalog.Say("setThickenDetail", nil)
+}
 
 // SetThickenDetail says "A heavier stroke, as Ghostty’s font-thicken."
 // in the language of msgs.
@@ -3196,7 +3782,9 @@ func (msgs Messages) SetThickenDetail() string {
 
 // SetColors says "Ghostty themes"
 // in the language the app shows.
-func SetColors() string { return In(i18n.Locale()).SetColors() }
+func SetColors() string {
+	return Catalog.Say("setColors", nil)
+}
 
 // SetColors says "Ghostty themes"
 // in the language of msgs.
@@ -3206,7 +3794,9 @@ func (msgs Messages) SetColors() string {
 
 // SetColorsDetail says "One of Ghostty’s themes, or your own in {path}, colors the window, its panes and terminals in place of the theme ab…"
 // in the language the app shows.
-func SetColorsDetail(path string) string { return In(i18n.Locale()).SetColorsDetail(path) }
+func SetColorsDetail(path string) string {
+	return Catalog.Say("setColorsDetail", map[string]any{"path": path})
+}
 
 // SetColorsDetail says "One of Ghostty’s themes, or your own in {path}, colors the window, its panes and terminals in place of the theme ab…"
 // in the language of msgs.
@@ -3216,7 +3806,9 @@ func (msgs Messages) SetColorsDetail(path string) string {
 
 // SetLightWindows says "Light windows"
 // in the language the app shows.
-func SetLightWindows() string { return In(i18n.Locale()).SetLightWindows() }
+func SetLightWindows() string {
+	return Catalog.Say("setLightWindows", nil)
+}
 
 // SetLightWindows says "Light windows"
 // in the language of msgs.
@@ -3226,7 +3818,9 @@ func (msgs Messages) SetLightWindows() string {
 
 // SetDarkWindows says "Dark windows"
 // in the language the app shows.
-func SetDarkWindows() string { return In(i18n.Locale()).SetDarkWindows() }
+func SetDarkWindows() string {
+	return Catalog.Say("setDarkWindows", nil)
+}
 
 // SetDarkWindows says "Dark windows"
 // in the language of msgs.
@@ -3236,7 +3830,9 @@ func (msgs Messages) SetDarkWindows() string {
 
 // SetThemeNone says "None"
 // in the language the app shows.
-func SetThemeNone() string { return In(i18n.Locale()).SetThemeNone() }
+func SetThemeNone() string {
+	return Catalog.Say("setThemeNone", nil)
+}
 
 // SetThemeNone says "None"
 // in the language of msgs.
@@ -3246,7 +3842,9 @@ func (msgs Messages) SetThemeNone() string {
 
 // SetCursor says "Cursor"
 // in the language the app shows.
-func SetCursor() string { return In(i18n.Locale()).SetCursor() }
+func SetCursor() string {
+	return Catalog.Say("setCursor", nil)
+}
 
 // SetCursor says "Cursor"
 // in the language of msgs.
@@ -3256,7 +3854,9 @@ func (msgs Messages) SetCursor() string {
 
 // SetShape says "Shape"
 // in the language the app shows.
-func SetShape() string { return In(i18n.Locale()).SetShape() }
+func SetShape() string {
+	return Catalog.Say("setShape", nil)
+}
 
 // SetShape says "Shape"
 // in the language of msgs.
@@ -3266,7 +3866,9 @@ func (msgs Messages) SetShape() string {
 
 // SetShapeDetail says "Programs may change it."
 // in the language the app shows.
-func SetShapeDetail() string { return In(i18n.Locale()).SetShapeDetail() }
+func SetShapeDetail() string {
+	return Catalog.Say("setShapeDetail", nil)
+}
 
 // SetShapeDetail says "Programs may change it."
 // in the language of msgs.
@@ -3276,7 +3878,9 @@ func (msgs Messages) SetShapeDetail() string {
 
 // SetCursorBlock says "Block"
 // in the language the app shows.
-func SetCursorBlock() string { return In(i18n.Locale()).SetCursorBlock() }
+func SetCursorBlock() string {
+	return Catalog.Say("setCursorBlock", nil)
+}
 
 // SetCursorBlock says "Block"
 // in the language of msgs.
@@ -3286,7 +3890,9 @@ func (msgs Messages) SetCursorBlock() string {
 
 // SetCursorBar says "Bar"
 // in the language the app shows.
-func SetCursorBar() string { return In(i18n.Locale()).SetCursorBar() }
+func SetCursorBar() string {
+	return Catalog.Say("setCursorBar", nil)
+}
 
 // SetCursorBar says "Bar"
 // in the language of msgs.
@@ -3296,7 +3902,9 @@ func (msgs Messages) SetCursorBar() string {
 
 // SetCursorUnderline says "Underline"
 // in the language the app shows.
-func SetCursorUnderline() string { return In(i18n.Locale()).SetCursorUnderline() }
+func SetCursorUnderline() string {
+	return Catalog.Say("setCursorUnderline", nil)
+}
 
 // SetCursorUnderline says "Underline"
 // in the language of msgs.
@@ -3306,7 +3914,9 @@ func (msgs Messages) SetCursorUnderline() string {
 
 // SetBlink says "Blink"
 // in the language the app shows.
-func SetBlink() string { return In(i18n.Locale()).SetBlink() }
+func SetBlink() string {
+	return Catalog.Say("setBlink", nil)
+}
 
 // SetBlink says "Blink"
 // in the language of msgs.
@@ -3316,7 +3926,9 @@ func (msgs Messages) SetBlink() string {
 
 // SetInput says "Input"
 // in the language the app shows.
-func SetInput() string { return In(i18n.Locale()).SetInput() }
+func SetInput() string {
+	return Catalog.Say("setInput", nil)
+}
 
 // SetInput says "Input"
 // in the language of msgs.
@@ -3326,7 +3938,9 @@ func (msgs Messages) SetInput() string {
 
 // SetOptionMeta says "Option is Meta"
 // in the language the app shows.
-func SetOptionMeta() string { return In(i18n.Locale()).SetOptionMeta() }
+func SetOptionMeta() string {
+	return Catalog.Say("setOptionMeta", nil)
+}
 
 // SetOptionMeta says "Option is Meta"
 // in the language of msgs.
@@ -3336,7 +3950,9 @@ func (msgs Messages) SetOptionMeta() string {
 
 // SetOptionMetaDetail says "Option sends Alt to programs, as for Emacs and readline, instead of typing accents."
 // in the language the app shows.
-func SetOptionMetaDetail() string { return In(i18n.Locale()).SetOptionMetaDetail() }
+func SetOptionMetaDetail() string {
+	return Catalog.Say("setOptionMetaDetail", nil)
+}
 
 // SetOptionMetaDetail says "Option sends Alt to programs, as for Emacs and readline, instead of typing accents."
 // in the language of msgs.
@@ -3346,7 +3962,9 @@ func (msgs Messages) SetOptionMetaDetail() string {
 
 // SetCopyOnSelect says "Copy on select"
 // in the language the app shows.
-func SetCopyOnSelect() string { return In(i18n.Locale()).SetCopyOnSelect() }
+func SetCopyOnSelect() string {
+	return Catalog.Say("setCopyOnSelect", nil)
+}
 
 // SetCopyOnSelect says "Copy on select"
 // in the language of msgs.
@@ -3356,7 +3974,9 @@ func (msgs Messages) SetCopyOnSelect() string {
 
 // SetCopyOnSelectDetail says "What you select goes to the clipboard."
 // in the language the app shows.
-func SetCopyOnSelectDetail() string { return In(i18n.Locale()).SetCopyOnSelectDetail() }
+func SetCopyOnSelectDetail() string {
+	return Catalog.Say("setCopyOnSelectDetail", nil)
+}
 
 // SetCopyOnSelectDetail says "What you select goes to the clipboard."
 // in the language of msgs.
@@ -3366,7 +3986,9 @@ func (msgs Messages) SetCopyOnSelectDetail() string {
 
 // SetRightClick says "Right click"
 // in the language the app shows.
-func SetRightClick() string { return In(i18n.Locale()).SetRightClick() }
+func SetRightClick() string {
+	return Catalog.Say("setRightClick", nil)
+}
 
 // SetRightClick says "Right click"
 // in the language of msgs.
@@ -3376,7 +3998,9 @@ func (msgs Messages) SetRightClick() string {
 
 // SetRightClickMenu says "Shows a menu"
 // in the language the app shows.
-func SetRightClickMenu() string { return In(i18n.Locale()).SetRightClickMenu() }
+func SetRightClickMenu() string {
+	return Catalog.Say("setRightClickMenu", nil)
+}
 
 // SetRightClickMenu says "Shows a menu"
 // in the language of msgs.
@@ -3386,7 +4010,9 @@ func (msgs Messages) SetRightClickMenu() string {
 
 // SetRightClickPaste says "Pastes"
 // in the language the app shows.
-func SetRightClickPaste() string { return In(i18n.Locale()).SetRightClickPaste() }
+func SetRightClickPaste() string {
+	return Catalog.Say("setRightClickPaste", nil)
+}
 
 // SetRightClickPaste says "Pastes"
 // in the language of msgs.
@@ -3396,7 +4022,9 @@ func (msgs Messages) SetRightClickPaste() string {
 
 // SetRightClickCopyOrPaste says "Copies, or pastes"
 // in the language the app shows.
-func SetRightClickCopyOrPaste() string { return In(i18n.Locale()).SetRightClickCopyOrPaste() }
+func SetRightClickCopyOrPaste() string {
+	return Catalog.Say("setRightClickCopyOrPaste", nil)
+}
 
 // SetRightClickCopyOrPaste says "Copies, or pastes"
 // in the language of msgs.
@@ -3406,7 +4034,9 @@ func (msgs Messages) SetRightClickCopyOrPaste() string {
 
 // SetClipboardRead says "Programs reading the clipboard"
 // in the language the app shows.
-func SetClipboardRead() string { return In(i18n.Locale()).SetClipboardRead() }
+func SetClipboardRead() string {
+	return Catalog.Say("setClipboardRead", nil)
+}
 
 // SetClipboardRead says "Programs reading the clipboard"
 // in the language of msgs.
@@ -3416,7 +4046,9 @@ func (msgs Messages) SetClipboardRead() string {
 
 // SetClipboardReadDetail says "As with OSC 52: agents asking for what you copied."
 // in the language the app shows.
-func SetClipboardReadDetail() string { return In(i18n.Locale()).SetClipboardReadDetail() }
+func SetClipboardReadDetail() string {
+	return Catalog.Say("setClipboardReadDetail", nil)
+}
 
 // SetClipboardReadDetail says "As with OSC 52: agents asking for what you copied."
 // in the language of msgs.
@@ -3426,7 +4058,9 @@ func (msgs Messages) SetClipboardReadDetail() string {
 
 // SetScrolling says "Scrolling"
 // in the language the app shows.
-func SetScrolling() string { return In(i18n.Locale()).SetScrolling() }
+func SetScrolling() string {
+	return Catalog.Say("setScrolling", nil)
+}
 
 // SetScrolling says "Scrolling"
 // in the language of msgs.
@@ -3436,7 +4070,9 @@ func (msgs Messages) SetScrolling() string {
 
 // SetWheelScroll says "Mouse wheel"
 // in the language the app shows.
-func SetWheelScroll() string { return In(i18n.Locale()).SetWheelScroll() }
+func SetWheelScroll() string {
+	return Catalog.Say("setWheelScroll", nil)
+}
 
 // SetWheelScroll says "Mouse wheel"
 // in the language of msgs.
@@ -3446,7 +4082,9 @@ func (msgs Messages) SetWheelScroll() string {
 
 // SetWheelScrollDetail says "How far a notch of the wheel scrolls."
 // in the language the app shows.
-func SetWheelScrollDetail() string { return In(i18n.Locale()).SetWheelScrollDetail() }
+func SetWheelScrollDetail() string {
+	return Catalog.Say("setWheelScrollDetail", nil)
+}
 
 // SetWheelScrollDetail says "How far a notch of the wheel scrolls."
 // in the language of msgs.
@@ -3456,7 +4094,9 @@ func (msgs Messages) SetWheelScrollDetail() string {
 
 // SetScrollRows says "{count, plural, one {# row} other {# rows}}"
 // in the language the app shows.
-func SetScrollRows(count int) string { return In(i18n.Locale()).SetScrollRows(count) }
+func SetScrollRows(count int) string {
+	return Catalog.Say("setScrollRows", map[string]any{"count": count})
+}
 
 // SetScrollRows says "{count, plural, one {# row} other {# rows}}"
 // in the language of msgs.
@@ -3466,7 +4106,9 @@ func (msgs Messages) SetScrollRows(count int) string {
 
 // SetTrackpadScroll says "Trackpad"
 // in the language the app shows.
-func SetTrackpadScroll() string { return In(i18n.Locale()).SetTrackpadScroll() }
+func SetTrackpadScroll() string {
+	return Catalog.Say("setTrackpadScroll", nil)
+}
 
 // SetTrackpadScroll says "Trackpad"
 // in the language of msgs.
@@ -3476,7 +4118,9 @@ func (msgs Messages) SetTrackpadScroll() string {
 
 // SetTrackpadScrollDetail says "How fast scrolling with two fingers goes."
 // in the language the app shows.
-func SetTrackpadScrollDetail() string { return In(i18n.Locale()).SetTrackpadScrollDetail() }
+func SetTrackpadScrollDetail() string {
+	return Catalog.Say("setTrackpadScrollDetail", nil)
+}
 
 // SetTrackpadScrollDetail says "How fast scrolling with two fingers goes."
 // in the language of msgs.
@@ -3486,7 +4130,9 @@ func (msgs Messages) SetTrackpadScrollDetail() string {
 
 // SetAsk says "Ask"
 // in the language the app shows.
-func SetAsk() string { return In(i18n.Locale()).SetAsk() }
+func SetAsk() string {
+	return Catalog.Say("setAsk", nil)
+}
 
 // SetAsk says "Ask"
 // in the language of msgs.
@@ -3496,7 +4142,9 @@ func (msgs Messages) SetAsk() string {
 
 // SetAllow says "Allow"
 // in the language the app shows.
-func SetAllow() string { return In(i18n.Locale()).SetAllow() }
+func SetAllow() string {
+	return Catalog.Say("setAllow", nil)
+}
 
 // SetAllow says "Allow"
 // in the language of msgs.
@@ -3506,7 +4154,9 @@ func (msgs Messages) SetAllow() string {
 
 // SetDeny says "Deny"
 // in the language the app shows.
-func SetDeny() string { return In(i18n.Locale()).SetDeny() }
+func SetDeny() string {
+	return Catalog.Say("setDeny", nil)
+}
 
 // SetDeny says "Deny"
 // in the language of msgs.
@@ -3516,7 +4166,9 @@ func (msgs Messages) SetDeny() string {
 
 // SetShellGroup says "Shell"
 // in the language the app shows.
-func SetShellGroup() string { return In(i18n.Locale()).SetShellGroup() }
+func SetShellGroup() string {
+	return Catalog.Say("setShellGroup", nil)
+}
 
 // SetShellGroup says "Shell"
 // in the language of msgs.
@@ -3526,7 +4178,9 @@ func (msgs Messages) SetShellGroup() string {
 
 // SetShellGroupDetail says "Changes apply to panes started after them."
 // in the language the app shows.
-func SetShellGroupDetail() string { return In(i18n.Locale()).SetShellGroupDetail() }
+func SetShellGroupDetail() string {
+	return Catalog.Say("setShellGroupDetail", nil)
+}
 
 // SetShellGroupDetail says "Changes apply to panes started after them."
 // in the language of msgs.
@@ -3536,7 +4190,9 @@ func (msgs Messages) SetShellGroupDetail() string {
 
 // SetShell says "Shell"
 // in the language the app shows.
-func SetShell() string { return In(i18n.Locale()).SetShell() }
+func SetShell() string {
+	return Catalog.Say("setShell", nil)
+}
 
 // SetShell says "Shell"
 // in the language of msgs.
@@ -3546,7 +4202,9 @@ func (msgs Messages) SetShell() string {
 
 // SetShellDetail says "Empty: your login shell, {shell}."
 // in the language the app shows.
-func SetShellDetail(shell string) string { return In(i18n.Locale()).SetShellDetail(shell) }
+func SetShellDetail(shell string) string {
+	return Catalog.Say("setShellDetail", map[string]any{"shell": shell})
+}
 
 // SetShellDetail says "Empty: your login shell, {shell}."
 // in the language of msgs.
@@ -3556,7 +4214,9 @@ func (msgs Messages) SetShellDetail(shell string) string {
 
 // SetScrollback says "Scrollback"
 // in the language the app shows.
-func SetScrollback() string { return In(i18n.Locale()).SetScrollback() }
+func SetScrollback() string {
+	return Catalog.Say("setScrollback", nil)
+}
 
 // SetScrollback says "Scrollback"
 // in the language of msgs.
@@ -3566,7 +4226,9 @@ func (msgs Messages) SetScrollback() string {
 
 // SetScrollbackDetail says "How much output each pane keeps, also while no window shows it."
 // in the language the app shows.
-func SetScrollbackDetail() string { return In(i18n.Locale()).SetScrollbackDetail() }
+func SetScrollbackDetail() string {
+	return Catalog.Say("setScrollbackDetail", nil)
+}
 
 // SetScrollbackDetail says "How much output each pane keeps, also while no window shows it."
 // in the language of msgs.
@@ -3576,7 +4238,9 @@ func (msgs Messages) SetScrollbackDetail() string {
 
 // SetEnvironment says "Environment"
 // in the language the app shows.
-func SetEnvironment() string { return In(i18n.Locale()).SetEnvironment() }
+func SetEnvironment() string {
+	return Catalog.Say("setEnvironment", nil)
+}
 
 // SetEnvironment says "Environment"
 // in the language of msgs.
@@ -3586,7 +4250,9 @@ func (msgs Messages) SetEnvironment() string {
 
 // SetEnvironmentDetail says "Added to every pane’s, over what kero sets (TERM, KERO_SESSION…)."
 // in the language the app shows.
-func SetEnvironmentDetail() string { return In(i18n.Locale()).SetEnvironmentDetail() }
+func SetEnvironmentDetail() string {
+	return Catalog.Say("setEnvironmentDetail", nil)
+}
 
 // SetEnvironmentDetail says "Added to every pane’s, over what kero sets (TERM, KERO_SESSION…)."
 // in the language of msgs.
@@ -3596,7 +4262,9 @@ func (msgs Messages) SetEnvironmentDetail() string {
 
 // SetNotifyUnpackaged says "This build can’t post notifications: macOS shows those of packaged apps only."
 // in the language the app shows.
-func SetNotifyUnpackaged() string { return In(i18n.Locale()).SetNotifyUnpackaged() }
+func SetNotifyUnpackaged() string {
+	return Catalog.Say("setNotifyUnpackaged", nil)
+}
 
 // SetNotifyUnpackaged says "This build can’t post notifications: macOS shows those of packaged apps only."
 // in the language of msgs.
@@ -3606,7 +4274,9 @@ func (msgs Messages) SetNotifyUnpackaged() string {
 
 // SetNotifyWhen says "Notify me when"
 // in the language the app shows.
-func SetNotifyWhen() string { return In(i18n.Locale()).SetNotifyWhen() }
+func SetNotifyWhen() string {
+	return Catalog.Say("setNotifyWhen", nil)
+}
 
 // SetNotifyWhen says "Notify me when"
 // in the language of msgs.
@@ -3616,7 +4286,9 @@ func (msgs Messages) SetNotifyWhen() string {
 
 // SetNotifyWaiting says "A session needs me"
 // in the language the app shows.
-func SetNotifyWaiting() string { return In(i18n.Locale()).SetNotifyWaiting() }
+func SetNotifyWaiting() string {
+	return Catalog.Say("setNotifyWaiting", nil)
+}
 
 // SetNotifyWaiting says "A session needs me"
 // in the language of msgs.
@@ -3626,7 +4298,9 @@ func (msgs Messages) SetNotifyWaiting() string {
 
 // SetNotifyWaitingDetail says "A program asks something, rings the bell, or reports it is blocked."
 // in the language the app shows.
-func SetNotifyWaitingDetail() string { return In(i18n.Locale()).SetNotifyWaitingDetail() }
+func SetNotifyWaitingDetail() string {
+	return Catalog.Say("setNotifyWaitingDetail", nil)
+}
 
 // SetNotifyWaitingDetail says "A program asks something, rings the bell, or reports it is blocked."
 // in the language of msgs.
@@ -3636,7 +4310,9 @@ func (msgs Messages) SetNotifyWaitingDetail() string {
 
 // SetNotifyDone says "An agent finishes"
 // in the language the app shows.
-func SetNotifyDone() string { return In(i18n.Locale()).SetNotifyDone() }
+func SetNotifyDone() string {
+	return Catalog.Say("setNotifyDone", nil)
+}
 
 // SetNotifyDone says "An agent finishes"
 // in the language of msgs.
@@ -3646,7 +4322,9 @@ func (msgs Messages) SetNotifyDone() string {
 
 // SetNotifyDoneDetail says "While you look at another session, or another app."
 // in the language the app shows.
-func SetNotifyDoneDetail() string { return In(i18n.Locale()).SetNotifyDoneDetail() }
+func SetNotifyDoneDetail() string {
+	return Catalog.Say("setNotifyDoneDetail", nil)
+}
 
 // SetNotifyDoneDetail says "While you look at another session, or another app."
 // in the language of msgs.
@@ -3656,7 +4334,9 @@ func (msgs Messages) SetNotifyDoneDetail() string {
 
 // SetNotifyFailed says "A program fails"
 // in the language the app shows.
-func SetNotifyFailed() string { return In(i18n.Locale()).SetNotifyFailed() }
+func SetNotifyFailed() string {
+	return Catalog.Say("setNotifyFailed", nil)
+}
 
 // SetNotifyFailed says "A program fails"
 // in the language of msgs.
@@ -3666,7 +4346,9 @@ func (msgs Messages) SetNotifyFailed() string {
 
 // SetNotifyFailedDetail says "One that reports an error (OSC 7501)."
 // in the language the app shows.
-func SetNotifyFailedDetail() string { return In(i18n.Locale()).SetNotifyFailedDetail() }
+func SetNotifyFailedDetail() string {
+	return Catalog.Say("setNotifyFailedDetail", nil)
+}
 
 // SetNotifyFailedDetail says "One that reports an error (OSC 7501)."
 // in the language of msgs.
@@ -3676,7 +4358,9 @@ func (msgs Messages) SetNotifyFailedDetail() string {
 
 // SetHow says "How"
 // in the language the app shows.
-func SetHow() string { return In(i18n.Locale()).SetHow() }
+func SetHow() string {
+	return Catalog.Say("setHow", nil)
+}
 
 // SetHow says "How"
 // in the language of msgs.
@@ -3686,7 +4370,9 @@ func (msgs Messages) SetHow() string {
 
 // SetPlaySound says "Play a sound"
 // in the language the app shows.
-func SetPlaySound() string { return In(i18n.Locale()).SetPlaySound() }
+func SetPlaySound() string {
+	return Catalog.Say("setPlaySound", nil)
+}
 
 // SetPlaySound says "Play a sound"
 // in the language of msgs.
@@ -3696,7 +4382,9 @@ func (msgs Messages) SetPlaySound() string {
 
 // SetDockBadge says "Badge the Dock icon"
 // in the language the app shows.
-func SetDockBadge() string { return In(i18n.Locale()).SetDockBadge() }
+func SetDockBadge() string {
+	return Catalog.Say("setDockBadge", nil)
+}
 
 // SetDockBadge says "Badge the Dock icon"
 // in the language of msgs.
@@ -3706,7 +4394,9 @@ func (msgs Messages) SetDockBadge() string {
 
 // SetDockBadgeDetail says "With the number of sessions that need you, or those and the finished ones you haven’t seen."
 // in the language the app shows.
-func SetDockBadgeDetail() string { return In(i18n.Locale()).SetDockBadgeDetail() }
+func SetDockBadgeDetail() string {
+	return Catalog.Say("setDockBadgeDetail", nil)
+}
 
 // SetDockBadgeDetail says "With the number of sessions that need you, or those and the finished ones you haven’t seen."
 // in the language of msgs.
@@ -3716,7 +4406,9 @@ func (msgs Messages) SetDockBadgeDetail() string {
 
 // SetDockBadgeWaiting says "Sessions needing you"
 // in the language the app shows.
-func SetDockBadgeWaiting() string { return In(i18n.Locale()).SetDockBadgeWaiting() }
+func SetDockBadgeWaiting() string {
+	return Catalog.Say("setDockBadgeWaiting", nil)
+}
 
 // SetDockBadgeWaiting says "Sessions needing you"
 // in the language of msgs.
@@ -3726,7 +4418,9 @@ func (msgs Messages) SetDockBadgeWaiting() string {
 
 // SetDockBadgeUnread says "Those and finished ones"
 // in the language the app shows.
-func SetDockBadgeUnread() string { return In(i18n.Locale()).SetDockBadgeUnread() }
+func SetDockBadgeUnread() string {
+	return Catalog.Say("setDockBadgeUnread", nil)
+}
 
 // SetDockBadgeUnread says "Those and finished ones"
 // in the language of msgs.
@@ -3736,7 +4430,9 @@ func (msgs Messages) SetDockBadgeUnread() string {
 
 // SetDockBadgeOff says "Off"
 // in the language the app shows.
-func SetDockBadgeOff() string { return In(i18n.Locale()).SetDockBadgeOff() }
+func SetDockBadgeOff() string {
+	return Catalog.Say("setDockBadgeOff", nil)
+}
 
 // SetDockBadgeOff says "Off"
 // in the language of msgs.
@@ -3746,7 +4442,9 @@ func (msgs Messages) SetDockBadgeOff() string {
 
 // SetDockBounce says "Bounce the Dock icon"
 // in the language the app shows.
-func SetDockBounce() string { return In(i18n.Locale()).SetDockBounce() }
+func SetDockBounce() string {
+	return Catalog.Say("setDockBounce", nil)
+}
 
 // SetDockBounce says "Bounce the Dock icon"
 // in the language of msgs.
@@ -3756,7 +4454,9 @@ func (msgs Messages) SetDockBounce() string {
 
 // SetDockBounceDetail says "Once, when a session comes to need you."
 // in the language the app shows.
-func SetDockBounceDetail() string { return In(i18n.Locale()).SetDockBounceDetail() }
+func SetDockBounceDetail() string {
+	return Catalog.Say("setDockBounceDetail", nil)
+}
 
 // SetDockBounceDetail says "Once, when a session comes to need you."
 // in the language of msgs.
@@ -3766,7 +4466,9 @@ func (msgs Messages) SetDockBounceDetail() string {
 
 // SetTestNotification says "Send a Test Notification"
 // in the language the app shows.
-func SetTestNotification() string { return In(i18n.Locale()).SetTestNotification() }
+func SetTestNotification() string {
+	return Catalog.Say("setTestNotification", nil)
+}
 
 // SetTestNotification says "Send a Test Notification"
 // in the language of msgs.
@@ -3776,7 +4478,9 @@ func (msgs Messages) SetTestNotification() string {
 
 // SetTestNotificationBody says "Notifications work."
 // in the language the app shows.
-func SetTestNotificationBody() string { return In(i18n.Locale()).SetTestNotificationBody() }
+func SetTestNotificationBody() string {
+	return Catalog.Say("setTestNotificationBody", nil)
+}
 
 // SetTestNotificationBody says "Notifications work."
 // in the language of msgs.
@@ -3786,7 +4490,9 @@ func (msgs Messages) SetTestNotificationBody() string {
 
 // SetNotifyError says "Couldn’t notify: {error}"
 // in the language the app shows.
-func SetNotifyError(error string) string { return In(i18n.Locale()).SetNotifyError(error) }
+func SetNotifyError(error string) string {
+	return Catalog.Say("setNotifyError", map[string]any{"error": error})
+}
 
 // SetNotifyError says "Couldn’t notify: {error}"
 // in the language of msgs.
@@ -3796,7 +4502,9 @@ func (msgs Messages) SetNotifyError(error string) string {
 
 // SetRemoteControl says "Remote Control"
 // in the language the app shows.
-func SetRemoteControl() string { return In(i18n.Locale()).SetRemoteControl() }
+func SetRemoteControl() string {
+	return Catalog.Say("setRemoteControl", nil)
+}
 
 // SetRemoteControl says "Remote Control"
 // in the language of msgs.
@@ -3806,7 +4514,9 @@ func (msgs Messages) SetRemoteControl() string {
 
 // SetRemoteControlRow says "Let commands drive this window"
 // in the language the app shows.
-func SetRemoteControlRow() string { return In(i18n.Locale()).SetRemoteControlRow() }
+func SetRemoteControlRow() string {
+	return Catalog.Say("setRemoteControlRow", nil)
+}
 
 // SetRemoteControlRow says "Let commands drive this window"
 // in the language of msgs.
@@ -3816,7 +4526,9 @@ func (msgs Messages) SetRemoteControlRow() string {
 
 // SetRemoteControlDetail says "kero do and kero focus run the app’s actions, as its menus do: splitting, switching sessions, opening the palette. …"
 // in the language the app shows.
-func SetRemoteControlDetail() string { return In(i18n.Locale()).SetRemoteControlDetail() }
+func SetRemoteControlDetail() string {
+	return Catalog.Say("setRemoteControlDetail", nil)
+}
 
 // SetRemoteControlDetail says "kero do and kero focus run the app’s actions, as its menus do: splitting, switching sessions, opening the palette. …"
 // in the language of msgs.
@@ -3826,7 +4538,9 @@ func (msgs Messages) SetRemoteControlDetail() string {
 
 // SetCli says "Command line tool"
 // in the language the app shows.
-func SetCli() string { return In(i18n.Locale()).SetCli() }
+func SetCli() string {
+	return Catalog.Say("setCli", nil)
+}
 
 // SetCli says "Command line tool"
 // in the language of msgs.
@@ -3836,7 +4550,9 @@ func (msgs Messages) SetCli() string {
 
 // SetCliDetail says "Inside Kero, every pane has the kero command on its PATH already."
 // in the language the app shows.
-func SetCliDetail() string { return In(i18n.Locale()).SetCliDetail() }
+func SetCliDetail() string {
+	return Catalog.Say("setCliDetail", nil)
+}
 
 // SetCliDetail says "Inside Kero, every pane has the kero command on its PATH already."
 // in the language of msgs.
@@ -3846,7 +4562,9 @@ func (msgs Messages) SetCliDetail() string {
 
 // SetCliNotInstalled says "Not installed: other terminals don’t know the kero command."
 // in the language the app shows.
-func SetCliNotInstalled() string { return In(i18n.Locale()).SetCliNotInstalled() }
+func SetCliNotInstalled() string {
+	return Catalog.Say("setCliNotInstalled", nil)
+}
 
 // SetCliNotInstalled says "Not installed: other terminals don’t know the kero command."
 // in the language of msgs.
@@ -3856,7 +4574,9 @@ func (msgs Messages) SetCliNotInstalled() string {
 
 // SetCliRow says "kero in your terminal"
 // in the language the app shows.
-func SetCliRow() string { return In(i18n.Locale()).SetCliRow() }
+func SetCliRow() string {
+	return Catalog.Say("setCliRow", nil)
+}
 
 // SetCliRow says "kero in your terminal"
 // in the language of msgs.
@@ -3866,7 +4586,9 @@ func (msgs Messages) SetCliRow() string {
 
 // SetSkills says "Skills for agents"
 // in the language the app shows.
-func SetSkills() string { return In(i18n.Locale()).SetSkills() }
+func SetSkills() string {
+	return Catalog.Say("setSkills", nil)
+}
 
 // SetSkills says "Skills for agents"
 // in the language of msgs.
@@ -3876,7 +4598,9 @@ func (msgs Messages) SetSkills() string {
 
 // SetSkillsDetail says "Teaches agents to start sessions and panes, drive them, wait for them and report their status, and tells them, as the…"
 // in the language the app shows.
-func SetSkillsDetail() string { return In(i18n.Locale()).SetSkillsDetail() }
+func SetSkillsDetail() string {
+	return Catalog.Say("setSkillsDetail", nil)
+}
 
 // SetSkillsDetail says "Teaches agents to start sessions and panes, drive them, wait for them and report their status, and tells them, as the…"
 // in the language of msgs.
@@ -3886,7 +4610,9 @@ func (msgs Messages) SetSkillsDetail() string {
 
 // SetSkillInstalled says "Installed"
 // in the language the app shows.
-func SetSkillInstalled() string { return In(i18n.Locale()).SetSkillInstalled() }
+func SetSkillInstalled() string {
+	return Catalog.Say("setSkillInstalled", nil)
+}
 
 // SetSkillInstalled says "Installed"
 // in the language of msgs.
@@ -3896,7 +4622,9 @@ func (msgs Messages) SetSkillInstalled() string {
 
 // SetSkillOutdated says "Installed, from an older Kero"
 // in the language the app shows.
-func SetSkillOutdated() string { return In(i18n.Locale()).SetSkillOutdated() }
+func SetSkillOutdated() string {
+	return Catalog.Say("setSkillOutdated", nil)
+}
 
 // SetSkillOutdated says "Installed, from an older Kero"
 // in the language of msgs.
@@ -3906,7 +4634,9 @@ func (msgs Messages) SetSkillOutdated() string {
 
 // SetSkillMissing says "Not installed"
 // in the language the app shows.
-func SetSkillMissing() string { return In(i18n.Locale()).SetSkillMissing() }
+func SetSkillMissing() string {
+	return Catalog.Say("setSkillMissing", nil)
+}
 
 // SetSkillMissing says "Not installed"
 // in the language of msgs.
@@ -3916,7 +4646,9 @@ func (msgs Messages) SetSkillMissing() string {
 
 // SetSkillUnreadable says "Cannot be read"
 // in the language the app shows.
-func SetSkillUnreadable() string { return In(i18n.Locale()).SetSkillUnreadable() }
+func SetSkillUnreadable() string {
+	return Catalog.Say("setSkillUnreadable", nil)
+}
 
 // SetSkillUnreadable says "Cannot be read"
 // in the language of msgs.
@@ -3926,7 +4658,9 @@ func (msgs Messages) SetSkillUnreadable() string {
 
 // SetProgramStatus says "Program status"
 // in the language the app shows.
-func SetProgramStatus() string { return In(i18n.Locale()).SetProgramStatus() }
+func SetProgramStatus() string {
+	return Catalog.Say("setProgramStatus", nil)
+}
 
 // SetProgramStatus says "Program status"
 // in the language of msgs.
@@ -3936,7 +4670,9 @@ func (msgs Messages) SetProgramStatus() string {
 
 // SetProgramStatusDetail says "Programs report what they do with OSC 7501, Superlogical’s program status protocol: the sidebar shows it, and notif…"
 // in the language the app shows.
-func SetProgramStatusDetail() string { return In(i18n.Locale()).SetProgramStatusDetail() }
+func SetProgramStatusDetail() string {
+	return Catalog.Say("setProgramStatusDetail", nil)
+}
 
 // SetProgramStatusDetail says "Programs report what they do with OSC 7501, Superlogical’s program status protocol: the sidebar shows it, and notif…"
 // in the language of msgs.
@@ -3946,7 +4682,9 @@ func (msgs Messages) SetProgramStatusDetail() string {
 
 // SetConfiguration says "Configuration"
 // in the language the app shows.
-func SetConfiguration() string { return In(i18n.Locale()).SetConfiguration() }
+func SetConfiguration() string {
+	return Catalog.Say("setConfiguration", nil)
+}
 
 // SetConfiguration says "Configuration"
 // in the language of msgs.
@@ -3956,7 +4694,9 @@ func (msgs Messages) SetConfiguration() string {
 
 // SetConfigurationDetail says "Every setting here is a line of this file, as Ghostty’s: edit it in any editor, and what you save applies at once. …"
 // in the language the app shows.
-func SetConfigurationDetail() string { return In(i18n.Locale()).SetConfigurationDetail() }
+func SetConfigurationDetail() string {
+	return Catalog.Say("setConfigurationDetail", nil)
+}
 
 // SetConfigurationDetail says "Every setting here is a line of this file, as Ghostty’s: edit it in any editor, and what you save applies at once. …"
 // in the language of msgs.
@@ -3966,7 +4706,9 @@ func (msgs Messages) SetConfigurationDetail() string {
 
 // SetConfigFile says "Config file"
 // in the language the app shows.
-func SetConfigFile() string { return In(i18n.Locale()).SetConfigFile() }
+func SetConfigFile() string {
+	return Catalog.Say("setConfigFile", nil)
+}
 
 // SetConfigFile says "Config file"
 // in the language of msgs.
@@ -3976,7 +4718,9 @@ func (msgs Messages) SetConfigFile() string {
 
 // SetBackgroundService says "Background service"
 // in the language the app shows.
-func SetBackgroundService() string { return In(i18n.Locale()).SetBackgroundService() }
+func SetBackgroundService() string {
+	return Catalog.Say("setBackgroundService", nil)
+}
 
 // SetBackgroundService says "Background service"
 // in the language of msgs.
@@ -3986,7 +4730,9 @@ func (msgs Messages) SetBackgroundService() string {
 
 // SetBackgroundServiceDetail says "kerod runs your sessions: quitting kero leaves it running."
 // in the language the app shows.
-func SetBackgroundServiceDetail() string { return In(i18n.Locale()).SetBackgroundServiceDetail() }
+func SetBackgroundServiceDetail() string {
+	return Catalog.Say("setBackgroundServiceDetail", nil)
+}
 
 // SetBackgroundServiceDetail says "kerod runs your sessions: quitting kero leaves it running."
 // in the language of msgs.
@@ -3996,7 +4742,9 @@ func (msgs Messages) SetBackgroundServiceDetail() string {
 
 // SetLog says "Log"
 // in the language the app shows.
-func SetLog() string { return In(i18n.Locale()).SetLog() }
+func SetLog() string {
+	return Catalog.Say("setLog", nil)
+}
 
 // SetLog says "Log"
 // in the language of msgs.
@@ -4006,7 +4754,9 @@ func (msgs Messages) SetLog() string {
 
 // SetData says "Data"
 // in the language the app shows.
-func SetData() string { return In(i18n.Locale()).SetData() }
+func SetData() string {
+	return Catalog.Say("setData", nil)
+}
 
 // SetData says "Data"
 // in the language of msgs.
@@ -4016,7 +4766,9 @@ func (msgs Messages) SetData() string {
 
 // SetDataDetail says "Settings, sessions and their scrollback."
 // in the language the app shows.
-func SetDataDetail() string { return In(i18n.Locale()).SetDataDetail() }
+func SetDataDetail() string {
+	return Catalog.Say("setDataDetail", nil)
+}
 
 // SetDataDetail says "Settings, sessions and their scrollback."
 // in the language of msgs.
@@ -4026,7 +4778,9 @@ func (msgs Messages) SetDataDetail() string {
 
 // SetFolder says "Folder"
 // in the language the app shows.
-func SetFolder() string { return In(i18n.Locale()).SetFolder() }
+func SetFolder() string {
+	return Catalog.Say("setFolder", nil)
+}
 
 // SetFolder says "Folder"
 // in the language of msgs.
@@ -4036,7 +4790,9 @@ func (msgs Messages) SetFolder() string {
 
 // SetReset says "Reset all settings"
 // in the language the app shows.
-func SetReset() string { return In(i18n.Locale()).SetReset() }
+func SetReset() string {
+	return Catalog.Say("setReset", nil)
+}
 
 // SetReset says "Reset all settings"
 // in the language of msgs.
@@ -4046,7 +4802,9 @@ func (msgs Messages) SetReset() string {
 
 // SetResetDetail says "Back to how Kero comes, shortcuts included."
 // in the language the app shows.
-func SetResetDetail() string { return In(i18n.Locale()).SetResetDetail() }
+func SetResetDetail() string {
+	return Catalog.Say("setResetDetail", nil)
+}
 
 // SetResetDetail says "Back to how Kero comes, shortcuts included."
 // in the language of msgs.
@@ -4056,7 +4814,9 @@ func (msgs Messages) SetResetDetail() string {
 
 // SetResetButton says "Reset…"
 // in the language the app shows.
-func SetResetButton() string { return In(i18n.Locale()).SetResetButton() }
+func SetResetButton() string {
+	return Catalog.Say("setResetButton", nil)
+}
 
 // SetResetButton says "Reset…"
 // in the language of msgs.
@@ -4066,7 +4826,9 @@ func (msgs Messages) SetResetButton() string {
 
 // SetResetTitle says "Reset all settings?"
 // in the language the app shows.
-func SetResetTitle() string { return In(i18n.Locale()).SetResetTitle() }
+func SetResetTitle() string {
+	return Catalog.Say("setResetTitle", nil)
+}
 
 // SetResetTitle says "Reset all settings?"
 // in the language of msgs.
@@ -4076,7 +4838,9 @@ func (msgs Messages) SetResetTitle() string {
 
 // SetResetConfirmDetail says "Your sessions stay."
 // in the language the app shows.
-func SetResetConfirmDetail() string { return In(i18n.Locale()).SetResetConfirmDetail() }
+func SetResetConfirmDetail() string {
+	return Catalog.Say("setResetConfirmDetail", nil)
+}
 
 // SetResetConfirmDetail says "Your sessions stay."
 // in the language of msgs.
@@ -4086,7 +4850,9 @@ func (msgs Messages) SetResetConfirmDetail() string {
 
 // SetResetAction says "Reset"
 // in the language the app shows.
-func SetResetAction() string { return In(i18n.Locale()).SetResetAction() }
+func SetResetAction() string {
+	return Catalog.Say("setResetAction", nil)
+}
 
 // SetResetAction says "Reset"
 // in the language of msgs.
@@ -4096,7 +4862,9 @@ func (msgs Messages) SetResetAction() string {
 
 // SetKeyboardSearch says "Search actions or shortcuts"
 // in the language the app shows.
-func SetKeyboardSearch() string { return In(i18n.Locale()).SetKeyboardSearch() }
+func SetKeyboardSearch() string {
+	return Catalog.Say("setKeyboardSearch", nil)
+}
 
 // SetKeyboardSearch says "Search actions or shortcuts"
 // in the language of msgs.
@@ -4106,7 +4874,9 @@ func (msgs Messages) SetKeyboardSearch() string {
 
 // SetRestoreDefaults says "Restore Defaults"
 // in the language the app shows.
-func SetRestoreDefaults() string { return In(i18n.Locale()).SetRestoreDefaults() }
+func SetRestoreDefaults() string {
+	return Catalog.Say("setRestoreDefaults", nil)
+}
 
 // SetRestoreDefaults says "Restore Defaults"
 // in the language of msgs.
@@ -4116,7 +4886,9 @@ func (msgs Messages) SetRestoreDefaults() string {
 
 // SetKeyboardHelp says "Click a shortcut, then type the new one. Delete removes it; Escape keeps it."
 // in the language the app shows.
-func SetKeyboardHelp() string { return In(i18n.Locale()).SetKeyboardHelp() }
+func SetKeyboardHelp() string {
+	return Catalog.Say("setKeyboardHelp", nil)
+}
 
 // SetKeyboardHelp says "Click a shortcut, then type the new one. Delete removes it; Escape keeps it."
 // in the language of msgs.
@@ -4126,7 +4898,9 @@ func (msgs Messages) SetKeyboardHelp() string {
 
 // SetUseDefault says "Use the default, {keys}"
 // in the language the app shows.
-func SetUseDefault(keys string) string { return In(i18n.Locale()).SetUseDefault(keys) }
+func SetUseDefault(keys string) string {
+	return Catalog.Say("setUseDefault", map[string]any{"keys": keys})
+}
 
 // SetUseDefault says "Use the default, {keys}"
 // in the language of msgs.
@@ -4136,7 +4910,9 @@ func (msgs Messages) SetUseDefault(keys string) string {
 
 // SetDefaultKeys says "Default: {keys}"
 // in the language the app shows.
-func SetDefaultKeys(keys string) string { return In(i18n.Locale()).SetDefaultKeys(keys) }
+func SetDefaultKeys(keys string) string {
+	return Catalog.Say("setDefaultKeys", map[string]any{"keys": keys})
+}
 
 // SetDefaultKeys says "Default: {keys}"
 // in the language of msgs.
@@ -4146,7 +4922,9 @@ func (msgs Messages) SetDefaultKeys(keys string) string {
 
 // SetShortcutFor says "Shortcut for {action}"
 // in the language the app shows.
-func SetShortcutFor(action string) string { return In(i18n.Locale()).SetShortcutFor(action) }
+func SetShortcutFor(action string) string {
+	return Catalog.Say("setShortcutFor", map[string]any{"action": action})
+}
 
 // SetShortcutFor says "Shortcut for {action}"
 // in the language of msgs.
@@ -4156,7 +4934,9 @@ func (msgs Messages) SetShortcutFor(action string) string {
 
 // SetTypeShortcut says "Type a shortcut"
 // in the language the app shows.
-func SetTypeShortcut() string { return In(i18n.Locale()).SetTypeShortcut() }
+func SetTypeShortcut() string {
+	return Catalog.Say("setTypeShortcut", nil)
+}
 
 // SetTypeShortcut says "Type a shortcut"
 // in the language of msgs.
@@ -4166,7 +4946,9 @@ func (msgs Messages) SetTypeShortcut() string {
 
 // SetShortcutNeedsMac says "A shortcut needs ⌘, ⌃ or ⌥, unless it is a function key."
 // in the language the app shows.
-func SetShortcutNeedsMac() string { return In(i18n.Locale()).SetShortcutNeedsMac() }
+func SetShortcutNeedsMac() string {
+	return Catalog.Say("setShortcutNeedsMac", nil)
+}
 
 // SetShortcutNeedsMac says "A shortcut needs ⌘, ⌃ or ⌥, unless it is a function key."
 // in the language of msgs.
@@ -4176,7 +4958,9 @@ func (msgs Messages) SetShortcutNeedsMac() string {
 
 // SetShortcutNeedsPc says "A shortcut needs Ctrl or Alt, unless it is a function key."
 // in the language the app shows.
-func SetShortcutNeedsPc() string { return In(i18n.Locale()).SetShortcutNeedsPc() }
+func SetShortcutNeedsPc() string {
+	return Catalog.Say("setShortcutNeedsPc", nil)
+}
 
 // SetShortcutNeedsPc says "A shortcut needs Ctrl or Alt, unless it is a function key."
 // in the language of msgs.
@@ -4187,7 +4971,7 @@ func (msgs Messages) SetShortcutNeedsPc() string {
 // SetShortcutTaken says "{keys} was {action}’s: it has none now."
 // in the language the app shows.
 func SetShortcutTaken(keys string, action string) string {
-	return In(i18n.Locale()).SetShortcutTaken(keys, action)
+	return Catalog.Say("setShortcutTaken", map[string]any{"keys": keys, "action": action})
 }
 
 // SetShortcutTaken says "{keys} was {action}’s: it has none now."
@@ -4198,7 +4982,9 @@ func (msgs Messages) SetShortcutTaken(keys string, action string) string {
 
 // FindLabel says "Find in pane"
 // in the language the app shows.
-func FindLabel() string { return In(i18n.Locale()).FindLabel() }
+func FindLabel() string {
+	return Catalog.Say("findLabel", nil)
+}
 
 // FindLabel says "Find in pane"
 // in the language of msgs.
@@ -4208,7 +4994,9 @@ func (msgs Messages) FindLabel() string {
 
 // FindPlaceholder says "Find"
 // in the language the app shows.
-func FindPlaceholder() string { return In(i18n.Locale()).FindPlaceholder() }
+func FindPlaceholder() string {
+	return Catalog.Say("findPlaceholder", nil)
+}
 
 // FindPlaceholder says "Find"
 // in the language of msgs.
@@ -4219,7 +5007,7 @@ func (msgs Messages) FindPlaceholder() string {
 // FindCount says "{selected} of {total}"
 // in the language the app shows.
 func FindCount(selected string, total string) string {
-	return In(i18n.Locale()).FindCount(selected, total)
+	return Catalog.Say("findCount", map[string]any{"selected": selected, "total": total})
 }
 
 // FindCount says "{selected} of {total}"
@@ -4230,7 +5018,9 @@ func (msgs Messages) FindCount(selected string, total string) string {
 
 // FindNoMatches says "No matches"
 // in the language the app shows.
-func FindNoMatches() string { return In(i18n.Locale()).FindNoMatches() }
+func FindNoMatches() string {
+	return Catalog.Say("findNoMatches", nil)
+}
 
 // FindNoMatches says "No matches"
 // in the language of msgs.
@@ -4240,7 +5030,9 @@ func (msgs Messages) FindNoMatches() string {
 
 // FindClose says "Close Find Bar"
 // in the language the app shows.
-func FindClose() string { return In(i18n.Locale()).FindClose() }
+func FindClose() string {
+	return Catalog.Say("findClose", nil)
+}
 
 // FindClose says "Close Find Bar"
 // in the language of msgs.
@@ -4250,7 +5042,9 @@ func (msgs Messages) FindClose() string {
 
 // ActionToggleChanges says "Toggle Changes"
 // in the language the app shows.
-func ActionToggleChanges() string { return In(i18n.Locale()).ActionToggleChanges() }
+func ActionToggleChanges() string {
+	return Catalog.Say("actionToggleChanges", nil)
+}
 
 // ActionToggleChanges says "Toggle Changes"
 // in the language of msgs.
@@ -4260,7 +5054,9 @@ func (msgs Messages) ActionToggleChanges() string {
 
 // SideChanges says "Changes"
 // in the language the app shows.
-func SideChanges() string { return In(i18n.Locale()).SideChanges() }
+func SideChanges() string {
+	return Catalog.Say("sideChanges", nil)
+}
 
 // SideChanges says "Changes"
 // in the language of msgs.
@@ -4270,7 +5066,9 @@ func (msgs Messages) SideChanges() string {
 
 // SideClose says "Close"
 // in the language the app shows.
-func SideClose() string { return In(i18n.Locale()).SideClose() }
+func SideClose() string {
+	return Catalog.Say("sideClose", nil)
+}
 
 // SideClose says "Close"
 // in the language of msgs.
@@ -4280,7 +5078,9 @@ func (msgs Messages) SideClose() string {
 
 // SideFiles says "Files"
 // in the language the app shows.
-func SideFiles() string { return In(i18n.Locale()).SideFiles() }
+func SideFiles() string {
+	return Catalog.Say("sideFiles", nil)
+}
 
 // SideFiles says "Files"
 // in the language of msgs.
@@ -4290,7 +5090,9 @@ func (msgs Messages) SideFiles() string {
 
 // ActionToggleFiles says "Toggle Files"
 // in the language the app shows.
-func ActionToggleFiles() string { return In(i18n.Locale()).ActionToggleFiles() }
+func ActionToggleFiles() string {
+	return Catalog.Say("actionToggleFiles", nil)
+}
 
 // ActionToggleFiles says "Toggle Files"
 // in the language of msgs.
@@ -4300,7 +5102,9 @@ func (msgs Messages) ActionToggleFiles() string {
 
 // ActionToggleRightSidebar says "Toggle Right Sidebar"
 // in the language the app shows.
-func ActionToggleRightSidebar() string { return In(i18n.Locale()).ActionToggleRightSidebar() }
+func ActionToggleRightSidebar() string {
+	return Catalog.Say("actionToggleRightSidebar", nil)
+}
 
 // ActionToggleRightSidebar says "Toggle Right Sidebar"
 // in the language of msgs.
@@ -4310,7 +5114,9 @@ func (msgs Messages) ActionToggleRightSidebar() string {
 
 // ActionToggleDarkMode says "Toggle Dark Mode"
 // in the language the app shows.
-func ActionToggleDarkMode() string { return In(i18n.Locale()).ActionToggleDarkMode() }
+func ActionToggleDarkMode() string {
+	return Catalog.Say("actionToggleDarkMode", nil)
+}
 
 // ActionToggleDarkMode says "Toggle Dark Mode"
 // in the language of msgs.
@@ -4320,7 +5126,9 @@ func (msgs Messages) ActionToggleDarkMode() string {
 
 // RightSidebarHide says "Hide Right Sidebar"
 // in the language the app shows.
-func RightSidebarHide() string { return In(i18n.Locale()).RightSidebarHide() }
+func RightSidebarHide() string {
+	return Catalog.Say("rightSidebarHide", nil)
+}
 
 // RightSidebarHide says "Hide Right Sidebar"
 // in the language of msgs.
@@ -4330,7 +5138,9 @@ func (msgs Messages) RightSidebarHide() string {
 
 // RightSidebarShow says "Show Right Sidebar"
 // in the language the app shows.
-func RightSidebarShow() string { return In(i18n.Locale()).RightSidebarShow() }
+func RightSidebarShow() string {
+	return Catalog.Say("rightSidebarShow", nil)
+}
 
 // RightSidebarShow says "Show Right Sidebar"
 // in the language of msgs.
@@ -4340,7 +5150,9 @@ func (msgs Messages) RightSidebarShow() string {
 
 // ChangesShowDiffs says "Show Diffs"
 // in the language the app shows.
-func ChangesShowDiffs() string { return In(i18n.Locale()).ChangesShowDiffs() }
+func ChangesShowDiffs() string {
+	return Catalog.Say("changesShowDiffs", nil)
+}
 
 // ChangesShowDiffs says "Show Diffs"
 // in the language of msgs.
@@ -4350,7 +5162,9 @@ func (msgs Messages) ChangesShowDiffs() string {
 
 // FilesNoFolder says "No folder to show"
 // in the language the app shows.
-func FilesNoFolder() string { return In(i18n.Locale()).FilesNoFolder() }
+func FilesNoFolder() string {
+	return Catalog.Say("filesNoFolder", nil)
+}
 
 // FilesNoFolder says "No folder to show"
 // in the language of msgs.
@@ -4360,7 +5174,9 @@ func (msgs Messages) FilesNoFolder() string {
 
 // FilesCollapseFolders says "Collapse Folders"
 // in the language the app shows.
-func FilesCollapseFolders() string { return In(i18n.Locale()).FilesCollapseFolders() }
+func FilesCollapseFolders() string {
+	return Catalog.Say("filesCollapseFolders", nil)
+}
 
 // FilesCollapseFolders says "Collapse Folders"
 // in the language of msgs.
@@ -4370,7 +5186,9 @@ func (msgs Messages) FilesCollapseFolders() string {
 
 // FilesCantReadFolder says "Can't read the folder"
 // in the language the app shows.
-func FilesCantReadFolder() string { return In(i18n.Locale()).FilesCantReadFolder() }
+func FilesCantReadFolder() string {
+	return Catalog.Say("filesCantReadFolder", nil)
+}
 
 // FilesCantReadFolder says "Can't read the folder"
 // in the language of msgs.
@@ -4380,7 +5198,9 @@ func (msgs Messages) FilesCantReadFolder() string {
 
 // FilesCantReadFile says "Can't read the file"
 // in the language the app shows.
-func FilesCantReadFile() string { return In(i18n.Locale()).FilesCantReadFile() }
+func FilesCantReadFile() string {
+	return Catalog.Say("filesCantReadFile", nil)
+}
 
 // FilesCantReadFile says "Can't read the file"
 // in the language of msgs.
@@ -4390,7 +5210,9 @@ func (msgs Messages) FilesCantReadFile() string {
 
 // FilesGone says "The file is gone"
 // in the language the app shows.
-func FilesGone() string { return In(i18n.Locale()).FilesGone() }
+func FilesGone() string {
+	return Catalog.Say("filesGone", nil)
+}
 
 // FilesGone says "The file is gone"
 // in the language of msgs.
@@ -4400,7 +5222,9 @@ func (msgs Messages) FilesGone() string {
 
 // FilesOpenDefault says "Open in Default App"
 // in the language the app shows.
-func FilesOpenDefault() string { return In(i18n.Locale()).FilesOpenDefault() }
+func FilesOpenDefault() string {
+	return Catalog.Say("filesOpenDefault", nil)
+}
 
 // FilesOpenDefault says "Open in Default App"
 // in the language of msgs.
@@ -4410,7 +5234,9 @@ func (msgs Messages) FilesOpenDefault() string {
 
 // FilesRevealIn says "Reveal in {app}"
 // in the language the app shows.
-func FilesRevealIn(app string) string { return In(i18n.Locale()).FilesRevealIn(app) }
+func FilesRevealIn(app string) string {
+	return Catalog.Say("filesRevealIn", map[string]any{"app": app})
+}
 
 // FilesRevealIn says "Reveal in {app}"
 // in the language of msgs.
@@ -4420,7 +5246,9 @@ func (msgs Messages) FilesRevealIn(app string) string {
 
 // FilesCopyPath says "Copy Path"
 // in the language the app shows.
-func FilesCopyPath() string { return In(i18n.Locale()).FilesCopyPath() }
+func FilesCopyPath() string {
+	return Catalog.Say("filesCopyPath", nil)
+}
 
 // FilesCopyPath says "Copy Path"
 // in the language of msgs.
@@ -4430,7 +5258,9 @@ func (msgs Messages) FilesCopyPath() string {
 
 // FilesCopyRelPath says "Copy Relative Path"
 // in the language the app shows.
-func FilesCopyRelPath() string { return In(i18n.Locale()).FilesCopyRelPath() }
+func FilesCopyRelPath() string {
+	return Catalog.Say("filesCopyRelPath", nil)
+}
 
 // FilesCopyRelPath says "Copy Relative Path"
 // in the language of msgs.
@@ -4440,7 +5270,9 @@ func (msgs Messages) FilesCopyRelPath() string {
 
 // FilesSendToAgent says "Send to the Agent"
 // in the language the app shows.
-func FilesSendToAgent() string { return In(i18n.Locale()).FilesSendToAgent() }
+func FilesSendToAgent() string {
+	return Catalog.Say("filesSendToAgent", nil)
+}
 
 // FilesSendToAgent says "Send to the Agent"
 // in the language of msgs.
@@ -4450,7 +5282,9 @@ func (msgs Messages) FilesSendToAgent() string {
 
 // FilesNewFile says "New File…"
 // in the language the app shows.
-func FilesNewFile() string { return In(i18n.Locale()).FilesNewFile() }
+func FilesNewFile() string {
+	return Catalog.Say("filesNewFile", nil)
+}
 
 // FilesNewFile says "New File…"
 // in the language of msgs.
@@ -4460,7 +5294,9 @@ func (msgs Messages) FilesNewFile() string {
 
 // FilesNewFolder says "New Folder…"
 // in the language the app shows.
-func FilesNewFolder() string { return In(i18n.Locale()).FilesNewFolder() }
+func FilesNewFolder() string {
+	return Catalog.Say("filesNewFolder", nil)
+}
 
 // FilesNewFolder says "New Folder…"
 // in the language of msgs.
@@ -4470,7 +5306,9 @@ func (msgs Messages) FilesNewFolder() string {
 
 // FilesRename says "Rename…"
 // in the language the app shows.
-func FilesRename() string { return In(i18n.Locale()).FilesRename() }
+func FilesRename() string {
+	return Catalog.Say("filesRename", nil)
+}
 
 // FilesRename says "Rename…"
 // in the language of msgs.
@@ -4480,7 +5318,9 @@ func (msgs Messages) FilesRename() string {
 
 // FilesDeleteItem says "Delete…"
 // in the language the app shows.
-func FilesDeleteItem() string { return In(i18n.Locale()).FilesDeleteItem() }
+func FilesDeleteItem() string {
+	return Catalog.Say("filesDeleteItem", nil)
+}
 
 // FilesDeleteItem says "Delete…"
 // in the language of msgs.
@@ -4490,7 +5330,9 @@ func (msgs Messages) FilesDeleteItem() string {
 
 // FilesDeleteFileTitle says "Delete “{name}”?"
 // in the language the app shows.
-func FilesDeleteFileTitle(name string) string { return In(i18n.Locale()).FilesDeleteFileTitle(name) }
+func FilesDeleteFileTitle(name string) string {
+	return Catalog.Say("filesDeleteFileTitle", map[string]any{"name": name})
+}
 
 // FilesDeleteFileTitle says "Delete “{name}”?"
 // in the language of msgs.
@@ -4501,7 +5343,7 @@ func (msgs Messages) FilesDeleteFileTitle(name string) string {
 // FilesDeleteFolderTitle says "Delete the folder “{name}” and everything in it?"
 // in the language the app shows.
 func FilesDeleteFolderTitle(name string) string {
-	return In(i18n.Locale()).FilesDeleteFolderTitle(name)
+	return Catalog.Say("filesDeleteFolderTitle", map[string]any{"name": name})
 }
 
 // FilesDeleteFolderTitle says "Delete the folder “{name}” and everything in it?"
@@ -4512,7 +5354,9 @@ func (msgs Messages) FilesDeleteFolderTitle(name string) string {
 
 // FilesDeleteTrashDetail says "You can restore it from the Trash."
 // in the language the app shows.
-func FilesDeleteTrashDetail() string { return In(i18n.Locale()).FilesDeleteTrashDetail() }
+func FilesDeleteTrashDetail() string {
+	return Catalog.Say("filesDeleteTrashDetail", nil)
+}
 
 // FilesDeleteTrashDetail says "You can restore it from the Trash."
 // in the language of msgs.
@@ -4522,7 +5366,9 @@ func (msgs Messages) FilesDeleteTrashDetail() string {
 
 // FilesDeleteRecycleDetail says "You can restore it from the Recycle Bin."
 // in the language the app shows.
-func FilesDeleteRecycleDetail() string { return In(i18n.Locale()).FilesDeleteRecycleDetail() }
+func FilesDeleteRecycleDetail() string {
+	return Catalog.Say("filesDeleteRecycleDetail", nil)
+}
 
 // FilesDeleteRecycleDetail says "You can restore it from the Recycle Bin."
 // in the language of msgs.
@@ -4532,7 +5378,9 @@ func (msgs Messages) FilesDeleteRecycleDetail() string {
 
 // FilesDeleteForGoodDetail says "It's deleted for good: this host has no trash to move it to."
 // in the language the app shows.
-func FilesDeleteForGoodDetail() string { return In(i18n.Locale()).FilesDeleteForGoodDetail() }
+func FilesDeleteForGoodDetail() string {
+	return Catalog.Say("filesDeleteForGoodDetail", nil)
+}
 
 // FilesDeleteForGoodDetail says "It's deleted for good: this host has no trash to move it to."
 // in the language of msgs.
@@ -4542,7 +5390,9 @@ func (msgs Messages) FilesDeleteForGoodDetail() string {
 
 // FilesMoveToTrash says "Move to Trash"
 // in the language the app shows.
-func FilesMoveToTrash() string { return In(i18n.Locale()).FilesMoveToTrash() }
+func FilesMoveToTrash() string {
+	return Catalog.Say("filesMoveToTrash", nil)
+}
 
 // FilesMoveToTrash says "Move to Trash"
 // in the language of msgs.
@@ -4552,7 +5402,9 @@ func (msgs Messages) FilesMoveToTrash() string {
 
 // FilesMoveToRecycleBin says "Move to Recycle Bin"
 // in the language the app shows.
-func FilesMoveToRecycleBin() string { return In(i18n.Locale()).FilesMoveToRecycleBin() }
+func FilesMoveToRecycleBin() string {
+	return Catalog.Say("filesMoveToRecycleBin", nil)
+}
 
 // FilesMoveToRecycleBin says "Move to Recycle Bin"
 // in the language of msgs.
@@ -4562,7 +5414,9 @@ func (msgs Messages) FilesMoveToRecycleBin() string {
 
 // FilesDelete says "Delete"
 // in the language the app shows.
-func FilesDelete() string { return In(i18n.Locale()).FilesDelete() }
+func FilesDelete() string {
+	return Catalog.Say("filesDelete", nil)
+}
 
 // FilesDelete says "Delete"
 // in the language of msgs.
@@ -4573,7 +5427,7 @@ func (msgs Messages) FilesDelete() string {
 // FilesDeleteFailed says "Couldn't delete “{name}”: {error}"
 // in the language the app shows.
 func FilesDeleteFailed(name string, error string) string {
-	return In(i18n.Locale()).FilesDeleteFailed(name, error)
+	return Catalog.Say("filesDeleteFailed", map[string]any{"name": name, "error": error})
 }
 
 // FilesDeleteFailed says "Couldn't delete “{name}”: {error}"
@@ -4584,7 +5438,9 @@ func (msgs Messages) FilesDeleteFailed(name string, error string) string {
 
 // FilesReplaceTitle says "Replace “{name}”?"
 // in the language the app shows.
-func FilesReplaceTitle(name string) string { return In(i18n.Locale()).FilesReplaceTitle(name) }
+func FilesReplaceTitle(name string) string {
+	return Catalog.Say("filesReplaceTitle", map[string]any{"name": name})
+}
 
 // FilesReplaceTitle says "Replace “{name}”?"
 // in the language of msgs.
@@ -4594,7 +5450,9 @@ func (msgs Messages) FilesReplaceTitle(name string) string {
 
 // FilesReplaceManyTitle says "{count, plural, one {Replace # item?} other {Replace # items?}}"
 // in the language the app shows.
-func FilesReplaceManyTitle(count int) string { return In(i18n.Locale()).FilesReplaceManyTitle(count) }
+func FilesReplaceManyTitle(count int) string {
+	return Catalog.Say("filesReplaceManyTitle", map[string]any{"count": count})
+}
 
 // FilesReplaceManyTitle says "{count, plural, one {Replace # item?} other {Replace # items?}}"
 // in the language of msgs.
@@ -4604,7 +5462,9 @@ func (msgs Messages) FilesReplaceManyTitle(count int) string {
 
 // FilesReplaceDetail says "{count, plural, one {The folder already has an item with this name. Replacing it can't be undone.} other {The folder …"
 // in the language the app shows.
-func FilesReplaceDetail(count int) string { return In(i18n.Locale()).FilesReplaceDetail(count) }
+func FilesReplaceDetail(count int) string {
+	return Catalog.Say("filesReplaceDetail", map[string]any{"count": count})
+}
 
 // FilesReplaceDetail says "{count, plural, one {The folder already has an item with this name. Replacing it can't be undone.} other {The folder …"
 // in the language of msgs.
@@ -4614,7 +5474,9 @@ func (msgs Messages) FilesReplaceDetail(count int) string {
 
 // FilesReplace says "Replace"
 // in the language the app shows.
-func FilesReplace() string { return In(i18n.Locale()).FilesReplace() }
+func FilesReplace() string {
+	return Catalog.Say("filesReplace", nil)
+}
 
 // FilesReplace says "Replace"
 // in the language of msgs.
@@ -4624,7 +5486,9 @@ func (msgs Messages) FilesReplace() string {
 
 // FilesSkip says "Skip"
 // in the language the app shows.
-func FilesSkip() string { return In(i18n.Locale()).FilesSkip() }
+func FilesSkip() string {
+	return Catalog.Say("filesSkip", nil)
+}
 
 // FilesSkip says "Skip"
 // in the language of msgs.
@@ -4634,7 +5498,9 @@ func (msgs Messages) FilesSkip() string {
 
 // FilesCopyFailed says "Couldn't copy {errors}"
 // in the language the app shows.
-func FilesCopyFailed(errors string) string { return In(i18n.Locale()).FilesCopyFailed(errors) }
+func FilesCopyFailed(errors string) string {
+	return Catalog.Say("filesCopyFailed", map[string]any{"errors": errors})
+}
 
 // FilesCopyFailed says "Couldn't copy {errors}"
 // in the language of msgs.
@@ -4644,7 +5510,9 @@ func (msgs Messages) FilesCopyFailed(errors string) string {
 
 // FilesDropRemote says "Dropping files into Files works on this computer only, not on {host} yet"
 // in the language the app shows.
-func FilesDropRemote(host string) string { return In(i18n.Locale()).FilesDropRemote(host) }
+func FilesDropRemote(host string) string {
+	return Catalog.Say("filesDropRemote", map[string]any{"host": host})
+}
 
 // FilesDropRemote says "Dropping files into Files works on this computer only, not on {host} yet"
 // in the language of msgs.
@@ -4655,7 +5523,7 @@ func (msgs Messages) FilesDropRemote(host string) string {
 // FilesCreateFailed says "Couldn't create “{name}”: {error}"
 // in the language the app shows.
 func FilesCreateFailed(name string, error string) string {
-	return In(i18n.Locale()).FilesCreateFailed(name, error)
+	return Catalog.Say("filesCreateFailed", map[string]any{"name": name, "error": error})
 }
 
 // FilesCreateFailed says "Couldn't create “{name}”: {error}"
@@ -4667,7 +5535,7 @@ func (msgs Messages) FilesCreateFailed(name string, error string) string {
 // FilesRenameFailed says "Couldn't rename “{name}”: {error}"
 // in the language the app shows.
 func FilesRenameFailed(name string, error string) string {
-	return In(i18n.Locale()).FilesRenameFailed(name, error)
+	return Catalog.Say("filesRenameFailed", map[string]any{"name": name, "error": error})
 }
 
 // FilesRenameFailed says "Couldn't rename “{name}”: {error}"
@@ -4678,7 +5546,9 @@ func (msgs Messages) FilesRenameFailed(name string, error string) string {
 
 // FilesBadName says "“{name}” can't be a name here"
 // in the language the app shows.
-func FilesBadName(name string) string { return In(i18n.Locale()).FilesBadName(name) }
+func FilesBadName(name string) string {
+	return Catalog.Say("filesBadName", map[string]any{"name": name})
+}
 
 // FilesBadName says "“{name}” can't be a name here"
 // in the language of msgs.
@@ -4688,7 +5558,9 @@ func (msgs Messages) FilesBadName(name string) string {
 
 // ChangesTurn says "Last Turn"
 // in the language the app shows.
-func ChangesTurn() string { return In(i18n.Locale()).ChangesTurn() }
+func ChangesTurn() string {
+	return Catalog.Say("changesTurn", nil)
+}
 
 // ChangesTurn says "Last Turn"
 // in the language of msgs.
@@ -4698,7 +5570,9 @@ func (msgs Messages) ChangesTurn() string {
 
 // ChangesUncommitted says "Uncommitted"
 // in the language the app shows.
-func ChangesUncommitted() string { return In(i18n.Locale()).ChangesUncommitted() }
+func ChangesUncommitted() string {
+	return Catalog.Say("changesUncommitted", nil)
+}
 
 // ChangesUncommitted says "Uncommitted"
 // in the language of msgs.
@@ -4708,7 +5582,9 @@ func (msgs Messages) ChangesUncommitted() string {
 
 // ChangesBranch says "Branch"
 // in the language the app shows.
-func ChangesBranch() string { return In(i18n.Locale()).ChangesBranch() }
+func ChangesBranch() string {
+	return Catalog.Say("changesBranch", nil)
+}
 
 // ChangesBranch says "Branch"
 // in the language of msgs.
@@ -4718,7 +5594,9 @@ func (msgs Messages) ChangesBranch() string {
 
 // ChangesTurnTip says "What the agent changed since it last started working"
 // in the language the app shows.
-func ChangesTurnTip() string { return In(i18n.Locale()).ChangesTurnTip() }
+func ChangesTurnTip() string {
+	return Catalog.Say("changesTurnTip", nil)
+}
 
 // ChangesTurnTip says "What the agent changed since it last started working"
 // in the language of msgs.
@@ -4728,7 +5606,9 @@ func (msgs Messages) ChangesTurnTip() string {
 
 // ChangesUncommittedTip says "What isn't committed, untracked files too"
 // in the language the app shows.
-func ChangesUncommittedTip() string { return In(i18n.Locale()).ChangesUncommittedTip() }
+func ChangesUncommittedTip() string {
+	return Catalog.Say("changesUncommittedTip", nil)
+}
 
 // ChangesUncommittedTip says "What isn't committed, untracked files too"
 // in the language of msgs.
@@ -4738,7 +5618,9 @@ func (msgs Messages) ChangesUncommittedTip() string {
 
 // ChangesBranchTip says "What this branch changed since it left {branch}"
 // in the language the app shows.
-func ChangesBranchTip(branch string) string { return In(i18n.Locale()).ChangesBranchTip(branch) }
+func ChangesBranchTip(branch string) string {
+	return Catalog.Say("changesBranchTip", map[string]any{"branch": branch})
+}
 
 // ChangesBranchTip says "What this branch changed since it left {branch}"
 // in the language of msgs.
@@ -4748,7 +5630,9 @@ func (msgs Messages) ChangesBranchTip(branch string) string {
 
 // ChangesFiles says "{count, plural, one {# file} other {# files}}"
 // in the language the app shows.
-func ChangesFiles(count int) string { return In(i18n.Locale()).ChangesFiles(count) }
+func ChangesFiles(count int) string {
+	return Catalog.Say("changesFiles", map[string]any{"count": count})
+}
 
 // ChangesFiles says "{count, plural, one {# file} other {# files}}"
 // in the language of msgs.
@@ -4758,7 +5642,9 @@ func (msgs Messages) ChangesFiles(count int) string {
 
 // ChangesSince says "since {base}"
 // in the language the app shows.
-func ChangesSince(base string) string { return In(i18n.Locale()).ChangesSince(base) }
+func ChangesSince(base string) string {
+	return Catalog.Say("changesSince", map[string]any{"base": base})
+}
 
 // ChangesSince says "since {base}"
 // in the language of msgs.
@@ -4768,7 +5654,9 @@ func (msgs Messages) ChangesSince(base string) string {
 
 // ChangesNone says "No changes"
 // in the language the app shows.
-func ChangesNone() string { return In(i18n.Locale()).ChangesNone() }
+func ChangesNone() string {
+	return Catalog.Say("changesNone", nil)
+}
 
 // ChangesNone says "No changes"
 // in the language of msgs.
@@ -4778,7 +5666,9 @@ func (msgs Messages) ChangesNone() string {
 
 // ChangesNoneTurn says "The agent hasn't changed any files since it started working."
 // in the language the app shows.
-func ChangesNoneTurn() string { return In(i18n.Locale()).ChangesNoneTurn() }
+func ChangesNoneTurn() string {
+	return Catalog.Say("changesNoneTurn", nil)
+}
 
 // ChangesNoneTurn says "The agent hasn't changed any files since it started working."
 // in the language of msgs.
@@ -4788,7 +5678,9 @@ func (msgs Messages) ChangesNoneTurn() string {
 
 // ChangesNoneUncommitted says "Everything is committed."
 // in the language the app shows.
-func ChangesNoneUncommitted() string { return In(i18n.Locale()).ChangesNoneUncommitted() }
+func ChangesNoneUncommitted() string {
+	return Catalog.Say("changesNoneUncommitted", nil)
+}
 
 // ChangesNoneUncommitted says "Everything is committed."
 // in the language of msgs.
@@ -4798,7 +5690,9 @@ func (msgs Messages) ChangesNoneUncommitted() string {
 
 // ChangesNoneBranch says "Nothing changed since {branch}."
 // in the language the app shows.
-func ChangesNoneBranch(branch string) string { return In(i18n.Locale()).ChangesNoneBranch(branch) }
+func ChangesNoneBranch(branch string) string {
+	return Catalog.Say("changesNoneBranch", map[string]any{"branch": branch})
+}
 
 // ChangesNoneBranch says "Nothing changed since {branch}."
 // in the language of msgs.
@@ -4808,7 +5702,9 @@ func (msgs Messages) ChangesNoneBranch(branch string) string {
 
 // ChangesNoRepo says "Not a git repository"
 // in the language the app shows.
-func ChangesNoRepo() string { return In(i18n.Locale()).ChangesNoRepo() }
+func ChangesNoRepo() string {
+	return Catalog.Say("changesNoRepo", nil)
+}
 
 // ChangesNoRepo says "Not a git repository"
 // in the language of msgs.
@@ -4818,7 +5714,9 @@ func (msgs Messages) ChangesNoRepo() string {
 
 // ChangesNoRepoDetail says "A session's changes show here while it works in a git repository."
 // in the language the app shows.
-func ChangesNoRepoDetail() string { return In(i18n.Locale()).ChangesNoRepoDetail() }
+func ChangesNoRepoDetail() string {
+	return Catalog.Say("changesNoRepoDetail", nil)
+}
 
 // ChangesNoRepoDetail says "A session's changes show here while it works in a git repository."
 // in the language of msgs.
@@ -4828,7 +5726,9 @@ func (msgs Messages) ChangesNoRepoDetail() string {
 
 // ChangesGitOff says "Git status is off"
 // in the language the app shows.
-func ChangesGitOff() string { return In(i18n.Locale()).ChangesGitOff() }
+func ChangesGitOff() string {
+	return Catalog.Say("changesGitOff", nil)
+}
 
 // ChangesGitOff says "Git status is off"
 // in the language of msgs.
@@ -4838,7 +5738,9 @@ func (msgs Messages) ChangesGitOff() string {
 
 // ChangesGitOffDetail says "Turn on Show Git Status in Settings to see the changes here."
 // in the language the app shows.
-func ChangesGitOffDetail() string { return In(i18n.Locale()).ChangesGitOffDetail() }
+func ChangesGitOffDetail() string {
+	return Catalog.Say("changesGitOffDetail", nil)
+}
 
 // ChangesGitOffDetail says "Turn on Show Git Status in Settings to see the changes here."
 // in the language of msgs.
@@ -4848,7 +5750,9 @@ func (msgs Messages) ChangesGitOffDetail() string {
 
 // ChangesCantRead says "Can't read the changes"
 // in the language the app shows.
-func ChangesCantRead() string { return In(i18n.Locale()).ChangesCantRead() }
+func ChangesCantRead() string {
+	return Catalog.Say("changesCantRead", nil)
+}
 
 // ChangesCantRead says "Can't read the changes"
 // in the language of msgs.
@@ -4858,7 +5762,9 @@ func (msgs Messages) ChangesCantRead() string {
 
 // ChangesOpenFile says "Open File"
 // in the language the app shows.
-func ChangesOpenFile() string { return In(i18n.Locale()).ChangesOpenFile() }
+func ChangesOpenFile() string {
+	return Catalog.Say("changesOpenFile", nil)
+}
 
 // ChangesOpenFile says "Open File"
 // in the language of msgs.
@@ -4868,7 +5774,9 @@ func (msgs Messages) ChangesOpenFile() string {
 
 // ChangesUnified says "Unified"
 // in the language the app shows.
-func ChangesUnified() string { return In(i18n.Locale()).ChangesUnified() }
+func ChangesUnified() string {
+	return Catalog.Say("changesUnified", nil)
+}
 
 // ChangesUnified says "Unified"
 // in the language of msgs.
@@ -4878,7 +5786,9 @@ func (msgs Messages) ChangesUnified() string {
 
 // ChangesSplit says "Side by Side"
 // in the language the app shows.
-func ChangesSplit() string { return In(i18n.Locale()).ChangesSplit() }
+func ChangesSplit() string {
+	return Catalog.Say("changesSplit", nil)
+}
 
 // ChangesSplit says "Side by Side"
 // in the language of msgs.
@@ -4888,7 +5798,9 @@ func (msgs Messages) ChangesSplit() string {
 
 // ViewerWrap says "Wrap Lines"
 // in the language the app shows.
-func ViewerWrap() string { return In(i18n.Locale()).ViewerWrap() }
+func ViewerWrap() string {
+	return Catalog.Say("viewerWrap", nil)
+}
 
 // ViewerWrap says "Wrap Lines"
 // in the language of msgs.
@@ -4898,7 +5810,9 @@ func (msgs Messages) ViewerWrap() string {
 
 // ViewerNoWrap says "Don't Wrap Lines"
 // in the language the app shows.
-func ViewerNoWrap() string { return In(i18n.Locale()).ViewerNoWrap() }
+func ViewerNoWrap() string {
+	return Catalog.Say("viewerNoWrap", nil)
+}
 
 // ViewerNoWrap says "Don't Wrap Lines"
 // in the language of msgs.
@@ -4908,7 +5822,9 @@ func (msgs Messages) ViewerNoWrap() string {
 
 // ChangesCollapseFiles says "Collapse All"
 // in the language the app shows.
-func ChangesCollapseFiles() string { return In(i18n.Locale()).ChangesCollapseFiles() }
+func ChangesCollapseFiles() string {
+	return Catalog.Say("changesCollapseFiles", nil)
+}
 
 // ChangesCollapseFiles says "Collapse All"
 // in the language of msgs.
@@ -4918,7 +5834,9 @@ func (msgs Messages) ChangesCollapseFiles() string {
 
 // ChangesExpandFiles says "Expand All"
 // in the language the app shows.
-func ChangesExpandFiles() string { return In(i18n.Locale()).ChangesExpandFiles() }
+func ChangesExpandFiles() string {
+	return Catalog.Say("changesExpandFiles", nil)
+}
 
 // ChangesExpandFiles says "Expand All"
 // in the language of msgs.
@@ -4928,7 +5846,9 @@ func (msgs Messages) ChangesExpandFiles() string {
 
 // ChangesBinary says "Binary file"
 // in the language the app shows.
-func ChangesBinary() string { return In(i18n.Locale()).ChangesBinary() }
+func ChangesBinary() string {
+	return Catalog.Say("changesBinary", nil)
+}
 
 // ChangesBinary says "Binary file"
 // in the language of msgs.
@@ -4938,7 +5858,9 @@ func (msgs Messages) ChangesBinary() string {
 
 // ChangesTooLarge says "Too large to show"
 // in the language the app shows.
-func ChangesTooLarge() string { return In(i18n.Locale()).ChangesTooLarge() }
+func ChangesTooLarge() string {
+	return Catalog.Say("changesTooLarge", nil)
+}
 
 // ChangesTooLarge says "Too large to show"
 // in the language of msgs.
@@ -4948,7 +5870,9 @@ func (msgs Messages) ChangesTooLarge() string {
 
 // ChangesRevert says "Revert"
 // in the language the app shows.
-func ChangesRevert() string { return In(i18n.Locale()).ChangesRevert() }
+func ChangesRevert() string {
+	return Catalog.Say("changesRevert", nil)
+}
 
 // ChangesRevert says "Revert"
 // in the language of msgs.
@@ -4958,7 +5882,9 @@ func (msgs Messages) ChangesRevert() string {
 
 // ChangesKeep says "Keep"
 // in the language the app shows.
-func ChangesKeep() string { return In(i18n.Locale()).ChangesKeep() }
+func ChangesKeep() string {
+	return Catalog.Say("changesKeep", nil)
+}
 
 // ChangesKeep says "Keep"
 // in the language of msgs.
@@ -4968,7 +5894,9 @@ func (msgs Messages) ChangesKeep() string {
 
 // ChangesRevertTip says "Put the old lines back in the file"
 // in the language the app shows.
-func ChangesRevertTip() string { return In(i18n.Locale()).ChangesRevertTip() }
+func ChangesRevertTip() string {
+	return Catalog.Say("changesRevertTip", nil)
+}
 
 // ChangesRevertTip says "Put the old lines back in the file"
 // in the language of msgs.
@@ -4978,7 +5906,9 @@ func (msgs Messages) ChangesRevertTip() string {
 
 // ChangesKeepTip says "Mark this change as reviewed"
 // in the language the app shows.
-func ChangesKeepTip() string { return In(i18n.Locale()).ChangesKeepTip() }
+func ChangesKeepTip() string {
+	return Catalog.Say("changesKeepTip", nil)
+}
 
 // ChangesKeepTip says "Mark this change as reviewed"
 // in the language of msgs.
@@ -4988,7 +5918,9 @@ func (msgs Messages) ChangesKeepTip() string {
 
 // ChangesRevertFailed says "Couldn't revert: {error}"
 // in the language the app shows.
-func ChangesRevertFailed(error string) string { return In(i18n.Locale()).ChangesRevertFailed(error) }
+func ChangesRevertFailed(error string) string {
+	return Catalog.Say("changesRevertFailed", map[string]any{"error": error})
+}
 
 // ChangesRevertFailed says "Couldn't revert: {error}"
 // in the language of msgs.
@@ -4999,7 +5931,7 @@ func (msgs Messages) ChangesRevertFailed(error string) string {
 // ViewerSaveFailed says "Couldn't save “{name}”: {error}"
 // in the language the app shows.
 func ViewerSaveFailed(name string, error string) string {
-	return In(i18n.Locale()).ViewerSaveFailed(name, error)
+	return Catalog.Say("viewerSaveFailed", map[string]any{"name": name, "error": error})
 }
 
 // ViewerSaveFailed says "Couldn't save “{name}”: {error}"
@@ -5010,7 +5942,9 @@ func (msgs Messages) ViewerSaveFailed(name string, error string) string {
 
 // ViewerUnsaved says "Unsaved changes"
 // in the language the app shows.
-func ViewerUnsaved() string { return In(i18n.Locale()).ViewerUnsaved() }
+func ViewerUnsaved() string {
+	return Catalog.Say("viewerUnsaved", nil)
+}
 
 // ViewerUnsaved says "Unsaved changes"
 // in the language of msgs.
@@ -5020,7 +5954,9 @@ func (msgs Messages) ViewerUnsaved() string {
 
 // ViewerSaveOne says "Do you want to save the changes you made to “{name}”?"
 // in the language the app shows.
-func ViewerSaveOne(name string) string { return In(i18n.Locale()).ViewerSaveOne(name) }
+func ViewerSaveOne(name string) string {
+	return Catalog.Say("viewerSaveOne", map[string]any{"name": name})
+}
 
 // ViewerSaveOne says "Do you want to save the changes you made to “{name}”?"
 // in the language of msgs.
@@ -5030,7 +5966,9 @@ func (msgs Messages) ViewerSaveOne(name string) string {
 
 // ViewerSaveMany says "{count, plural, one {Do you want to save the changes you made to # file?} other {Do you want to save the changes you …"
 // in the language the app shows.
-func ViewerSaveMany(count int) string { return In(i18n.Locale()).ViewerSaveMany(count) }
+func ViewerSaveMany(count int) string {
+	return Catalog.Say("viewerSaveMany", map[string]any{"count": count})
+}
 
 // ViewerSaveMany says "{count, plural, one {Do you want to save the changes you made to # file?} other {Do you want to save the changes you …"
 // in the language of msgs.
@@ -5040,7 +5978,9 @@ func (msgs Messages) ViewerSaveMany(count int) string {
 
 // ViewerSaveDetail says "Your changes will be lost if you don't save them."
 // in the language the app shows.
-func ViewerSaveDetail() string { return In(i18n.Locale()).ViewerSaveDetail() }
+func ViewerSaveDetail() string {
+	return Catalog.Say("viewerSaveDetail", nil)
+}
 
 // ViewerSaveDetail says "Your changes will be lost if you don't save them."
 // in the language of msgs.
@@ -5050,7 +5990,9 @@ func (msgs Messages) ViewerSaveDetail() string {
 
 // ViewerSave says "Save"
 // in the language the app shows.
-func ViewerSave() string { return In(i18n.Locale()).ViewerSave() }
+func ViewerSave() string {
+	return Catalog.Say("viewerSave", nil)
+}
 
 // ViewerSave says "Save"
 // in the language of msgs.
@@ -5060,7 +6002,9 @@ func (msgs Messages) ViewerSave() string {
 
 // ViewerDontSave says "Don't Save"
 // in the language the app shows.
-func ViewerDontSave() string { return In(i18n.Locale()).ViewerDontSave() }
+func ViewerDontSave() string {
+	return Catalog.Say("viewerDontSave", nil)
+}
 
 // ViewerDontSave says "Don't Save"
 // in the language of msgs.
@@ -5070,7 +6014,9 @@ func (msgs Messages) ViewerDontSave() string {
 
 // ViewerConflictTitle says "“{name}” changed on disk"
 // in the language the app shows.
-func ViewerConflictTitle(name string) string { return In(i18n.Locale()).ViewerConflictTitle(name) }
+func ViewerConflictTitle(name string) string {
+	return Catalog.Say("viewerConflictTitle", map[string]any{"name": name})
+}
 
 // ViewerConflictTitle says "“{name}” changed on disk"
 // in the language of msgs.
@@ -5080,7 +6026,9 @@ func (msgs Messages) ViewerConflictTitle(name string) string {
 
 // ViewerConflictDetail says "It changed since you opened it. Overwrite it with your version, or discard your changes for the file as it is now."
 // in the language the app shows.
-func ViewerConflictDetail() string { return In(i18n.Locale()).ViewerConflictDetail() }
+func ViewerConflictDetail() string {
+	return Catalog.Say("viewerConflictDetail", nil)
+}
 
 // ViewerConflictDetail says "It changed since you opened it. Overwrite it with your version, or discard your changes for the file as it is now."
 // in the language of msgs.
@@ -5090,7 +6038,9 @@ func (msgs Messages) ViewerConflictDetail() string {
 
 // ViewerOverwrite says "Overwrite"
 // in the language the app shows.
-func ViewerOverwrite() string { return In(i18n.Locale()).ViewerOverwrite() }
+func ViewerOverwrite() string {
+	return Catalog.Say("viewerOverwrite", nil)
+}
 
 // ViewerOverwrite says "Overwrite"
 // in the language of msgs.
@@ -5100,7 +6050,9 @@ func (msgs Messages) ViewerOverwrite() string {
 
 // ViewerDiscard says "Discard Changes"
 // in the language the app shows.
-func ViewerDiscard() string { return In(i18n.Locale()).ViewerDiscard() }
+func ViewerDiscard() string {
+	return Catalog.Say("viewerDiscard", nil)
+}
 
 // ViewerDiscard says "Discard Changes"
 // in the language of msgs.
@@ -5110,7 +6062,9 @@ func (msgs Messages) ViewerDiscard() string {
 
 // GitShowChanges says "Show Changes"
 // in the language the app shows.
-func GitShowChanges() string { return In(i18n.Locale()).GitShowChanges() }
+func GitShowChanges() string {
+	return Catalog.Say("gitShowChanges", nil)
+}
 
 // GitShowChanges says "Show Changes"
 // in the language of msgs.
@@ -5120,7 +6074,9 @@ func (msgs Messages) GitShowChanges() string {
 
 // GitMerging says "merging"
 // in the language the app shows.
-func GitMerging() string { return In(i18n.Locale()).GitMerging() }
+func GitMerging() string {
+	return Catalog.Say("gitMerging", nil)
+}
 
 // GitMerging says "merging"
 // in the language of msgs.
@@ -5130,7 +6086,9 @@ func (msgs Messages) GitMerging() string {
 
 // GitRebasing says "rebasing"
 // in the language the app shows.
-func GitRebasing() string { return In(i18n.Locale()).GitRebasing() }
+func GitRebasing() string {
+	return Catalog.Say("gitRebasing", nil)
+}
 
 // GitRebasing says "rebasing"
 // in the language of msgs.
@@ -5140,7 +6098,9 @@ func (msgs Messages) GitRebasing() string {
 
 // GitCherryPicking says "cherry-picking"
 // in the language the app shows.
-func GitCherryPicking() string { return In(i18n.Locale()).GitCherryPicking() }
+func GitCherryPicking() string {
+	return Catalog.Say("gitCherryPicking", nil)
+}
 
 // GitCherryPicking says "cherry-picking"
 // in the language of msgs.
@@ -5150,7 +6110,9 @@ func (msgs Messages) GitCherryPicking() string {
 
 // GitReverting says "reverting"
 // in the language the app shows.
-func GitReverting() string { return In(i18n.Locale()).GitReverting() }
+func GitReverting() string {
+	return Catalog.Say("gitReverting", nil)
+}
 
 // GitReverting says "reverting"
 // in the language of msgs.
@@ -5160,7 +6122,9 @@ func (msgs Messages) GitReverting() string {
 
 // SetGit says "Git"
 // in the language the app shows.
-func SetGit() string { return In(i18n.Locale()).SetGit() }
+func SetGit() string {
+	return Catalog.Say("setGit", nil)
+}
 
 // SetGit says "Git"
 // in the language of msgs.
@@ -5170,7 +6134,9 @@ func (msgs Messages) SetGit() string {
 
 // SetGitDetail says "Branches and changes of the repositories sessions work in."
 // in the language the app shows.
-func SetGitDetail() string { return In(i18n.Locale()).SetGitDetail() }
+func SetGitDetail() string {
+	return Catalog.Say("setGitDetail", nil)
+}
 
 // SetGitDetail says "Branches and changes of the repositories sessions work in."
 // in the language of msgs.
@@ -5180,7 +6146,9 @@ func (msgs Messages) SetGitDetail() string {
 
 // SetGitStatus says "Show git status"
 // in the language the app shows.
-func SetGitStatus() string { return In(i18n.Locale()).SetGitStatus() }
+func SetGitStatus() string {
+	return Catalog.Say("setGitStatus", nil)
+}
 
 // SetGitStatus says "Show git status"
 // in the language of msgs.
@@ -5190,7 +6158,9 @@ func (msgs Messages) SetGitStatus() string {
 
 // SetGitStatusDetail says "Each session's branch and changes, by its panes' titles and in the sidebar."
 // in the language the app shows.
-func SetGitStatusDetail() string { return In(i18n.Locale()).SetGitStatusDetail() }
+func SetGitStatusDetail() string {
+	return Catalog.Say("setGitStatusDetail", nil)
+}
 
 // SetGitStatusDetail says "Each session's branch and changes, by its panes' titles and in the sidebar."
 // in the language of msgs.
@@ -5200,7 +6170,9 @@ func (msgs Messages) SetGitStatusDetail() string {
 
 // SetDiffLayout says "Diffs"
 // in the language the app shows.
-func SetDiffLayout() string { return In(i18n.Locale()).SetDiffLayout() }
+func SetDiffLayout() string {
+	return Catalog.Say("setDiffLayout", nil)
+}
 
 // SetDiffLayout says "Diffs"
 // in the language of msgs.
@@ -5210,7 +6182,9 @@ func (msgs Messages) SetDiffLayout() string {
 
 // SetDiffLayoutDetail says "Auto shows diffs unified while their card is narrow, and side by side once it's wide."
 // in the language the app shows.
-func SetDiffLayoutDetail() string { return In(i18n.Locale()).SetDiffLayoutDetail() }
+func SetDiffLayoutDetail() string {
+	return Catalog.Say("setDiffLayoutDetail", nil)
+}
 
 // SetDiffLayoutDetail says "Auto shows diffs unified while their card is narrow, and side by side once it's wide."
 // in the language of msgs.
@@ -5220,7 +6194,9 @@ func (msgs Messages) SetDiffLayoutDetail() string {
 
 // SetDiffAuto says "Auto"
 // in the language the app shows.
-func SetDiffAuto() string { return In(i18n.Locale()).SetDiffAuto() }
+func SetDiffAuto() string {
+	return Catalog.Say("setDiffAuto", nil)
+}
 
 // SetDiffAuto says "Auto"
 // in the language of msgs.
@@ -5230,7 +6206,9 @@ func (msgs Messages) SetDiffAuto() string {
 
 // SetWrapLines says "Wrap long lines"
 // in the language the app shows.
-func SetWrapLines() string { return In(i18n.Locale()).SetWrapLines() }
+func SetWrapLines() string {
+	return Catalog.Say("setWrapLines", nil)
+}
 
 // SetWrapLines says "Wrap long lines"
 // in the language of msgs.
@@ -5240,7 +6218,9 @@ func (msgs Messages) SetWrapLines() string {
 
 // SetWrapLinesDetail says "Lines of diffs and files wider than the viewer wrap rather than scroll sideways."
 // in the language the app shows.
-func SetWrapLinesDetail() string { return In(i18n.Locale()).SetWrapLinesDetail() }
+func SetWrapLinesDetail() string {
+	return Catalog.Say("setWrapLinesDetail", nil)
+}
 
 // SetWrapLinesDetail says "Lines of diffs and files wider than the viewer wrap rather than scroll sideways."
 // in the language of msgs.
@@ -5250,7 +6230,9 @@ func (msgs Messages) SetWrapLinesDetail() string {
 
 // PageBrowser says "Browser"
 // in the language the app shows.
-func PageBrowser() string { return In(i18n.Locale()).PageBrowser() }
+func PageBrowser() string {
+	return Catalog.Say("pageBrowser", nil)
+}
 
 // PageBrowser says "Browser"
 // in the language of msgs.
@@ -5260,7 +6242,9 @@ func (msgs Messages) PageBrowser() string {
 
 // SetAdBlocking says "Ad blocking"
 // in the language the app shows.
-func SetAdBlocking() string { return In(i18n.Locale()).SetAdBlocking() }
+func SetAdBlocking() string {
+	return Catalog.Say("setAdBlocking", nil)
+}
 
 // SetAdBlocking says "Ad blocking"
 // in the language of msgs.
@@ -5270,7 +6254,9 @@ func (msgs Messages) SetAdBlocking() string {
 
 // SetBlockAds says "Block ads"
 // in the language the app shows.
-func SetBlockAds() string { return In(i18n.Locale()).SetBlockAds() }
+func SetBlockAds() string {
+	return Catalog.Say("setBlockAds", nil)
+}
 
 // SetBlockAds says "Block ads"
 // in the language of msgs.
@@ -5280,7 +6266,9 @@ func (msgs Messages) SetBlockAds() string {
 
 // SetBlockAdsDetail says "Blocks ads and trackers with filter lists, which Kero downloads and keeps up to date."
 // in the language the app shows.
-func SetBlockAdsDetail() string { return In(i18n.Locale()).SetBlockAdsDetail() }
+func SetBlockAdsDetail() string {
+	return Catalog.Say("setBlockAdsDetail", nil)
+}
 
 // SetBlockAdsDetail says "Blocks ads and trackers with filter lists, which Kero downloads and keeps up to date."
 // in the language of msgs.
@@ -5290,7 +6278,9 @@ func (msgs Messages) SetBlockAdsDetail() string {
 
 // SetAdListEasylist says "Ads, the list most blockers start from."
 // in the language the app shows.
-func SetAdListEasylist() string { return In(i18n.Locale()).SetAdListEasylist() }
+func SetAdListEasylist() string {
+	return Catalog.Say("setAdListEasylist", nil)
+}
 
 // SetAdListEasylist says "Ads, the list most blockers start from."
 // in the language of msgs.
@@ -5300,7 +6290,9 @@ func (msgs Messages) SetAdListEasylist() string {
 
 // SetAdListEasyprivacy says "Trackers and analytics."
 // in the language the app shows.
-func SetAdListEasyprivacy() string { return In(i18n.Locale()).SetAdListEasyprivacy() }
+func SetAdListEasyprivacy() string {
+	return Catalog.Say("setAdListEasyprivacy", nil)
+}
 
 // SetAdListEasyprivacy says "Trackers and analytics."
 // in the language of msgs.
@@ -5310,7 +6302,9 @@ func (msgs Messages) SetAdListEasyprivacy() string {
 
 // SetAdListPeterLowe says "Ad and tracker servers, by their domains."
 // in the language the app shows.
-func SetAdListPeterLowe() string { return In(i18n.Locale()).SetAdListPeterLowe() }
+func SetAdListPeterLowe() string {
+	return Catalog.Say("setAdListPeterLowe", nil)
+}
 
 // SetAdListPeterLowe says "Ad and tracker servers, by their domains."
 // in the language of msgs.
@@ -5320,7 +6314,9 @@ func (msgs Messages) SetAdListPeterLowe() string {
 
 // SetAdListEasylistChina says "Ads on Chinese sites."
 // in the language the app shows.
-func SetAdListEasylistChina() string { return In(i18n.Locale()).SetAdListEasylistChina() }
+func SetAdListEasylistChina() string {
+	return Catalog.Say("setAdListEasylistChina", nil)
+}
 
 // SetAdListEasylistChina says "Ads on Chinese sites."
 // in the language of msgs.
@@ -5330,7 +6326,9 @@ func (msgs Messages) SetAdListEasylistChina() string {
 
 // SetAdListFanboyCookie says "Cookie notices and consent banners."
 // in the language the app shows.
-func SetAdListFanboyCookie() string { return In(i18n.Locale()).SetAdListFanboyCookie() }
+func SetAdListFanboyCookie() string {
+	return Catalog.Say("setAdListFanboyCookie", nil)
+}
 
 // SetAdListFanboyCookie says "Cookie notices and consent banners."
 // in the language of msgs.
@@ -5340,7 +6338,9 @@ func (msgs Messages) SetAdListFanboyCookie() string {
 
 // SetAdListFanboySocial says "Social media buttons and embeds."
 // in the language the app shows.
-func SetAdListFanboySocial() string { return In(i18n.Locale()).SetAdListFanboySocial() }
+func SetAdListFanboySocial() string {
+	return Catalog.Say("setAdListFanboySocial", nil)
+}
 
 // SetAdListFanboySocial says "Social media buttons and embeds."
 // in the language of msgs.
@@ -5350,7 +6350,9 @@ func (msgs Messages) SetAdListFanboySocial() string {
 
 // SetAdListFanboyAnnoyance says "Pop-ups, newsletter prompts and chat boxes, and the cookie and social lists' too."
 // in the language the app shows.
-func SetAdListFanboyAnnoyance() string { return In(i18n.Locale()).SetAdListFanboyAnnoyance() }
+func SetAdListFanboyAnnoyance() string {
+	return Catalog.Say("setAdListFanboyAnnoyance", nil)
+}
 
 // SetAdListFanboyAnnoyance says "Pop-ups, newsletter prompts and chat boxes, and the cookie and social lists' too."
 // in the language of msgs.
@@ -5360,7 +6362,9 @@ func (msgs Messages) SetAdListFanboyAnnoyance() string {
 
 // SetAdListsNote says "Lists hide more as they add up, and may break a page now and then. Lists of other URLs go in the configuration, as br…"
 // in the language the app shows.
-func SetAdListsNote() string { return In(i18n.Locale()).SetAdListsNote() }
+func SetAdListsNote() string {
+	return Catalog.Say("setAdListsNote", nil)
+}
 
 // SetAdListsNote says "Lists hide more as they add up, and may break a page now and then. Lists of other URLs go in the configuration, as br…"
 // in the language of msgs.
@@ -5370,7 +6374,9 @@ func (msgs Messages) SetAdListsNote() string {
 
 // ChangesUnmodified says "{count, plural, one {# unmodified line} other {# unmodified lines}}"
 // in the language the app shows.
-func ChangesUnmodified(count int) string { return In(i18n.Locale()).ChangesUnmodified(count) }
+func ChangesUnmodified(count int) string {
+	return Catalog.Say("changesUnmodified", map[string]any{"count": count})
+}
 
 // ChangesUnmodified says "{count, plural, one {# unmodified line} other {# unmodified lines}}"
 // in the language of msgs.
@@ -5380,7 +6386,9 @@ func (msgs Messages) ChangesUnmodified(count int) string {
 
 // ChangesExpandUp says "Expand Up"
 // in the language the app shows.
-func ChangesExpandUp() string { return In(i18n.Locale()).ChangesExpandUp() }
+func ChangesExpandUp() string {
+	return Catalog.Say("changesExpandUp", nil)
+}
 
 // ChangesExpandUp says "Expand Up"
 // in the language of msgs.
@@ -5390,7 +6398,9 @@ func (msgs Messages) ChangesExpandUp() string {
 
 // ChangesExpandDown says "Expand Down"
 // in the language the app shows.
-func ChangesExpandDown() string { return In(i18n.Locale()).ChangesExpandDown() }
+func ChangesExpandDown() string {
+	return Catalog.Say("changesExpandDown", nil)
+}
 
 // ChangesExpandDown says "Expand Down"
 // in the language of msgs.
@@ -5400,7 +6410,9 @@ func (msgs Messages) ChangesExpandDown() string {
 
 // ChangesExpandAll says "Expand All"
 // in the language the app shows.
-func ChangesExpandAll() string { return In(i18n.Locale()).ChangesExpandAll() }
+func ChangesExpandAll() string {
+	return Catalog.Say("changesExpandAll", nil)
+}
 
 // ChangesExpandAll says "Expand All"
 // in the language of msgs.
@@ -5410,7 +6422,9 @@ func (msgs Messages) ChangesExpandAll() string {
 
 // PageHosts says "Hosts"
 // in the language the app shows.
-func PageHosts() string { return In(i18n.Locale()).PageHosts() }
+func PageHosts() string {
+	return Catalog.Say("pageHosts", nil)
+}
 
 // PageHosts says "Hosts"
 // in the language of msgs.
@@ -5420,7 +6434,9 @@ func (msgs Messages) PageHosts() string {
 
 // PageExperimental says "Experimental"
 // in the language the app shows.
-func PageExperimental() string { return In(i18n.Locale()).PageExperimental() }
+func PageExperimental() string {
+	return Catalog.Say("pageExperimental", nil)
+}
 
 // PageExperimental says "Experimental"
 // in the language of msgs.
@@ -5430,7 +6446,9 @@ func (msgs Messages) PageExperimental() string {
 
 // HostThisComputer says "This Computer"
 // in the language the app shows.
-func HostThisComputer() string { return In(i18n.Locale()).HostThisComputer() }
+func HostThisComputer() string {
+	return Catalog.Say("hostThisComputer", nil)
+}
 
 // HostThisComputer says "This Computer"
 // in the language of msgs.
@@ -5440,7 +6458,9 @@ func (msgs Messages) HostThisComputer() string {
 
 // HostColor says "Color"
 // in the language the app shows.
-func HostColor() string { return In(i18n.Locale()).HostColor() }
+func HostColor() string {
+	return Catalog.Say("hostColor", nil)
+}
 
 // HostColor says "Color"
 // in the language of msgs.
@@ -5450,7 +6470,9 @@ func (msgs Messages) HostColor() string {
 
 // HostColorAuto says "From Its Name"
 // in the language the app shows.
-func HostColorAuto() string { return In(i18n.Locale()).HostColorAuto() }
+func HostColorAuto() string {
+	return Catalog.Say("hostColorAuto", nil)
+}
 
 // HostColorAuto says "From Its Name"
 // in the language of msgs.
@@ -5460,7 +6482,9 @@ func (msgs Messages) HostColorAuto() string {
 
 // ColorRed says "Red"
 // in the language the app shows.
-func ColorRed() string { return In(i18n.Locale()).ColorRed() }
+func ColorRed() string {
+	return Catalog.Say("colorRed", nil)
+}
 
 // ColorRed says "Red"
 // in the language of msgs.
@@ -5470,7 +6494,9 @@ func (msgs Messages) ColorRed() string {
 
 // ColorOrange says "Orange"
 // in the language the app shows.
-func ColorOrange() string { return In(i18n.Locale()).ColorOrange() }
+func ColorOrange() string {
+	return Catalog.Say("colorOrange", nil)
+}
 
 // ColorOrange says "Orange"
 // in the language of msgs.
@@ -5480,7 +6506,9 @@ func (msgs Messages) ColorOrange() string {
 
 // ColorAmber says "Amber"
 // in the language the app shows.
-func ColorAmber() string { return In(i18n.Locale()).ColorAmber() }
+func ColorAmber() string {
+	return Catalog.Say("colorAmber", nil)
+}
 
 // ColorAmber says "Amber"
 // in the language of msgs.
@@ -5490,7 +6518,9 @@ func (msgs Messages) ColorAmber() string {
 
 // ColorGreen says "Green"
 // in the language the app shows.
-func ColorGreen() string { return In(i18n.Locale()).ColorGreen() }
+func ColorGreen() string {
+	return Catalog.Say("colorGreen", nil)
+}
 
 // ColorGreen says "Green"
 // in the language of msgs.
@@ -5500,7 +6530,9 @@ func (msgs Messages) ColorGreen() string {
 
 // ColorTeal says "Teal"
 // in the language the app shows.
-func ColorTeal() string { return In(i18n.Locale()).ColorTeal() }
+func ColorTeal() string {
+	return Catalog.Say("colorTeal", nil)
+}
 
 // ColorTeal says "Teal"
 // in the language of msgs.
@@ -5510,7 +6542,9 @@ func (msgs Messages) ColorTeal() string {
 
 // ColorBlue says "Blue"
 // in the language the app shows.
-func ColorBlue() string { return In(i18n.Locale()).ColorBlue() }
+func ColorBlue() string {
+	return Catalog.Say("colorBlue", nil)
+}
 
 // ColorBlue says "Blue"
 // in the language of msgs.
@@ -5520,7 +6554,9 @@ func (msgs Messages) ColorBlue() string {
 
 // ColorPurple says "Purple"
 // in the language the app shows.
-func ColorPurple() string { return In(i18n.Locale()).ColorPurple() }
+func ColorPurple() string {
+	return Catalog.Say("colorPurple", nil)
+}
 
 // ColorPurple says "Purple"
 // in the language of msgs.
@@ -5530,7 +6566,9 @@ func (msgs Messages) ColorPurple() string {
 
 // ColorPink says "Pink"
 // in the language the app shows.
-func ColorPink() string { return In(i18n.Locale()).ColorPink() }
+func ColorPink() string {
+	return Catalog.Say("colorPink", nil)
+}
 
 // ColorPink says "Pink"
 // in the language of msgs.
@@ -5540,7 +6578,9 @@ func (msgs Messages) ColorPink() string {
 
 // HostNotConnected says "Not connected to {host}"
 // in the language the app shows.
-func HostNotConnected(host string) string { return In(i18n.Locale()).HostNotConnected(host) }
+func HostNotConnected(host string) string {
+	return Catalog.Say("hostNotConnected", map[string]any{"host": host})
+}
 
 // HostNotConnected says "Not connected to {host}"
 // in the language of msgs.
@@ -5550,7 +6590,9 @@ func (msgs Messages) HostNotConnected(host string) string {
 
 // HostReconnect says "Reconnect"
 // in the language the app shows.
-func HostReconnect() string { return In(i18n.Locale()).HostReconnect() }
+func HostReconnect() string {
+	return Catalog.Say("hostReconnect", nil)
+}
 
 // HostReconnect says "Reconnect"
 // in the language of msgs.
@@ -5560,7 +6602,9 @@ func (msgs Messages) HostReconnect() string {
 
 // HostReconnectTo says "Reconnect to {host}"
 // in the language the app shows.
-func HostReconnectTo(host string) string { return In(i18n.Locale()).HostReconnectTo(host) }
+func HostReconnectTo(host string) string {
+	return Catalog.Say("hostReconnectTo", map[string]any{"host": host})
+}
 
 // HostReconnectTo says "Reconnect to {host}"
 // in the language of msgs.
@@ -5570,7 +6614,9 @@ func (msgs Messages) HostReconnectTo(host string) string {
 
 // HostReconnecting says "Reconnecting…"
 // in the language the app shows.
-func HostReconnecting() string { return In(i18n.Locale()).HostReconnecting() }
+func HostReconnecting() string {
+	return Catalog.Say("hostReconnecting", nil)
+}
 
 // HostReconnecting says "Reconnecting…"
 // in the language of msgs.
@@ -5580,7 +6626,9 @@ func (msgs Messages) HostReconnecting() string {
 
 // HostReconnectingTo says "Reconnecting to {host}…"
 // in the language the app shows.
-func HostReconnectingTo(host string) string { return In(i18n.Locale()).HostReconnectingTo(host) }
+func HostReconnectingTo(host string) string {
+	return Catalog.Say("hostReconnectingTo", map[string]any{"host": host})
+}
 
 // HostReconnectingTo says "Reconnecting to {host}…"
 // in the language of msgs.
@@ -5590,7 +6638,9 @@ func (msgs Messages) HostReconnectingTo(host string) string {
 
 // HostCantConnect says "Can't connect to {host}"
 // in the language the app shows.
-func HostCantConnect(host string) string { return In(i18n.Locale()).HostCantConnect(host) }
+func HostCantConnect(host string) string {
+	return Catalog.Say("hostCantConnect", map[string]any{"host": host})
+}
 
 // HostCantConnect says "Can't connect to {host}"
 // in the language of msgs.
@@ -5600,7 +6650,9 @@ func (msgs Messages) HostCantConnect(host string) string {
 
 // HostNotInstalled says "Kero isn't installed on {host}"
 // in the language the app shows.
-func HostNotInstalled(host string) string { return In(i18n.Locale()).HostNotInstalled(host) }
+func HostNotInstalled(host string) string {
+	return Catalog.Say("hostNotInstalled", map[string]any{"host": host})
+}
 
 // HostNotInstalled says "Kero isn't installed on {host}"
 // in the language of msgs.
@@ -5610,7 +6662,9 @@ func (msgs Messages) HostNotInstalled(host string) string {
 
 // HostRefused says "{host} refused the connection"
 // in the language the app shows.
-func HostRefused(host string) string { return In(i18n.Locale()).HostRefused(host) }
+func HostRefused(host string) string {
+	return Catalog.Say("hostRefused", map[string]any{"host": host})
+}
 
 // HostRefused says "{host} refused the connection"
 // in the language of msgs.
@@ -5620,7 +6674,9 @@ func (msgs Messages) HostRefused(host string) string {
 
 // HostAuthHint says "Kero signs in with your SSH keys and agent, and never asks for a password. To trust a host's key, run ssh {address} o…"
 // in the language the app shows.
-func HostAuthHint(address string) string { return In(i18n.Locale()).HostAuthHint(address) }
+func HostAuthHint(address string) string {
+	return Catalog.Say("hostAuthHint", map[string]any{"address": address})
+}
 
 // HostAuthHint says "Kero signs in with your SSH keys and agent, and never asks for a password. To trust a host's key, run ssh {address} o…"
 // in the language of msgs.
@@ -5631,7 +6687,7 @@ func (msgs Messages) HostAuthHint(address string) string {
 // HostAbout says "Kero {version} on {platform} · {hostname}, as {user}"
 // in the language the app shows.
 func HostAbout(version string, platform string, hostname string, user string) string {
-	return In(i18n.Locale()).HostAbout(version, platform, hostname, user)
+	return Catalog.Say("hostAbout", map[string]any{"version": version, "platform": platform, "hostname": hostname, "user": user})
 }
 
 // HostAbout says "Kero {version} on {platform} · {hostname}, as {user}"
@@ -5643,7 +6699,7 @@ func (msgs Messages) HostAbout(version string, platform string, hostname string,
 // HostConnected says "Connected: Kero {version} on {platform} · {hostname}, as {user}"
 // in the language the app shows.
 func HostConnected(version string, platform string, hostname string, user string) string {
-	return In(i18n.Locale()).HostConnected(version, platform, hostname, user)
+	return Catalog.Say("hostConnected", map[string]any{"version": version, "platform": platform, "hostname": hostname, "user": user})
 }
 
 // HostConnected says "Connected: Kero {version} on {platform} · {hostname}, as {user}"
@@ -5654,7 +6710,9 @@ func (msgs Messages) HostConnected(version string, platform string, hostname str
 
 // HostSessions says "{count, plural, one {# session} other {# sessions}}"
 // in the language the app shows.
-func HostSessions(count int) string { return In(i18n.Locale()).HostSessions(count) }
+func HostSessions(count int) string {
+	return Catalog.Say("hostSessions", map[string]any{"count": count})
+}
 
 // HostSessions says "{count, plural, one {# session} other {# sessions}}"
 // in the language of msgs.
@@ -5664,7 +6722,9 @@ func (msgs Messages) HostSessions(count int) string {
 
 // HostCopyAddress says "Copy Address"
 // in the language the app shows.
-func HostCopyAddress() string { return In(i18n.Locale()).HostCopyAddress() }
+func HostCopyAddress() string {
+	return Catalog.Say("hostCopyAddress", nil)
+}
 
 // HostCopyAddress says "Copy Address"
 // in the language of msgs.
@@ -5674,7 +6734,9 @@ func (msgs Messages) HostCopyAddress() string {
 
 // HostSettings says "Host Settings…"
 // in the language the app shows.
-func HostSettings() string { return In(i18n.Locale()).HostSettings() }
+func HostSettings() string {
+	return Catalog.Say("hostSettings", nil)
+}
 
 // HostSettings says "Host Settings…"
 // in the language of msgs.
@@ -5684,7 +6746,9 @@ func (msgs Messages) HostSettings() string {
 
 // HostRemove says "Remove Host…"
 // in the language the app shows.
-func HostRemove() string { return In(i18n.Locale()).HostRemove() }
+func HostRemove() string {
+	return Catalog.Say("hostRemove", nil)
+}
 
 // HostRemove says "Remove Host…"
 // in the language of msgs.
@@ -5694,7 +6758,9 @@ func (msgs Messages) HostRemove() string {
 
 // HostEdit says "Edit Host"
 // in the language the app shows.
-func HostEdit() string { return In(i18n.Locale()).HostEdit() }
+func HostEdit() string {
+	return Catalog.Say("hostEdit", nil)
+}
 
 // HostEdit says "Edit Host"
 // in the language of msgs.
@@ -5704,7 +6770,9 @@ func (msgs Messages) HostEdit() string {
 
 // HostRemoveTitle says "Remove {host}?"
 // in the language the app shows.
-func HostRemoveTitle(host string) string { return In(i18n.Locale()).HostRemoveTitle(host) }
+func HostRemoveTitle(host string) string {
+	return Catalog.Say("hostRemoveTitle", map[string]any{"host": host})
+}
 
 // HostRemoveTitle says "Remove {host}?"
 // in the language of msgs.
@@ -5714,7 +6782,9 @@ func (msgs Messages) HostRemoveTitle(host string) string {
 
 // HostRemoveDetail says "Its sessions keep running on {host}. Add the host again to see them."
 // in the language the app shows.
-func HostRemoveDetail(host string) string { return In(i18n.Locale()).HostRemoveDetail(host) }
+func HostRemoveDetail(host string) string {
+	return Catalog.Say("hostRemoveDetail", map[string]any{"host": host})
+}
 
 // HostRemoveDetail says "Its sessions keep running on {host}. Add the host again to see them."
 // in the language of msgs.
@@ -5724,7 +6794,9 @@ func (msgs Messages) HostRemoveDetail(host string) string {
 
 // HostInstall says "Install Kero…"
 // in the language the app shows.
-func HostInstall() string { return In(i18n.Locale()).HostInstall() }
+func HostInstall() string {
+	return Catalog.Say("hostInstall", nil)
+}
 
 // HostInstall says "Install Kero…"
 // in the language of msgs.
@@ -5734,7 +6806,9 @@ func (msgs Messages) HostInstall() string {
 
 // HostInstalling says "Installing Kero on {host}…"
 // in the language the app shows.
-func HostInstalling(host string) string { return In(i18n.Locale()).HostInstalling(host) }
+func HostInstalling(host string) string {
+	return Catalog.Say("hostInstalling", map[string]any{"host": host})
+}
 
 // HostInstalling says "Installing Kero on {host}…"
 // in the language of msgs.
@@ -5744,7 +6818,9 @@ func (msgs Messages) HostInstalling(host string) string {
 
 // HostInstalled says "Installed Kero on {host}"
 // in the language the app shows.
-func HostInstalled(host string) string { return In(i18n.Locale()).HostInstalled(host) }
+func HostInstalled(host string) string {
+	return Catalog.Say("hostInstalled", map[string]any{"host": host})
+}
 
 // HostInstalled says "Installed Kero on {host}"
 // in the language of msgs.
@@ -5755,7 +6831,7 @@ func (msgs Messages) HostInstalled(host string) string {
 // HostInstallFailed says "Couldn't install Kero on {host}: {error}"
 // in the language the app shows.
 func HostInstallFailed(host string, error string) string {
-	return In(i18n.Locale()).HostInstallFailed(host, error)
+	return Catalog.Say("hostInstallFailed", map[string]any{"host": host, "error": error})
 }
 
 // HostInstallFailed says "Couldn't install Kero on {host}: {error}"
@@ -5766,7 +6842,9 @@ func (msgs Messages) HostInstallFailed(host string, error string) string {
 
 // HostUpdateAction says "Update Kero on {host}…"
 // in the language the app shows.
-func HostUpdateAction(host string) string { return In(i18n.Locale()).HostUpdateAction(host) }
+func HostUpdateAction(host string) string {
+	return Catalog.Say("hostUpdateAction", map[string]any{"host": host})
+}
 
 // HostUpdateAction says "Update Kero on {host}…"
 // in the language of msgs.
@@ -5777,7 +6855,7 @@ func (msgs Messages) HostUpdateAction(host string) string {
 // HostUpdateTitle says "Update Kero on {host} to {version}?"
 // in the language the app shows.
 func HostUpdateTitle(host string, version string) string {
-	return In(i18n.Locale()).HostUpdateTitle(host, version)
+	return Catalog.Say("hostUpdateTitle", map[string]any{"host": host, "version": version})
 }
 
 // HostUpdateTitle says "Update Kero on {host} to {version}?"
@@ -5788,7 +6866,9 @@ func (msgs Messages) HostUpdateTitle(host string, version string) string {
 
 // HostUpdateDetail says "Kero then restarts its service on {host}. Sessions there start again where they were, with their history, and the pro…"
 // in the language the app shows.
-func HostUpdateDetail(host string) string { return In(i18n.Locale()).HostUpdateDetail(host) }
+func HostUpdateDetail(host string) string {
+	return Catalog.Say("hostUpdateDetail", map[string]any{"host": host})
+}
 
 // HostUpdateDetail says "Kero then restarts its service on {host}. Sessions there start again where they were, with their history, and the pro…"
 // in the language of msgs.
@@ -5798,7 +6878,9 @@ func (msgs Messages) HostUpdateDetail(host string) string {
 
 // HostUpdateAppDetail says "The Kero app on {host} updates and relaunches, then restarts its service. Sessions there start again where they were,…"
 // in the language the app shows.
-func HostUpdateAppDetail(host string) string { return In(i18n.Locale()).HostUpdateAppDetail(host) }
+func HostUpdateAppDetail(host string) string {
+	return Catalog.Say("hostUpdateAppDetail", map[string]any{"host": host})
+}
 
 // HostUpdateAppDetail says "The Kero app on {host} updates and relaunches, then restarts its service. Sessions there start again where they were,…"
 // in the language of msgs.
@@ -5808,7 +6890,9 @@ func (msgs Messages) HostUpdateAppDetail(host string) string {
 
 // HostUpdating says "Updating Kero on {host}…"
 // in the language the app shows.
-func HostUpdating(host string) string { return In(i18n.Locale()).HostUpdating(host) }
+func HostUpdating(host string) string {
+	return Catalog.Say("hostUpdating", map[string]any{"host": host})
+}
 
 // HostUpdating says "Updating Kero on {host}…"
 // in the language of msgs.
@@ -5819,7 +6903,7 @@ func (msgs Messages) HostUpdating(host string) string {
 // HostUpdated says "{host} runs Kero {version}"
 // in the language the app shows.
 func HostUpdated(host string, version string) string {
-	return In(i18n.Locale()).HostUpdated(host, version)
+	return Catalog.Say("hostUpdated", map[string]any{"host": host, "version": version})
 }
 
 // HostUpdated says "{host} runs Kero {version}"
@@ -5830,7 +6914,9 @@ func (msgs Messages) HostUpdated(host string, version string) string {
 
 // HostUpdateDev says "A development build of Kero can't update a host. Run a released Kero, or update the host with kero daemon update there."
 // in the language the app shows.
-func HostUpdateDev() string { return In(i18n.Locale()).HostUpdateDev() }
+func HostUpdateDev() string {
+	return Catalog.Say("hostUpdateDev", nil)
+}
 
 // HostUpdateDev says "A development build of Kero can't update a host. Run a released Kero, or update the host with kero daemon update there."
 // in the language of msgs.
@@ -5840,7 +6926,9 @@ func (msgs Messages) HostUpdateDev() string {
 
 // HostVersionTitle says "Kero on {host} is another version"
 // in the language the app shows.
-func HostVersionTitle(host string) string { return In(i18n.Locale()).HostVersionTitle(host) }
+func HostVersionTitle(host string) string {
+	return Catalog.Say("hostVersionTitle", map[string]any{"host": host})
+}
 
 // HostVersionTitle says "Kero on {host} is another version"
 // in the language of msgs.
@@ -5851,7 +6939,7 @@ func (msgs Messages) HostVersionTitle(host string) string {
 // HostVersionDetail says "{host} runs Kero {version}, and this app is Kero {app}. Update Kero there to see and start its sessions here."
 // in the language the app shows.
 func HostVersionDetail(host string, version string, app string) string {
-	return In(i18n.Locale()).HostVersionDetail(host, version, app)
+	return Catalog.Say("hostVersionDetail", map[string]any{"host": host, "version": version, "app": app})
 }
 
 // HostVersionDetail says "{host} runs Kero {version}, and this app is Kero {app}. Update Kero there to see and start its sessions here."
@@ -5863,7 +6951,7 @@ func (msgs Messages) HostVersionDetail(host string, version string, app string) 
 // HostDesktopDetail says "{host} runs the Kero app, version {version}, and this is Kero {app}. Update Kero on {host}, or turn on Let them updat…"
 // in the language the app shows.
 func HostDesktopDetail(host string, version string, app string) string {
-	return In(i18n.Locale()).HostDesktopDetail(host, version, app)
+	return Catalog.Say("hostDesktopDetail", map[string]any{"host": host, "version": version, "app": app})
 }
 
 // HostDesktopDetail says "{host} runs the Kero app, version {version}, and this is Kero {app}. Update Kero on {host}, or turn on Let them updat…"
@@ -5874,7 +6962,9 @@ func (msgs Messages) HostDesktopDetail(host string, version string, app string) 
 
 // HostRestartAction says "Restart Service on {host}…"
 // in the language the app shows.
-func HostRestartAction(host string) string { return In(i18n.Locale()).HostRestartAction(host) }
+func HostRestartAction(host string) string {
+	return Catalog.Say("hostRestartAction", map[string]any{"host": host})
+}
 
 // HostRestartAction says "Restart Service on {host}…"
 // in the language of msgs.
@@ -5884,7 +6974,9 @@ func (msgs Messages) HostRestartAction(host string) string {
 
 // HostRestartTitle says "Restart the service on {host}?"
 // in the language the app shows.
-func HostRestartTitle(host string) string { return In(i18n.Locale()).HostRestartTitle(host) }
+func HostRestartTitle(host string) string {
+	return Catalog.Say("hostRestartTitle", map[string]any{"host": host})
+}
 
 // HostRestartTitle says "Restart the service on {host}?"
 // in the language of msgs.
@@ -5894,7 +6986,9 @@ func (msgs Messages) HostRestartTitle(host string) string {
 
 // HostRestartDetail says "Sessions on {host} start again where they were, with their history, and the programs running in them end."
 // in the language the app shows.
-func HostRestartDetail(host string) string { return In(i18n.Locale()).HostRestartDetail(host) }
+func HostRestartDetail(host string) string {
+	return Catalog.Say("hostRestartDetail", map[string]any{"host": host})
+}
 
 // HostRestartDetail says "Sessions on {host} start again where they were, with their history, and the programs running in them end."
 // in the language of msgs.
@@ -5904,7 +6998,9 @@ func (msgs Messages) HostRestartDetail(host string) string {
 
 // HostRestarting says "Restarting the service on {host}…"
 // in the language the app shows.
-func HostRestarting(host string) string { return In(i18n.Locale()).HostRestarting(host) }
+func HostRestarting(host string) string {
+	return Catalog.Say("hostRestarting", map[string]any{"host": host})
+}
 
 // HostRestarting says "Restarting the service on {host}…"
 // in the language of msgs.
@@ -5915,7 +7011,7 @@ func (msgs Messages) HostRestarting(host string) string {
 // HostStaleTip says "The service on {host} still runs Kero {was}, and Kero {version} is installed there: restart it to run the new version."
 // in the language the app shows.
 func HostStaleTip(host string, was string, version string) string {
-	return In(i18n.Locale()).HostStaleTip(host, was, version)
+	return Catalog.Say("hostStaleTip", map[string]any{"host": host, "was": was, "version": version})
 }
 
 // HostStaleTip says "The service on {host} still runs Kero {was}, and Kero {version} is installed there: restart it to run the new version."
@@ -5927,7 +7023,7 @@ func (msgs Messages) HostStaleTip(host string, was string, version string) strin
 // HostNoSuchFile says "There's no {path} on {host}"
 // in the language the app shows.
 func HostNoSuchFile(host string, path string) string {
-	return In(i18n.Locale()).HostNoSuchFile(host, path)
+	return Catalog.Say("hostNoSuchFile", map[string]any{"host": host, "path": path})
 }
 
 // HostNoSuchFile says "There's no {path} on {host}"
@@ -5938,7 +7034,9 @@ func (msgs Messages) HostNoSuchFile(host string, path string) string {
 
 // PasteNotAFile says "Kero pastes files into a pane on another machine, not folders: {name}"
 // in the language the app shows.
-func PasteNotAFile(name string) string { return In(i18n.Locale()).PasteNotAFile(name) }
+func PasteNotAFile(name string) string {
+	return Catalog.Say("pasteNotAFile", map[string]any{"name": name})
+}
 
 // PasteNotAFile says "Kero pastes files into a pane on another machine, not folders: {name}"
 // in the language of msgs.
@@ -5948,7 +7046,9 @@ func (msgs Messages) PasteNotAFile(name string) string {
 
 // PasteTooLarge says "Kero pastes at most {size} MB into a pane on another machine"
 // in the language the app shows.
-func PasteTooLarge(size int) string { return In(i18n.Locale()).PasteTooLarge(size) }
+func PasteTooLarge(size int) string {
+	return Catalog.Say("pasteTooLarge", map[string]any{"size": size})
+}
 
 // PasteTooLarge says "Kero pastes at most {size} MB into a pane on another machine"
 // in the language of msgs.
@@ -5958,7 +7058,9 @@ func (msgs Messages) PasteTooLarge(size int) string {
 
 // PasteUploading says "Copying to {host}…"
 // in the language the app shows.
-func PasteUploading(host string) string { return In(i18n.Locale()).PasteUploading(host) }
+func PasteUploading(host string) string {
+	return Catalog.Say("pasteUploading", map[string]any{"host": host})
+}
 
 // PasteUploading says "Copying to {host}…"
 // in the language of msgs.
@@ -5968,7 +7070,9 @@ func (msgs Messages) PasteUploading(host string) string {
 
 // PickerTitle says "Open Project on {host}"
 // in the language the app shows.
-func PickerTitle(host string) string { return In(i18n.Locale()).PickerTitle(host) }
+func PickerTitle(host string) string {
+	return Catalog.Say("pickerTitle", map[string]any{"host": host})
+}
 
 // PickerTitle says "Open Project on {host}"
 // in the language of msgs.
@@ -5978,7 +7082,9 @@ func (msgs Messages) PickerTitle(host string) string {
 
 // PickerPlaceholder says "Filter folders, or type a path: ~/code"
 // in the language the app shows.
-func PickerPlaceholder() string { return In(i18n.Locale()).PickerPlaceholder() }
+func PickerPlaceholder() string {
+	return Catalog.Say("pickerPlaceholder", nil)
+}
 
 // PickerPlaceholder says "Filter folders, or type a path: ~/code"
 // in the language of msgs.
@@ -5988,7 +7094,9 @@ func (msgs Messages) PickerPlaceholder() string {
 
 // PickerShowHidden says "Show Hidden"
 // in the language the app shows.
-func PickerShowHidden() string { return In(i18n.Locale()).PickerShowHidden() }
+func PickerShowHidden() string {
+	return Catalog.Say("pickerShowHidden", nil)
+}
 
 // PickerShowHidden says "Show Hidden"
 // in the language of msgs.
@@ -5998,7 +7106,9 @@ func (msgs Messages) PickerShowHidden() string {
 
 // PickerHideHidden says "Hide Hidden"
 // in the language the app shows.
-func PickerHideHidden() string { return In(i18n.Locale()).PickerHideHidden() }
+func PickerHideHidden() string {
+	return Catalog.Say("pickerHideHidden", nil)
+}
 
 // PickerHideHidden says "Hide Hidden"
 // in the language of msgs.
@@ -6008,7 +7118,9 @@ func (msgs Messages) PickerHideHidden() string {
 
 // PickerNoFolders says "No folders"
 // in the language the app shows.
-func PickerNoFolders() string { return In(i18n.Locale()).PickerNoFolders() }
+func PickerNoFolders() string {
+	return Catalog.Say("pickerNoFolders", nil)
+}
 
 // PickerNoFolders says "No folders"
 // in the language of msgs.
@@ -6018,7 +7130,9 @@ func (msgs Messages) PickerNoFolders() string {
 
 // PickerHint says "↩ go in · {open} open the folder chosen"
 // in the language the app shows.
-func PickerHint(open string) string { return In(i18n.Locale()).PickerHint(open) }
+func PickerHint(open string) string {
+	return Catalog.Say("pickerHint", map[string]any{"open": open})
+}
 
 // PickerHint says "↩ go in · {open} open the folder chosen"
 // in the language of msgs.
@@ -6028,7 +7142,9 @@ func (msgs Messages) PickerHint(open string) string {
 
 // SetHosts says "Hosts"
 // in the language the app shows.
-func SetHosts() string { return In(i18n.Locale()).SetHosts() }
+func SetHosts() string {
+	return Catalog.Say("setHosts", nil)
+}
 
 // SetHosts says "Hosts"
 // in the language of msgs.
@@ -6038,7 +7154,9 @@ func (msgs Messages) SetHosts() string {
 
 // SetHostsDetail says "Other machines whose sessions show in the sidebar after this computer's. Kero reaches them over SSH with your keys an…"
 // in the language the app shows.
-func SetHostsDetail() string { return In(i18n.Locale()).SetHostsDetail() }
+func SetHostsDetail() string {
+	return Catalog.Say("setHostsDetail", nil)
+}
 
 // SetHostsDetail says "Other machines whose sessions show in the sidebar after this computer's. Kero reaches them over SSH with your keys an…"
 // in the language of msgs.
@@ -6048,7 +7166,9 @@ func (msgs Messages) SetHostsDetail() string {
 
 // SetHostsNone says "No hosts"
 // in the language the app shows.
-func SetHostsNone() string { return In(i18n.Locale()).SetHostsNone() }
+func SetHostsNone() string {
+	return Catalog.Say("setHostsNone", nil)
+}
 
 // SetHostsNone says "No hosts"
 // in the language of msgs.
@@ -6058,7 +7178,9 @@ func (msgs Messages) SetHostsNone() string {
 
 // SetHostsNoneDetail says "Add a machine you reach with ssh. If Kero isn't installed there, Kero offers to install it."
 // in the language the app shows.
-func SetHostsNoneDetail() string { return In(i18n.Locale()).SetHostsNoneDetail() }
+func SetHostsNoneDetail() string {
+	return Catalog.Say("setHostsNoneDetail", nil)
+}
 
 // SetHostsNoneDetail says "Add a machine you reach with ssh. If Kero isn't installed there, Kero offers to install it."
 // in the language of msgs.
@@ -6068,7 +7190,9 @@ func (msgs Messages) SetHostsNoneDetail() string {
 
 // SetHostsDocs says "Setting up hosts"
 // in the language the app shows.
-func SetHostsDocs() string { return In(i18n.Locale()).SetHostsDocs() }
+func SetHostsDocs() string {
+	return Catalog.Say("setHostsDocs", nil)
+}
 
 // SetHostsDocs says "Setting up hosts"
 // in the language of msgs.
@@ -6078,7 +7202,9 @@ func (msgs Messages) SetHostsDocs() string {
 
 // SetHostAdd says "Add a Host"
 // in the language the app shows.
-func SetHostAdd() string { return In(i18n.Locale()).SetHostAdd() }
+func SetHostAdd() string {
+	return Catalog.Say("setHostAdd", nil)
+}
 
 // SetHostAdd says "Add a Host"
 // in the language of msgs.
@@ -6088,7 +7214,9 @@ func (msgs Messages) SetHostAdd() string {
 
 // SetHostAddDetail says "me@devbox or ssh://me@devbox:2222 over SSH, as ssh takes it with your ~/.ssh/config; wsl://Ubuntu for a WSL distribut…"
 // in the language the app shows.
-func SetHostAddDetail() string { return In(i18n.Locale()).SetHostAddDetail() }
+func SetHostAddDetail() string {
+	return Catalog.Say("setHostAddDetail", nil)
+}
 
 // SetHostAddDetail says "me@devbox or ssh://me@devbox:2222 over SSH, as ssh takes it with your ~/.ssh/config; wsl://Ubuntu for a WSL distribut…"
 // in the language of msgs.
@@ -6098,7 +7226,9 @@ func (msgs Messages) SetHostAddDetail() string {
 
 // SetHostAddressPlaceholder says "me@devbox"
 // in the language the app shows.
-func SetHostAddressPlaceholder() string { return In(i18n.Locale()).SetHostAddressPlaceholder() }
+func SetHostAddressPlaceholder() string {
+	return Catalog.Say("setHostAddressPlaceholder", nil)
+}
 
 // SetHostAddressPlaceholder says "me@devbox"
 // in the language of msgs.
@@ -6109,7 +7239,7 @@ func (msgs Messages) SetHostAddressPlaceholder() string {
 // SetHostNamePlaceholder says "Name: {name}"
 // in the language the app shows.
 func SetHostNamePlaceholder(name string) string {
-	return In(i18n.Locale()).SetHostNamePlaceholder(name)
+	return Catalog.Say("setHostNamePlaceholder", map[string]any{"name": name})
 }
 
 // SetHostNamePlaceholder says "Name: {name}"
@@ -6120,7 +7250,9 @@ func (msgs Messages) SetHostNamePlaceholder(name string) string {
 
 // SetHostNameTaken says "There's a host named {name} already"
 // in the language the app shows.
-func SetHostNameTaken(name string) string { return In(i18n.Locale()).SetHostNameTaken(name) }
+func SetHostNameTaken(name string) string {
+	return Catalog.Say("setHostNameTaken", map[string]any{"name": name})
+}
 
 // SetHostNameTaken says "There's a host named {name} already"
 // in the language of msgs.
@@ -6130,7 +7262,9 @@ func (msgs Messages) SetHostNameTaken(name string) string {
 
 // SetHostNeedsAddress says "Type the host's address"
 // in the language the app shows.
-func SetHostNeedsAddress() string { return In(i18n.Locale()).SetHostNeedsAddress() }
+func SetHostNeedsAddress() string {
+	return Catalog.Say("setHostNeedsAddress", nil)
+}
 
 // SetHostNeedsAddress says "Type the host's address"
 // in the language of msgs.
@@ -6140,7 +7274,9 @@ func (msgs Messages) SetHostNeedsAddress() string {
 
 // SetHostRemoteControl says "Remote Control"
 // in the language the app shows.
-func SetHostRemoteControl() string { return In(i18n.Locale()).SetHostRemoteControl() }
+func SetHostRemoteControl() string {
+	return Catalog.Say("setHostRemoteControl", nil)
+}
 
 // SetHostRemoteControl says "Remote Control"
 // in the language of msgs.
@@ -6151,7 +7287,7 @@ func (msgs Messages) SetHostRemoteControl() string {
 // SetHostRemoteControlDetail says "Let programs on {host} show sessions and run the app's actions (kero focus, kero do)"
 // in the language the app shows.
 func SetHostRemoteControlDetail(host string) string {
-	return In(i18n.Locale()).SetHostRemoteControlDetail(host)
+	return Catalog.Say("setHostRemoteControlDetail", map[string]any{"host": host})
 }
 
 // SetHostRemoteControlDetail says "Let programs on {host} show sessions and run the app's actions (kero focus, kero do)"
@@ -6162,7 +7298,9 @@ func (msgs Messages) SetHostRemoteControlDetail(host string) string {
 
 // SetListenTitle says "This Computer as a Host"
 // in the language the app shows.
-func SetListenTitle() string { return In(i18n.Locale()).SetListenTitle() }
+func SetListenTitle() string {
+	return Catalog.Say("setListenTitle", nil)
+}
 
 // SetListenTitle says "This Computer as a Host"
 // in the language of msgs.
@@ -6172,7 +7310,9 @@ func (msgs Messages) SetListenTitle() string {
 
 // SetListen says "Let other machines connect"
 // in the language the app shows.
-func SetListen() string { return In(i18n.Locale()).SetListen() }
+func SetListen() string {
+	return Catalog.Say("setListen", nil)
+}
 
 // SetListen says "Let other machines connect"
 // in the language of msgs.
@@ -6182,7 +7322,9 @@ func (msgs Messages) SetListen() string {
 
 // SetListenDetail says "kerod listens at this computer's Tailscale addresses, for Kero on your other machines. Only your Tailscale account ma…"
 // in the language the app shows.
-func SetListenDetail() string { return In(i18n.Locale()).SetListenDetail() }
+func SetListenDetail() string {
+	return Catalog.Say("setListenDetail", nil)
+}
 
 // SetListenDetail says "kerod listens at this computer's Tailscale addresses, for Kero on your other machines. Only your Tailscale account ma…"
 // in the language of msgs.
@@ -6192,7 +7334,9 @@ func (msgs Messages) SetListenDetail() string {
 
 // SetListenOn says "Add this computer as a host on your other machines at this address. Only your Tailscale account may connect."
 // in the language the app shows.
-func SetListenOn() string { return In(i18n.Locale()).SetListenOn() }
+func SetListenOn() string {
+	return Catalog.Say("setListenOn", nil)
+}
 
 // SetListenOn says "Add this computer as a host on your other machines at this address. Only your Tailscale account may connect."
 // in the language of msgs.
@@ -6202,7 +7346,9 @@ func (msgs Messages) SetListenOn() string {
 
 // SetListenNoTailscale says "Tailscale isn't running here: kerod listens once it is."
 // in the language the app shows.
-func SetListenNoTailscale() string { return In(i18n.Locale()).SetListenNoTailscale() }
+func SetListenNoTailscale() string {
+	return Catalog.Say("setListenNoTailscale", nil)
+}
 
 // SetListenNoTailscale says "Tailscale isn't running here: kerod listens once it is."
 // in the language of msgs.
@@ -6212,7 +7358,9 @@ func (msgs Messages) SetListenNoTailscale() string {
 
 // SetRemoteUpdates says "Let them update Kero here"
 // in the language the app shows.
-func SetRemoteUpdates() string { return In(i18n.Locale()).SetRemoteUpdates() }
+func SetRemoteUpdates() string {
+	return Catalog.Say("setRemoteUpdates", nil)
+}
 
 // SetRemoteUpdates says "Let them update Kero here"
 // in the language of msgs.
@@ -6222,7 +7370,9 @@ func (msgs Messages) SetRemoteUpdates() string {
 
 // SetRemoteUpdatesDetail says "Kero on your other machines can update this app to its version. The app relaunches, and the programs running in its s…"
 // in the language the app shows.
-func SetRemoteUpdatesDetail() string { return In(i18n.Locale()).SetRemoteUpdatesDetail() }
+func SetRemoteUpdatesDetail() string {
+	return Catalog.Say("setRemoteUpdatesDetail", nil)
+}
 
 // SetRemoteUpdatesDetail says "Kero on your other machines can update this app to its version. The app relaunches, and the programs running in its s…"
 // in the language of msgs.
@@ -6232,7 +7382,9 @@ func (msgs Messages) SetRemoteUpdatesDetail() string {
 
 // SetHostSettingsSplit says "A host's own settings"
 // in the language the app shows.
-func SetHostSettingsSplit() string { return In(i18n.Locale()).SetHostSettingsSplit() }
+func SetHostSettingsSplit() string {
+	return Catalog.Say("setHostSettingsSplit", nil)
+}
 
 // SetHostSettingsSplit says "A host's own settings"
 // in the language of msgs.
@@ -6242,7 +7394,9 @@ func (msgs Messages) SetHostSettingsSplit() string {
 
 // SetHostSettingsSplitDetail says "The shell, environment, scrollback and session restore of a host's sessions come from its own configuration: run kero…"
 // in the language the app shows.
-func SetHostSettingsSplitDetail() string { return In(i18n.Locale()).SetHostSettingsSplitDetail() }
+func SetHostSettingsSplitDetail() string {
+	return Catalog.Say("setHostSettingsSplitDetail", nil)
+}
 
 // SetHostSettingsSplitDetail says "The shell, environment, scrollback and session restore of a host's sessions come from its own configuration: run kero…"
 // in the language of msgs.
@@ -6252,7 +7406,9 @@ func (msgs Messages) SetHostSettingsSplitDetail() string {
 
 // SetShellThisComputer says "These apply to this computer's sessions. Each host's come from its own configuration (Settings › Hosts)."
 // in the language the app shows.
-func SetShellThisComputer() string { return In(i18n.Locale()).SetShellThisComputer() }
+func SetShellThisComputer() string {
+	return Catalog.Say("setShellThisComputer", nil)
+}
 
 // SetShellThisComputer says "These apply to this computer's sessions. Each host's come from its own configuration (Settings › Hosts)."
 // in the language of msgs.
@@ -6262,7 +7418,9 @@ func (msgs Messages) SetShellThisComputer() string {
 
 // ConfirmQuitAllHosts says "Sessions on other machines keep running."
 // in the language the app shows.
-func ConfirmQuitAllHosts() string { return In(i18n.Locale()).ConfirmQuitAllHosts() }
+func ConfirmQuitAllHosts() string {
+	return Catalog.Say("confirmQuitAllHosts", nil)
+}
 
 // ConfirmQuitAllHosts says "Sessions on other machines keep running."
 // in the language of msgs.
@@ -6272,7 +7430,9 @@ func (msgs Messages) ConfirmQuitAllHosts() string {
 
 // HostInstallTitle says "Install Kero on {host}?"
 // in the language the app shows.
-func HostInstallTitle(host string) string { return In(i18n.Locale()).HostInstallTitle(host) }
+func HostInstallTitle(host string) string {
+	return Catalog.Say("hostInstallTitle", map[string]any{"host": host})
+}
 
 // HostInstallTitle says "Install Kero on {host}?"
 // in the language of msgs.
@@ -6282,7 +7442,9 @@ func (msgs Messages) HostInstallTitle(host string) string {
 
 // HostInstallDetail says "Kero runs its install script on {host}: the server build of Kero goes in your home folder there (~/.local, or %LOCALA…"
 // in the language the app shows.
-func HostInstallDetail(host string) string { return In(i18n.Locale()).HostInstallDetail(host) }
+func HostInstallDetail(host string) string {
+	return Catalog.Say("hostInstallDetail", map[string]any{"host": host})
+}
 
 // HostInstallDetail says "Kero runs its install script on {host}: the server build of Kero goes in your home folder there (~/.local, or %LOCALA…"
 // in the language of msgs.
@@ -6293,7 +7455,7 @@ func (msgs Messages) HostInstallDetail(host string) string {
 // HostLinkRefused says "Kero opens only web links of {host}, not {scheme} ones"
 // in the language the app shows.
 func HostLinkRefused(host string, scheme string) string {
-	return In(i18n.Locale()).HostLinkRefused(host, scheme)
+	return Catalog.Say("hostLinkRefused", map[string]any{"host": host, "scheme": scheme})
 }
 
 // HostLinkRefused says "Kero opens only web links of {host}, not {scheme} ones"
@@ -6305,7 +7467,7 @@ func (msgs Messages) HostLinkRefused(host string, scheme string) string {
 // HostManualDetail says "{host} runs Kero {version}, and this app is Kero {app}. Update Kero on {host} as you installed it, then restart its s…"
 // in the language the app shows.
 func HostManualDetail(host string, version string, app string) string {
-	return In(i18n.Locale()).HostManualDetail(host, version, app)
+	return Catalog.Say("hostManualDetail", map[string]any{"host": host, "version": version, "app": app})
 }
 
 // HostManualDetail says "{host} runs Kero {version}, and this app is Kero {app}. Update Kero on {host} as you installed it, then restart its s…"
@@ -6317,7 +7479,7 @@ func (msgs Messages) HostManualDetail(host string, version string, app string) s
 // HostNewerDetail says "{host} runs Kero {version}, newer than this app's {app}. Update this app to see and start the host's sessions."
 // in the language the app shows.
 func HostNewerDetail(host string, version string, app string) string {
-	return In(i18n.Locale()).HostNewerDetail(host, version, app)
+	return Catalog.Say("hostNewerDetail", map[string]any{"host": host, "version": version, "app": app})
 }
 
 // HostNewerDetail says "{host} runs Kero {version}, newer than this app's {app}. Update this app to see and start the host's sessions."
@@ -6328,7 +7490,9 @@ func (msgs Messages) HostNewerDetail(host string, version string, app string) st
 
 // HostSameAs says "This host's kerod is {other}'s, which the app shows already"
 // in the language the app shows.
-func HostSameAs(other string) string { return In(i18n.Locale()).HostSameAs(other) }
+func HostSameAs(other string) string {
+	return Catalog.Say("hostSameAs", map[string]any{"other": other})
+}
 
 // HostSameAs says "This host's kerod is {other}'s, which the app shows already"
 // in the language of msgs.
@@ -6338,7 +7502,9 @@ func (msgs Messages) HostSameAs(other string) string {
 
 // BrowserCantShow says "Can’t show the page"
 // in the language the app shows.
-func BrowserCantShow() string { return In(i18n.Locale()).BrowserCantShow() }
+func BrowserCantShow() string {
+	return Catalog.Say("browserCantShow", nil)
+}
 
 // BrowserCantShow says "Can’t show the page"
 // in the language of msgs.
@@ -6348,7 +7514,9 @@ func (msgs Messages) BrowserCantShow() string {
 
 // BrowserBlank says "Type an address or a search above"
 // in the language the app shows.
-func BrowserBlank() string { return In(i18n.Locale()).BrowserBlank() }
+func BrowserBlank() string {
+	return Catalog.Say("browserBlank", nil)
+}
 
 // BrowserBlank says "Type an address or a search above"
 // in the language of msgs.
@@ -6358,7 +7526,9 @@ func (msgs Messages) BrowserBlank() string {
 
 // BrowserBack says "Back"
 // in the language the app shows.
-func BrowserBack() string { return In(i18n.Locale()).BrowserBack() }
+func BrowserBack() string {
+	return Catalog.Say("browserBack", nil)
+}
 
 // BrowserBack says "Back"
 // in the language of msgs.
@@ -6368,7 +7538,9 @@ func (msgs Messages) BrowserBack() string {
 
 // BrowserForward says "Forward"
 // in the language the app shows.
-func BrowserForward() string { return In(i18n.Locale()).BrowserForward() }
+func BrowserForward() string {
+	return Catalog.Say("browserForward", nil)
+}
 
 // BrowserForward says "Forward"
 // in the language of msgs.
@@ -6378,7 +7550,9 @@ func (msgs Messages) BrowserForward() string {
 
 // BrowserReload says "Reload"
 // in the language the app shows.
-func BrowserReload() string { return In(i18n.Locale()).BrowserReload() }
+func BrowserReload() string {
+	return Catalog.Say("browserReload", nil)
+}
 
 // BrowserReload says "Reload"
 // in the language of msgs.
@@ -6388,7 +7562,9 @@ func (msgs Messages) BrowserReload() string {
 
 // BrowserStop says "Stop"
 // in the language the app shows.
-func BrowserStop() string { return In(i18n.Locale()).BrowserStop() }
+func BrowserStop() string {
+	return Catalog.Say("browserStop", nil)
+}
 
 // BrowserStop says "Stop"
 // in the language of msgs.
@@ -6398,7 +7574,9 @@ func (msgs Messages) BrowserStop() string {
 
 // BrowserAddress says "Address or search"
 // in the language the app shows.
-func BrowserAddress() string { return In(i18n.Locale()).BrowserAddress() }
+func BrowserAddress() string {
+	return Catalog.Say("browserAddress", nil)
+}
 
 // BrowserAddress says "Address or search"
 // in the language of msgs.
@@ -6408,7 +7586,9 @@ func (msgs Messages) BrowserAddress() string {
 
 // WorktreeTitle says "New Session in Worktree"
 // in the language the app shows.
-func WorktreeTitle() string { return In(i18n.Locale()).WorktreeTitle() }
+func WorktreeTitle() string {
+	return Catalog.Say("worktreeTitle", nil)
+}
 
 // WorktreeTitle says "New Session in Worktree"
 // in the language of msgs.
@@ -6418,7 +7598,9 @@ func (msgs Messages) WorktreeTitle() string {
 
 // WorktreeDetailDefault says "Kero checks out a new branch from the default branch in a folder of its own, so the session’s agent works apart fro…"
 // in the language the app shows.
-func WorktreeDetailDefault() string { return In(i18n.Locale()).WorktreeDetailDefault() }
+func WorktreeDetailDefault() string {
+	return Catalog.Say("worktreeDetailDefault", nil)
+}
 
 // WorktreeDetailDefault says "Kero checks out a new branch from the default branch in a folder of its own, so the session’s agent works apart fro…"
 // in the language of msgs.
@@ -6428,7 +7610,9 @@ func (msgs Messages) WorktreeDetailDefault() string {
 
 // WorktreeDetailCurrent says "Kero checks out a new branch from the current branch in a folder of its own, so the session’s agent works apart fro…"
 // in the language the app shows.
-func WorktreeDetailCurrent() string { return In(i18n.Locale()).WorktreeDetailCurrent() }
+func WorktreeDetailCurrent() string {
+	return Catalog.Say("worktreeDetailCurrent", nil)
+}
 
 // WorktreeDetailCurrent says "Kero checks out a new branch from the current branch in a folder of its own, so the session’s agent works apart fro…"
 // in the language of msgs.
@@ -6438,7 +7622,9 @@ func (msgs Messages) WorktreeDetailCurrent() string {
 
 // WorktreeBranch says "Branch name"
 // in the language the app shows.
-func WorktreeBranch() string { return In(i18n.Locale()).WorktreeBranch() }
+func WorktreeBranch() string {
+	return Catalog.Say("worktreeBranch", nil)
+}
 
 // WorktreeBranch says "Branch name"
 // in the language of msgs.
@@ -6448,7 +7634,9 @@ func (msgs Messages) WorktreeBranch() string {
 
 // WorktreeCreate says "Create"
 // in the language the app shows.
-func WorktreeCreate() string { return In(i18n.Locale()).WorktreeCreate() }
+func WorktreeCreate() string {
+	return Catalog.Say("worktreeCreate", nil)
+}
 
 // WorktreeCreate says "Create"
 // in the language of msgs.
@@ -6458,7 +7646,9 @@ func (msgs Messages) WorktreeCreate() string {
 
 // WorktreeRemoveTitle says "Remove the worktree of “{name}” too?"
 // in the language the app shows.
-func WorktreeRemoveTitle(name string) string { return In(i18n.Locale()).WorktreeRemoveTitle(name) }
+func WorktreeRemoveTitle(name string) string {
+	return Catalog.Say("worktreeRemoveTitle", map[string]any{"name": name})
+}
 
 // WorktreeRemoveTitle says "Remove the worktree of “{name}” too?"
 // in the language of msgs.
@@ -6469,7 +7659,7 @@ func (msgs Messages) WorktreeRemoveTitle(name string) string {
 // WorktreeRemoveMerged says "Its folder {path} goes, and its branch {branch}, which is merged."
 // in the language the app shows.
 func WorktreeRemoveMerged(path string, branch string) string {
-	return In(i18n.Locale()).WorktreeRemoveMerged(path, branch)
+	return Catalog.Say("worktreeRemoveMerged", map[string]any{"path": path, "branch": branch})
 }
 
 // WorktreeRemoveMerged says "Its folder {path} goes, and its branch {branch}, which is merged."
@@ -6481,7 +7671,7 @@ func (msgs Messages) WorktreeRemoveMerged(path string, branch string) string {
 // WorktreeRemoveUnmerged says "Its folder {path} goes. Its branch {branch} stays, with its commits."
 // in the language the app shows.
 func WorktreeRemoveUnmerged(path string, branch string) string {
-	return In(i18n.Locale()).WorktreeRemoveUnmerged(path, branch)
+	return Catalog.Say("worktreeRemoveUnmerged", map[string]any{"path": path, "branch": branch})
 }
 
 // WorktreeRemoveUnmerged says "Its folder {path} goes. Its branch {branch} stays, with its commits."
@@ -6493,7 +7683,7 @@ func (msgs Messages) WorktreeRemoveUnmerged(path string, branch string) string {
 // WorktreeRemoveDirty says "{count, plural, one {# changed file} other {# changed files}} in {path} will be lost. Its branch {branch} stays, with…"
 // in the language the app shows.
 func WorktreeRemoveDirty(count int, path string, branch string) string {
-	return In(i18n.Locale()).WorktreeRemoveDirty(count, path, branch)
+	return Catalog.Say("worktreeRemoveDirty", map[string]any{"count": count, "path": path, "branch": branch})
 }
 
 // WorktreeRemoveDirty says "{count, plural, one {# changed file} other {# changed files}} in {path} will be lost. Its branch {branch} stays, with…"
@@ -6504,7 +7694,9 @@ func (msgs Messages) WorktreeRemoveDirty(count int, path string, branch string) 
 
 // WorktreeRemove says "Remove Worktree"
 // in the language the app shows.
-func WorktreeRemove() string { return In(i18n.Locale()).WorktreeRemove() }
+func WorktreeRemove() string {
+	return Catalog.Say("worktreeRemove", nil)
+}
 
 // WorktreeRemove says "Remove Worktree"
 // in the language of msgs.
@@ -6514,7 +7706,9 @@ func (msgs Messages) WorktreeRemove() string {
 
 // WorktreeKeep says "Keep Worktree"
 // in the language the app shows.
-func WorktreeKeep() string { return In(i18n.Locale()).WorktreeKeep() }
+func WorktreeKeep() string {
+	return Catalog.Say("worktreeKeep", nil)
+}
 
 // WorktreeKeep says "Keep Worktree"
 // in the language of msgs.
@@ -6524,7 +7718,9 @@ func (msgs Messages) WorktreeKeep() string {
 
 // WorktreeRemoveAnyway says "Remove Anyway"
 // in the language the app shows.
-func WorktreeRemoveAnyway() string { return In(i18n.Locale()).WorktreeRemoveAnyway() }
+func WorktreeRemoveAnyway() string {
+	return Catalog.Say("worktreeRemoveAnyway", nil)
+}
 
 // WorktreeRemoveAnyway says "Remove Anyway"
 // in the language of msgs.
@@ -6534,7 +7730,9 @@ func (msgs Messages) WorktreeRemoveAnyway() string {
 
 // SetSessionHistory says "Session history"
 // in the language the app shows.
-func SetSessionHistory() string { return In(i18n.Locale()).SetSessionHistory() }
+func SetSessionHistory() string {
+	return Catalog.Say("setSessionHistory", nil)
+}
 
 // SetSessionHistory says "Session history"
 // in the language of msgs.
@@ -6544,7 +7742,9 @@ func (msgs Messages) SetSessionHistory() string {
 
 // SetSessionHistoryDetail says "List the coding agents' ended conversations in the sidebar, to resume them later or archive them."
 // in the language the app shows.
-func SetSessionHistoryDetail() string { return In(i18n.Locale()).SetSessionHistoryDetail() }
+func SetSessionHistoryDetail() string {
+	return Catalog.Say("setSessionHistoryDetail", nil)
+}
 
 // SetSessionHistoryDetail says "List the coding agents' ended conversations in the sidebar, to resume them later or archive them."
 // in the language of msgs.
@@ -6554,7 +7754,9 @@ func (msgs Messages) SetSessionHistoryDetail() string {
 
 // EndedTitle says "Ended"
 // in the language the app shows.
-func EndedTitle() string { return In(i18n.Locale()).EndedTitle() }
+func EndedTitle() string {
+	return Catalog.Say("endedTitle", nil)
+}
 
 // EndedTitle says "Ended"
 // in the language of msgs.
@@ -6564,7 +7766,9 @@ func (msgs Messages) EndedTitle() string {
 
 // EndedArchived says "Archived"
 // in the language the app shows.
-func EndedArchived() string { return In(i18n.Locale()).EndedArchived() }
+func EndedArchived() string {
+	return Catalog.Say("endedArchived", nil)
+}
 
 // EndedArchived says "Archived"
 // in the language of msgs.
@@ -6574,7 +7778,9 @@ func (msgs Messages) EndedArchived() string {
 
 // EndedArchive says "Archive"
 // in the language the app shows.
-func EndedArchive() string { return In(i18n.Locale()).EndedArchive() }
+func EndedArchive() string {
+	return Catalog.Say("endedArchive", nil)
+}
 
 // EndedArchive says "Archive"
 // in the language of msgs.
@@ -6584,7 +7790,9 @@ func (msgs Messages) EndedArchive() string {
 
 // EndedShowAll says "Show all {n}"
 // in the language the app shows.
-func EndedShowAll(n int) string { return In(i18n.Locale()).EndedShowAll(n) }
+func EndedShowAll(n int) string {
+	return Catalog.Say("endedShowAll", map[string]any{"n": n})
+}
 
 // EndedShowAll says "Show all {n}"
 // in the language of msgs.
@@ -6594,7 +7802,9 @@ func (msgs Messages) EndedShowAll(n int) string {
 
 // EndedResume says "Resume"
 // in the language the app shows.
-func EndedResume() string { return In(i18n.Locale()).EndedResume() }
+func EndedResume() string {
+	return Catalog.Say("endedResume", nil)
+}
 
 // EndedResume says "Resume"
 // in the language of msgs.
@@ -6604,7 +7814,9 @@ func (msgs Messages) EndedResume() string {
 
 // EndedRestore says "Restore"
 // in the language the app shows.
-func EndedRestore() string { return In(i18n.Locale()).EndedRestore() }
+func EndedRestore() string {
+	return Catalog.Say("endedRestore", nil)
+}
 
 // EndedRestore says "Restore"
 // in the language of msgs.
@@ -6614,7 +7826,9 @@ func (msgs Messages) EndedRestore() string {
 
 // EndedDelete says "Delete"
 // in the language the app shows.
-func EndedDelete() string { return In(i18n.Locale()).EndedDelete() }
+func EndedDelete() string {
+	return Catalog.Say("endedDelete", nil)
+}
 
 // EndedDelete says "Delete"
 // in the language of msgs.
@@ -6624,7 +7838,9 @@ func (msgs Messages) EndedDelete() string {
 
 // EndedArchiveAll says "Archive All"
 // in the language the app shows.
-func EndedArchiveAll() string { return In(i18n.Locale()).EndedArchiveAll() }
+func EndedArchiveAll() string {
+	return Catalog.Say("endedArchiveAll", nil)
+}
 
 // EndedArchiveAll says "Archive All"
 // in the language of msgs.
@@ -6634,7 +7850,9 @@ func (msgs Messages) EndedArchiveAll() string {
 
 // EndedDeleteAll says "Delete All…"
 // in the language the app shows.
-func EndedDeleteAll() string { return In(i18n.Locale()).EndedDeleteAll() }
+func EndedDeleteAll() string {
+	return Catalog.Say("endedDeleteAll", nil)
+}
 
 // EndedDeleteAll says "Delete All…"
 // in the language of msgs.
@@ -6644,7 +7862,9 @@ func (msgs Messages) EndedDeleteAll() string {
 
 // EndedDeleteAllTitle says "Delete {n} archived conversations?"
 // in the language the app shows.
-func EndedDeleteAllTitle(n int) string { return In(i18n.Locale()).EndedDeleteAllTitle(n) }
+func EndedDeleteAllTitle(n int) string {
+	return Catalog.Say("endedDeleteAllTitle", map[string]any{"n": n})
+}
 
 // EndedDeleteAllTitle says "Delete {n} archived conversations?"
 // in the language of msgs.
@@ -6654,7 +7874,9 @@ func (msgs Messages) EndedDeleteAllTitle(n int) string {
 
 // EndedDeleteAllDetail says "Kero forgets them; each agent keeps its own history of the conversation."
 // in the language the app shows.
-func EndedDeleteAllDetail() string { return In(i18n.Locale()).EndedDeleteAllDetail() }
+func EndedDeleteAllDetail() string {
+	return Catalog.Say("endedDeleteAllDetail", nil)
+}
 
 // EndedDeleteAllDetail says "Kero forgets them; each agent keeps its own history of the conversation."
 // in the language of msgs.
@@ -6664,7 +7886,9 @@ func (msgs Messages) EndedDeleteAllDetail() string {
 
 // EndedSetUpSkill says "Set up Kero's skill for your agents to list their ended conversations here"
 // in the language the app shows.
-func EndedSetUpSkill() string { return In(i18n.Locale()).EndedSetUpSkill() }
+func EndedSetUpSkill() string {
+	return Catalog.Say("endedSetUpSkill", nil)
+}
 
 // EndedSetUpSkill says "Set up Kero's skill for your agents to list their ended conversations here"
 // in the language of msgs.
@@ -6674,7 +7898,9 @@ func (msgs Messages) EndedSetUpSkill() string {
 
 // ActionQuickTerminal says "Quick Terminal"
 // in the language the app shows.
-func ActionQuickTerminal() string { return In(i18n.Locale()).ActionQuickTerminal() }
+func ActionQuickTerminal() string {
+	return Catalog.Say("actionQuickTerminal", nil)
+}
 
 // ActionQuickTerminal says "Quick Terminal"
 // in the language of msgs.
@@ -6685,7 +7911,7 @@ func (msgs Messages) ActionQuickTerminal() string {
 // ToastGlobalShortcutFailed says "Couldn’t use {keys} for the quick terminal: {error}"
 // in the language the app shows.
 func ToastGlobalShortcutFailed(keys string, error string) string {
-	return In(i18n.Locale()).ToastGlobalShortcutFailed(keys, error)
+	return Catalog.Say("toastGlobalShortcutFailed", map[string]any{"keys": keys, "error": error})
 }
 
 // ToastGlobalShortcutFailed says "Couldn’t use {keys} for the quick terminal: {error}"
@@ -6696,7 +7922,9 @@ func (msgs Messages) ToastGlobalShortcutFailed(keys string, error string) string
 
 // SetShortcutGlobal says "Works in every app"
 // in the language the app shows.
-func SetShortcutGlobal() string { return In(i18n.Locale()).SetShortcutGlobal() }
+func SetShortcutGlobal() string {
+	return Catalog.Say("setShortcutGlobal", nil)
+}
 
 // SetShortcutGlobal says "Works in every app"
 // in the language of msgs.
@@ -6706,7 +7934,9 @@ func (msgs Messages) SetShortcutGlobal() string {
 
 // SetShortcutInEditors says "Also {keys} in editors"
 // in the language the app shows.
-func SetShortcutInEditors(keys string) string { return In(i18n.Locale()).SetShortcutInEditors(keys) }
+func SetShortcutInEditors(keys string) string {
+	return Catalog.Say("setShortcutInEditors", map[string]any{"keys": keys})
+}
 
 // SetShortcutInEditors says "Also {keys} in editors"
 // in the language of msgs.
@@ -6716,7 +7946,9 @@ func (msgs Messages) SetShortcutInEditors(keys string) string {
 
 // CommonUnlimited says "Unlimited"
 // in the language the app shows.
-func CommonUnlimited() string { return In(i18n.Locale()).CommonUnlimited() }
+func CommonUnlimited() string {
+	return Catalog.Say("commonUnlimited", nil)
+}
 
 // CommonUnlimited says "Unlimited"
 // in the language of msgs.
@@ -6726,7 +7958,9 @@ func (msgs Messages) CommonUnlimited() string {
 
 // SetImageLimit says "Image Limit"
 // in the language the app shows.
-func SetImageLimit() string { return In(i18n.Locale()).SetImageLimit() }
+func SetImageLimit() string {
+	return Catalog.Say("setImageLimit", nil)
+}
 
 // SetImageLimit says "Image Limit"
 // in the language of msgs.
@@ -6736,7 +7970,9 @@ func (msgs Messages) SetImageLimit() string {
 
 // SetImageLimitDetail says "The most the images programs show take in a pane."
 // in the language the app shows.
-func SetImageLimitDetail() string { return In(i18n.Locale()).SetImageLimitDetail() }
+func SetImageLimitDetail() string {
+	return Catalog.Say("setImageLimitDetail", nil)
+}
 
 // SetImageLimitDetail says "The most the images programs show take in a pane."
 // in the language of msgs.
@@ -6746,7 +7982,9 @@ func (msgs Messages) SetImageLimitDetail() string {
 
 // HostUpdateForEditor says "Update kerod on {host} to use Editor Panes"
 // in the language the app shows.
-func HostUpdateForEditor(host string) string { return In(i18n.Locale()).HostUpdateForEditor(host) }
+func HostUpdateForEditor(host string) string {
+	return Catalog.Say("hostUpdateForEditor", map[string]any{"host": host})
+}
 
 // HostUpdateForEditor says "Update kerod on {host} to use Editor Panes"
 // in the language of msgs.

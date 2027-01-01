@@ -109,7 +109,16 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go test ./internal/...
+      - name: Vet and check i18n
+        run: |
+          set -eu
+          go vet ./...
+          go tool mygo vet .
+          go tool mygo i18n check -generated
+      - name: Run tests
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: go test -race -count=1 -timeout 20m ./...
 
   # The server build of Kero, for machines whose sessions the app shows
   # (Settings › Hosts): kerod and the kero CLI without the app, with
@@ -132,7 +141,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: server
           path: build/server
