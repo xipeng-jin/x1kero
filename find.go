@@ -214,7 +214,7 @@ func (a *App) findBar(p *proto.Pane, t *terminal.Terminal) {
 			}
 			bumpSearch()
 		})
-		in.Key("q").AutoFocus().Style(style.Width(180), style.FontSize(13))
+		in.Key("q").AutoFocus().Style(style.Width(180), style.FontSize(13)).Label(locales.FindLabel())
 		f.input = in
 		ui.OnCleanup(func() {
 			if f.input == in {

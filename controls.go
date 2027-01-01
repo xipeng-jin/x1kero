@@ -107,12 +107,14 @@ func popupFace(trig ui.Element, text func() string, open func() bool) {
 }
 
 // popup chooses value among options, labeled by label, as a pop-up
-// button no wider than width.
-func popup[T comparable](key string, value *ui.Signal[T], options []T, label func(T) string, width float32) ui.Element {
+// button named name no wider than width.
+func popup[T comparable](key, name string, value *ui.Signal[T], options []T, label func(T) string, width float32) ui.Element {
 	c := ui.Current()
 	open := ui.NewSignal(false)
 	sel := ui.SelectBaseOpen(value, open)
-	trig := sel.Trigger.Key(key).Style(s.MaxWidth(width))
+	trig := sel.Trigger.Key(key).Style(s.MaxWidth(width)).Label(name).Value(func() string {
+		return label(value.Get())
+	})
 	popupFace(trig, func() string { return label(value.Get()) }, open.Get)
 	size := c.Size()
 	sel.Popup(func(panel ui.Element) {
@@ -142,7 +144,8 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 		})).Children(func() {
 			for _, o := range options {
 				opt := o
-				item := sel.Item(opt)
+				optLabel := label(opt)
+				item := sel.Item(opt).Label(optLabel)
 				item.Style(
 					s.Height(menuItemH),
 					s.Padding(0, 12, 0, 6),
@@ -160,7 +163,7 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 					ui.Icon(checkIcon).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Opacity(func() float32 {
 						return b2f(value.Get() == opt)
 					}))
-					ui.Text(label(opt)).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+					ui.Text(optLabel).Style(s.FontSize(13), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 				})
 			}
 		})
@@ -169,9 +172,9 @@ func popup[T comparable](key string, value *ui.Signal[T], options []T, label fun
 }
 
 // popupField binds a reactive value reader and writer to popup.
-func popupField[T comparable](key string, read func() T, options []T, label func(T) string, width float32, write func(T)) ui.Element {
+func popupField[T comparable](key, name string, read func() T, options []T, label func(T) string, width float32, write func(T)) ui.Element {
 	sig := bindSignal(read)
-	return popup(key, sig, options, label, width).OnChange(func() {
+	return popup(key, name, sig, options, label, width).OnChange(func() {
 		write(sig.Peek())
 	})
 }
@@ -227,7 +230,7 @@ func newSearchMenu() *searchMenu {
 // through: typing filters them, the arrows move, Return chooses and
 // Escape closes. With custom set, a query no option is offers itself, as
 // custom labels it: "Use “%s”". choose gets the choice.
-func (a *App) searchPopup(key string, value func() string, options func() []string, width float32, custom func(string) string, choose func(string)) {
+func (a *App) searchPopup(key, name string, value func() string, options func() []string, width float32, custom func(string) string, choose func(string)) {
 	c := ui.Current()
 	if a.ss.menus == nil {
 		a.ss.menus = map[string]*searchMenu{}
@@ -237,7 +240,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 		m = newSearchMenu()
 		a.ss.menus[key] = m
 	}
-	trig := ui.ButtonBase().Key(key).Style(s.MaxWidth(width)).Label(value)
+	trig := ui.ButtonBase().Key(key).Style(s.MaxWidth(width)).Label(name).Value(value).Expanded(m.open)
 	trig.OnClick(func() {
 		opening := !m.open.Peek()
 		m.open.Set(opening)
@@ -361,7 +364,7 @@ func (a *App) searchPopup(key string, value func() string, options func() []stri
 			})).Children(func() {
 				ui.For(itemsMemo, func(it searchOption) string { return it.opt }, func(it searchOption) {
 					opt, lbl := it.opt, it.label
-					row := ui.Row().Key(opt).Label(lbl)
+					row := ui.Row().Key(opt).Role(ui.RoleOption).Label(lbl).AccessSelected(func() bool { return isHi.Is(opt) })
 					row.OnHover(func(in bool) {
 						if in && m.hovered != opt {
 							m.hovered = opt
@@ -459,14 +462,14 @@ func textField(key string, value *ui.Signal[string], placeholder string, width f
 // Held, the knob grows into a lens of glass that the track shows through,
 // as AppKit's does, and as MyGo's own slider draws it. The knob's half
 // width pads the track, so that the value spans the knob's travel.
-func slider(key string, value *ui.Signal[float64], lo, hi float64, width float32) ui.Element {
+func slider(key, label string, value *ui.Signal[float64], lo, hi float64, width float32) ui.Element {
 	const knobW, knobH, trackH = 20, 16, 4
 	pressed := ui.NewSignal(false)
 	held := ui.AnimateTo(func() float32 {
 		return b2f(pressed.Get())
 	}, ui.Animation{Duration: 150 * time.Millisecond})
 
-	sl := ui.SliderBase(value, lo, hi).Key(key).Style(s.Width(width), s.Height(controlH), s.Padding(0, knobW/2)).FocusRing(false)
+	sl := ui.SliderBase(value, lo, hi).Key(key).Label(label).Style(s.Width(width), s.Height(controlH), s.Padding(0, knobW/2)).FocusRing(false)
 	trackPress(sl, pressed)
 
 	drawPal := &lightPalette

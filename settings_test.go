@@ -629,7 +629,7 @@ func TestPopupMenuStaysInWindow(t *testing.T) {
 		at, _ := tt.Find("12 pt")
 		if h == 900 {
 			// Room enough: 15 pt lies on the button, three items under 12 pt.
-			if d := r.Y - (at.Y + 3*menuItemH); d < -4 || d > 4 {
+			if d := (r.Y + r.H/2) - (at.Y + at.H/2 + 3*menuItemH); d < -4 || d > 4 {
 				t.Errorf("h %d: 12 pt at %v, the button at %v: 15 pt is not on the button", h, at, r)
 			}
 		}
@@ -997,5 +997,126 @@ func TestSettingsSaveFailureIsSaidInTheSettingsWindow(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("save the settings") {
 		t.Errorf("the setting could not be saved, and the Settings window said nothing: %q", tt.Texts())
+	}
+}
+
+// Every interactive control in the Settings window (switches, sliders,
+// pop-up buttons, segmented radio groups, and text fields) must carry a
+// non-empty accessible name, and the Settings sidebar nav must expose
+// tabs with selection state.
+func TestSettingsControlAccessLabels(t *testing.T) {
+	a := testApp(t)
+	a.ss.draft = map[string]string{}
+	a.set.RestoreSessions = true
+	a.set.KeepAwake = "sessions"
+	a.set.BlockAds = true
+	a.set.Env = []string{"EXAMPLE=1"}
+	a.hosts = append(a.hosts, &host{name: "devbox", cfg: settings.Host{Name: "devbox", Addr: "ssh://devbox"}})
+	a.applied = a.set.Clone()
+
+	tt := ui.NewTester(a.settingsView, 820, 2000)
+	var switches, sliders, popups, groups int
+	for _, p := range settingsPages {
+		if p.id == "notifications" {
+			continue // asks the system whether it can notify: needs the app (as in TestSettingsPages)
+		}
+		a.ss.page = p.id
+		a.syncModel()
+		tt.Frame()
+
+		var hasTabList, hasSelectedTab bool
+		for _, n := range tt.AccessAll() {
+			switch n.Role {
+			case ui.RoleSwitch:
+				switches++
+				if n.Name == "" {
+					t.Errorf("page %s: switch at %v has empty accessible name", p.id, n.Bounds)
+				}
+			case ui.RoleSlider:
+				sliders++
+				if n.Name == "" {
+					t.Errorf("page %s: slider at %v has empty accessible name", p.id, n.Bounds)
+				}
+			case ui.RolePopUpButton:
+				popups++
+				if n.Name == "" {
+					t.Errorf("page %s: popup at %v has empty accessible name", p.id, n.Bounds)
+				}
+				if n.Value == "" {
+					t.Errorf("page %s: popup %q has empty accessible value", p.id, n.Name)
+				}
+			case ui.RoleRadioGroup:
+				groups++
+				if n.Name == "" {
+					t.Errorf("page %s: segmented control at %v has empty accessible name", p.id, n.Bounds)
+				}
+			case ui.RoleTextField:
+				if n.Name == "" {
+					t.Errorf("page %s: text field at %v has empty accessible name", p.id, n.Bounds)
+				}
+			case ui.RoleTabList:
+				hasTabList = true
+				if n.Name == "" {
+					t.Errorf("page %s: tab list has empty accessible name", p.id)
+				}
+			case ui.RoleTab:
+				if n.Name == "" {
+					t.Errorf("page %s: tab at %v has empty accessible name", p.id, n.Bounds)
+				}
+				if n.Name == p.title() && n.Selected {
+					hasSelectedTab = true
+				}
+			}
+		}
+		if !hasTabList || !hasSelectedTab {
+			t.Errorf("page %s: tablist=%v selectedTab=%v", p.id, hasTabList, hasSelectedTab)
+		}
+	}
+	if switches == 0 || sliders != 3 || popups == 0 || groups == 0 {
+		t.Errorf("counts: switches=%d sliders=%d popups=%d groups=%d", switches, sliders, popups, groups)
+	}
+
+	// Open a popup on Terminal and verify every option has an accessible name.
+	a.ss.page = "terminal"
+	a.syncModel()
+	tt.Frame()
+	if err := tt.Click("Regular"); err != nil {
+		t.Fatalf("open weight popup: %v", err)
+	}
+	tt.Frame()
+	var options int
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleListItem && n.Selectable {
+			options++
+			if n.Name == "" {
+				t.Errorf("popup option at %v has empty accessible name", n.Bounds)
+			}
+		}
+	}
+	if options == 0 {
+		t.Error("weight popup exposed no selectable options")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	assertCleanReactivity(t, tt)
+}
+
+func assertCleanReactivity(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Errorf("untracked reads: %v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Errorf("owned writes: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Errorf("static effects: %v", got)
+	}
+	if got := tt.StoreWrites(); len(got) > 0 {
+		t.Errorf("store writes: %v", got)
+	}
+	if got := tt.DisposedMemos(); len(got) > 0 {
+		t.Errorf("disposed memos: %v", got)
 	}
 }

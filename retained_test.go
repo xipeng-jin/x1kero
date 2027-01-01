@@ -238,3 +238,127 @@ func TestPeekableFormats(t *testing.T) {
 		}
 	}
 }
+
+// Search/find/rename inputs and interactive rows across the main window
+// (sidebar, Changes/Files trees, command palette, folder picker) must expose
+// accessible names, semantic roles, and selection/expansion states.
+func TestMainViewAccessLabelsAndRoles(t *testing.T) {
+	a := testApp(t)
+	a.local().conn = connReady
+	a.st.Projects = []proto.Project{{ID: "p1", Name: "alpha", Dir: "/tmp/alpha"}}
+	s := &a.st.Sessions[0]
+	s.Project = "p1"
+	s.Name = "dev"
+	s.Panes = append(s.Panes, proto.Pane{ID: "b", Dir: "/tmp/alpha", Title: "shell"})
+	s.Layout = &proto.Layout{Row: true, Ratio: 0.5, A: &proto.Layout{Pane: "a"}, B: &proto.Layout{Pane: "b"}}
+	a.prefs.Expanded = map[string]bool{s.ID: true}
+	g := &proto.GitInfo{Root: "/tmp/alpha", Branch: "feat", Default: "main", Files: 1, Added: 2}
+	s.Panes[0].Git, s.Panes[1].Git = g, g
+	a.prefs.Side = sideChanges
+	ch := &a.side.changes
+	scope := changesScope(&s.Panes[0], git.BaseHead)
+	ch.base, ch.scope, ch.stamp = git.BaseHead, scope, gitStamp(g)
+	ch.res = &proto.GitChanges{Root: "/tmp/alpha", Files: []proto.GitFile{{Path: "pkg/main.go", Status: "modified", Added: 2}}}
+	ch.fetched = time.Now()
+	a.syncModel()
+
+	tt := ui.NewTester(a.view, 1280, 720)
+	tt.Frame()
+	tt.Frame()
+
+	// Sidebar project expanded state, selected session, focused pane, Changes
+	// segmented base control, and Changes tree items.
+	var sawProjectExpanded, sawSelectedSession, sawBaseGroup, sawTreeFolder, sawTreeFile bool
+	for _, n := range tt.AccessAll() {
+		switch n.Role {
+		case ui.RoleListItem:
+			if strings.Contains(n.Name, "alpha") && n.Expanded {
+				sawProjectExpanded = true
+			}
+			if n.Selectable && n.Selected && strings.Contains(n.Name, "dev") {
+				sawSelectedSession = true
+			}
+		case ui.RoleRadioGroup:
+			if n.Name == "" {
+				t.Errorf("Changes segmented control has empty accessible name")
+			} else {
+				sawBaseGroup = true
+			}
+		case ui.RoleTreeItem:
+			if n.Name == "pkg" && n.Expanded {
+				sawTreeFolder = true
+			}
+			if strings.Contains(n.Name, "main.go") {
+				sawTreeFile = true
+			}
+		}
+	}
+	if !sawProjectExpanded || !sawSelectedSession || !sawBaseGroup || !sawTreeFolder || !sawTreeFile {
+		t.Errorf("sidebar/changes access: projectExpanded=%v selectedSession=%v baseGroup=%v treeFolder=%v treeFile=%v",
+			sawProjectExpanded, sawSelectedSession, sawBaseGroup, sawTreeFolder, sawTreeFile)
+	}
+
+	// Inline session and project rename inputs remain accessible and labeled.
+	a.startRename(s.ID)
+	tt.Frame()
+	if f, ok := tt.AccessByRole(ui.RoleTextField, locales.ActionRenameSession()); !ok || f.Name == "" {
+		t.Errorf("session rename input missing accessible label; ok=%v", ok)
+	}
+	a.renaming = ""
+	a.renamingSignal().Set("")
+	a.startProjectRename("p1")
+	tt.Frame()
+	if f, ok := tt.AccessByRole(ui.RoleTextField, locales.SessionRename()); !ok || f.Name == "" {
+		t.Errorf("project rename input missing accessible label; ok=%v", ok)
+	}
+	a.renamingProject = ""
+	a.renamingProjectSignal().Set("")
+	tt.Frame()
+
+	// Command palette input and selectable option rows.
+	a.openPalette()
+	tt.Frame()
+	if f, ok := tt.AccessByRole(ui.RoleTextField, locales.PaletteLabel()); !ok || f.Name == "" {
+		t.Errorf("palette input missing accessible label; ok=%v", ok)
+	}
+	var palSelected bool
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleListItem && n.Selectable && n.Selected {
+			palSelected = true
+		}
+	}
+	if !palSelected {
+		t.Error("palette exposed no selected option")
+	}
+	a.pal.open = false
+	a.syncPalette()
+	tt.Frame()
+
+	// Folder picker input and selectable option rows.
+	a.picker = folderPicker{
+		open: true,
+		host: a.local(),
+		list: &proto.FSList{
+			Dir:     "/tmp/alpha",
+			Entries: []proto.FSEntry{{Name: "sub", Dir: true}},
+		},
+	}
+	a.syncPicker()
+	tt.Frame()
+	if f, ok := tt.AccessByRole(ui.RoleTextField, locales.PickerPlaceholder()); !ok || f.Name == "" {
+		t.Errorf("picker input missing accessible label; ok=%v", ok)
+	}
+	var pickSelected bool
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleListItem && n.Selectable && n.Selected && n.Name == "sub" {
+			pickSelected = true
+		}
+	}
+	if !pickSelected {
+		t.Error("picker exposed no selected option for sub")
+	}
+	a.resetPicker()
+	tt.Frame()
+
+	assertCleanReactivity(t, tt)
+}

@@ -660,7 +660,7 @@ func (a *App) groupBody(h *host, projectID, groupKey string, isFirst, isFirstOfH
 	}
 	hoveredSig := ui.NewSignal(false)
 
-	hdr := ui.Row().Key("project-"+key).Style(
+	hdr := ui.Row().Key("project-"+key).Role(ui.RoleListItem).Expanded(func() bool { return !collapsedFn() }).Style(
 		style.Height(28),
 		style.MarginTop(func() float32 {
 			if isFirst() {
@@ -800,7 +800,7 @@ func (a *App) groupBody(h *host, projectID, groupKey string, isFirst, isFirstOfH
 				a.renameBuf = bufSig.Peek()
 				a.commitProjectRename()
 			})
-			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.FontWeight(600)).AutoFocus()
+			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.FontWeight(600)).AutoFocus().Label(locales.SessionRename())
 			in.OnShortcut(0, ui.KeyEscape, func() {
 				a.renamingProject = ""
 				a.renamingProjectSignal().Set("")
@@ -909,7 +909,7 @@ func (a *App) sessionRow(sid string, isSelected *ui.Selector[string], sessionInd
 		}
 	}, ui.Animation{Duration: 110 * time.Millisecond})
 
-	row := ui.Row().Key(sid).Style(
+	row := ui.Row().Key(sid).Role(ui.RoleOption).AccessSelected(selected).Style(
 		style.Height(func() style.Length {
 			if detailedFn() {
 				return style.Px(rowH2)
@@ -985,7 +985,7 @@ func (a *App) sessionRow(sid string, isSelected *ui.Selector[string], sessionInd
 				a.renameBuf = bufSig.Peek()
 				a.commitRename()
 			})
-			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).AutoFocus()
+			in.Key("rename").Style(style.Grow(1), style.MinWidth(0), style.FontSize(13.5)).AutoFocus().Label(locales.ActionRenameSession())
 			in.OnShortcut(0, ui.KeyEscape, func() {
 				a.renaming = ""
 				a.renamingSignal().Set("")
@@ -1289,7 +1289,7 @@ func (a *App) paneRow(sid, pid string, isSelected *ui.Selector[string], detailed
 		s, _ := paneOf()
 		return sel && s != nil && a.focusOf(s) == pid
 	}
-	row := ui.Row().Key(sid+"/"+pid).Style(
+	row := ui.Row().Key(sid+"/"+pid).Role(ui.RoleOption).AccessSelected(focusedFn).Style(
 		style.Height(28),
 		style.PaddingRight(10),
 		style.PaddingLeft(func() float32 {

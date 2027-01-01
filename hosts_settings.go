@@ -41,7 +41,7 @@ func (a *App) hostsPage() {
 			return slices.Clone(hosts[1:])
 		}, slices.Equal)
 		ui.Show(func() bool { return len(remoteHosts.Get()) == 0 }, func() {
-			a.settingRow(locales.SetHostsNone(), locales.SetHostsNoneDetail(), func() {})
+			a.settingRow(locales.SetHostsNone(), locales.SetHostsNoneDetail(), func(string) {})
 		}, func() {
 			ui.For(remoteHosts, func(h *host) *host { return h }, func(h *host) {
 				ui.Show(func() bool {
@@ -145,8 +145,8 @@ func (a *App) listenGroup() {
 		a.settingRowFunc(locales.SetListen(), func() string {
 			_, detail, _ := listenInfo()
 			return detail
-		}, func() {
-			toggle(onSig).Key("listen").OnChange(func() {
+		}, func(label string) {
+			toggle(onSig).Key("listen").Label(label).OnChange(func() {
 				on := onSig.Peek()
 				s := a.set.Clone()
 				s.Listen = slices.DeleteFunc(s.Listen, func(l string) bool {
@@ -163,8 +163,8 @@ func (a *App) listenGroup() {
 		// Only the desktop app updates itself so: a development build, or
 		// a package manager's install, can't.
 		if mygo.Updater.Enabled() {
-			a.settingRow(locales.SetRemoteUpdates(), locales.SetRemoteUpdatesDetail(), func() {
-				a.toggleSetting("remote-updates", func(s *settings.Settings) *bool { return &s.RemoteUpdates })
+			a.settingRow(locales.SetRemoteUpdates(), locales.SetRemoteUpdatesDetail(), func(label string) {
+				a.toggleSetting("remote-updates", label, func(s *settings.Settings) *bool { return &s.RemoteUpdates })
 			})
 		}
 		ui.Show(func() bool {
@@ -295,7 +295,9 @@ func (a *App) hostRow(h *host) {
 				}).Style(style.FontSize(12), style.TextColor(cTextMuted), style.LineHeight(1.35))
 			})
 			// The switch shows the host's setting, which a click writes back.
-			toggle(onSig).Key("rc").OnChange(func() {
+			toggle(onSig).Key("rc").Label(func() string {
+				return locales.SetHostRemoteControl() + ": " + h.statusSignal().Get().name
+			}).OnChange(func() {
 				s := a.set.Clone()
 				if cfg := s.Host(h.name); cfg != nil {
 					cfg.RemoteControl = onSig.Peek()
