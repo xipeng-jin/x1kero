@@ -161,6 +161,12 @@ func (a *App) mainControls(edge func() float32) {
 	})
 }
 
+// hasMainControls reports whether the main window reserves top-right room
+// for Kero's own window controls.
+func (a *App) hasMainControls() bool {
+	return showControlsSig.Get() && (a.win != nil || a.testControls)
+}
+
 // controlsRoom keeps room at the right of the header at the window's top
 // right, whose gap is gap, for the window controls over it (mainControls),
 // as far as they come over the header: less as the right sidebar comes

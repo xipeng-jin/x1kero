@@ -445,6 +445,7 @@ func iconButtonFunc(key string, svg func() *ui.SVG, label func() string, fn func
 	b := ui.ButtonBase().Key(key).Style(
 		style.Width(28),
 		style.Height(26),
+		style.NoShrink(true),
 		style.Radius(6),
 		style.Align(style.Center),
 		style.Justify(style.Center),

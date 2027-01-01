@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -1193,6 +1194,105 @@ func TestFilesRowMenu(t *testing.T) {
 		tt.Frame()
 		if got := tt.Clipboard(); got != copy.want {
 			t.Errorf("%s put %q on the clipboard, want %q", copy.item, got, copy.want)
+		}
+	}
+}
+
+// With Kero's window controls in the top-right corner, the right sidebar's
+// Hide Right Sidebar button stays completely inside the unclipped header
+// region in both light and dark modes, across locales and sidebar widths.
+func TestRightSidebarHeaderFitsWithWindowControls(t *testing.T) {
+	prevControls := showControlsSig.Peek()
+	showControlsSig.Set(true)
+	t.Cleanup(func() { showControlsSig.Set(prevControls) })
+
+	const winW = float32(1280)
+	for _, locale := range []string{"en", "ja", "zh-Hans"} {
+		for _, dark := range []bool{false, true} {
+			for _, rw := range []float32{defaultSidebar, minSidebar} {
+				name := locale
+				if dark {
+					name += "/dark"
+				} else {
+					name += "/light"
+				}
+				if rw == minSidebar {
+					name += "/min"
+				} else {
+					name += "/default"
+				}
+				t.Run(name, func(t *testing.T) {
+					i18n.SetLocaleFunc(func() string { return locale })
+					t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+
+					a := testApp(t)
+					a.testControls = true
+					a.prefs.Side = sideChanges
+					a.prefs.RightWidth = rw
+
+					tt := ui.NewTester(a.view, winW, 720)
+					tt.SetDark(dark)
+					tt.Frame()
+					tt.Advance(time.Second)
+					tt.Frame()
+
+					hideLabel := a.tip(locales.In(locale).RightSidebarHide(), "rightSidebar.toggle")
+					hideRect, ok := tt.Find(hideLabel)
+					if !ok {
+						t.Fatalf("Hide Right Sidebar button %q not found; texts %q", hideLabel, tt.Texts())
+					}
+					// Window controls occupy [winW - 10 - controlsW, winW - 10];
+					// the header's ClipX region ends at least 6px left of them.
+					controlsLeft := winW - 10 - controlsW
+					if hideRect.W < 28-0.5 {
+						t.Errorf("hide-right shrunk to width %g, want 28 (rect=%v)", hideRect.W, hideRect)
+					}
+					if hideRect.X+hideRect.W > controlsLeft-6+0.5 {
+						t.Errorf("hide-right overflows into clip/controls region: rect=%v (right=%g), clip limit=%g",
+							hideRect, hideRect.X+hideRect.W, controlsLeft-6)
+					}
+					// At default width, both tabs must remain visible and untruncated.
+					if rw == defaultSidebar {
+						changesText := locales.In(locale).SideChanges()
+						filesText := locales.In(locale).SideFiles()
+						changesRect, ok1 := tt.Find(changesText)
+						filesRect, ok2 := tt.Find(filesText)
+						if !ok1 || !ok2 {
+							t.Fatalf("tabs missing: changes=%v files=%v texts=%q", ok1, ok2, tt.Texts())
+						}
+						if changesRect.X+changesRect.W > filesRect.X+0.5 {
+							t.Errorf("Changes tab overlaps Files tab: changes=%v files=%v", changesRect, filesRect)
+						}
+						if filesRect.X+filesRect.W > hideRect.X+0.5 {
+							t.Errorf("Files tab overlaps hide-right: files=%v hide=%v", filesRect, hideRect)
+						}
+					}
+					// Hide Right Sidebar must remain clickable even at minSidebar.
+					if err := tt.Click(hideLabel); err != nil {
+						t.Errorf("clicking hide-right failed: %v", err)
+					}
+					tt.Advance(time.Second)
+					tt.Frame()
+					if a.prefs.Side != "" {
+						t.Errorf("clicking hide-right left sidebar open: %q", a.prefs.Side)
+					}
+					if u := tt.Untracked(); len(u) > 0 {
+						t.Errorf("untracked reads: %v", u)
+					}
+					if w := tt.OwnedWrites(); len(w) > 0 {
+						t.Errorf("owned writes: %v", w)
+					}
+					if s := tt.StaticEffects(); len(s) > 0 {
+						t.Errorf("static effects: %v", s)
+					}
+					if sw := tt.StoreWrites(); len(sw) > 0 {
+						t.Errorf("store writes: %v", sw)
+					}
+					if dm := tt.DisposedMemos(); len(dm) > 0 {
+						t.Errorf("disposed memos: %v", dm)
+					}
+				})
+			}
 		}
 	}
 }

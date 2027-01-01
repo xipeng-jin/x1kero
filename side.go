@@ -331,15 +331,15 @@ func (a *App) rightSidebar() {
 	tabsW := func() float32 {
 		a.prefsSt().Get()
 		w := a.rightWidth() - 10
-		if showControlsSig.Get() && a.win != nil {
-			w -= controlsW + 8
+		if a.hasMainControls() {
+			w -= controlsW + 6
 		}
 		return w
 	}
 	shownW := func() float32 {
 		w := tabsW()
-		if showControlsSig.Get() && a.win != nil {
-			return min(max(a.side.barWSignal().Get()-a.side.edge-10-(controlsW+8), 0), w)
+		if a.hasMainControls() {
+			return min(max(a.side.barWSignal().Get()-a.side.edge-10-(controlsW+6), 0), w)
 		}
 		return w
 	}
@@ -358,9 +358,16 @@ func (a *App) rightSidebar() {
 				style.Padding(0, 0, 0, 10),
 				style.Gap(2),
 			).Children(func() {
-				a.tabButton(sideChanges, locales.SideChanges(), tabFn)
-				a.tabButton(sideFiles, locales.SideFiles(), tabFn)
-				ui.Spacer()
+				ui.Row().Key("tab-list").Style(
+					style.Grow(1),
+					style.Shrink(1),
+					style.MinWidth(0),
+					style.Align(style.Center),
+					style.Gap(2),
+				).Children(func() {
+					a.tabButton(sideChanges, locales.SideChanges(), tabFn)
+					a.tabButton(sideFiles, locales.SideFiles(), tabFn)
+				})
 				iconButtonFunc("hide-right", func() *ui.SVG { return sidebarRightIcon }, func() string {
 					return a.tipLive(locales.RightSidebarHide(), "rightSidebar.toggle")
 				}, a.toggleRight)
@@ -396,20 +403,26 @@ func (a *App) tabButton(id, label string, activeTab func() string) {
 
 	b := ui.ButtonBase().Key("tab-"+id).Style(
 		style.Height(26),
-		style.Padding(0, 10),
 		style.Radius(7),
 		style.Align(style.Center),
 		style.Justify(style.Center),
+		style.Shrink(1),
+		style.MinWidth(0),
 		style.Background(bgColor.Get),
 		style.Dynamic(func() style.Attr {
 			pal := paletteFor()
+			pad := style.Padding(0, 8)
+			if pal.dark {
+				// Compensate for the 1px border so light and dark tabs keep the same width.
+				pad = style.Padding(0, 7)
+			}
 			if id == activeTab() {
-				return chosenAttr(pal)
+				return style.Of(pad, chosenAttr(pal))
 			}
 			if pal.dark {
-				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
+				return style.Of(pad, style.BorderWidth(1), style.BorderColor(style.Transparent))
 			}
-			return style.Attr{}
+			return pad
 		}),
 	).Label(label)
 	b.OnHover(func(in bool) { hovered.Set(in) })
@@ -418,6 +431,9 @@ func (a *App) tabButton(id, label string, activeTab func() string) {
 			style.FontSize(13),
 			style.FontWeight(500),
 			style.SingleLine(true),
+			style.Ellipsis("…"),
+			style.Shrink(1),
+			style.MinWidth(0),
 			style.TextColor(func() style.Color {
 				pal := paletteFor()
 				if id == activeTab() || hovered.Get() {
