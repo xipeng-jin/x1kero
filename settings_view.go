@@ -722,12 +722,15 @@ func segmentedField(key string, read func() string, ids, labels []string, fill b
 		style.Padding(2),
 		style.Radius(7),
 		style.Align(style.Center),
-		style.Background(palColor(func(pal *palette) style.Color {
+		palAttr(func(pal *palette) style.Attr {
 			if pal.dark {
-				return style.RGBA(255, 255, 255, 0.07)
+				return style.Of(
+					style.Background(style.RGBA(0, 0, 0, 0.24)),
+					style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: style.RGBA(255, 255, 255, 0.06), Inset: true}),
+				)
 			}
-			return style.RGBA(0, 0, 0, 0.06)
-		})),
+			return style.Background(style.RGBA(0, 0, 0, 0.06))
+		}),
 	)
 	if fill {
 		seg.Group.Style(style.Width(style.Fill))
@@ -764,12 +767,15 @@ func segmentedField(key string, read func() string, ids, labels []string, fill b
 					}
 					if pal.dark {
 						return style.Of(
-							style.Background(style.RGBA(255, 255, 255, 0.2)),
-							style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 1, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)}),
+							style.Background(pal.control),
+							style.Shadow(
+								style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: pal.controlLight, Inset: true},
+								style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, 0.30)},
+							),
 						)
 					}
 					return style.Of(
-						style.Background(style.Hex("#ffffff")),
+						style.Background(pal.control),
 						style.Shadow(
 							style.BoxShadow{X: 0, Y: 0.5, Blur: 1.5, Spread: 0, Color: style.RGBA(0, 0, 0, 0.16)},
 							style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 0.5, Color: style.RGBA(0, 0, 0, 0.04)},
@@ -782,7 +788,22 @@ func segmentedField(key string, read func() string, ids, labels []string, fill b
 				el.Style(style.Grow(float32(utf8.RuneCountInString(label))), style.Basis(0), style.MinWidth(0), style.Padding(0, 6))
 			}
 			el.Children(func() {
-				ui.Text(label).Style(style.FontSize(12.5), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.TextColor(cText))
+				ui.Text(label).Style(
+					style.FontSize(12.5),
+					style.SingleLine(true),
+					style.Ellipsis("…"),
+					style.MinWidth(0),
+					style.Dynamic(func() style.Attr {
+						pal := paletteFor()
+						if idx.Get() == i {
+							return style.Of(style.FontWeight(500), style.TextColor(pal.text))
+						}
+						if pal.dark {
+							return style.TextColor(pal.textMuted)
+						}
+						return style.TextColor(pal.text)
+					}),
+				)
 			})
 		}
 	})

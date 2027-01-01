@@ -134,7 +134,7 @@ var darkPalette = palette{
 	danger:    s.Hex("#ff6961"),
 	onDanger:  s.Hex("#ffffff"),
 	accent:    s.Hex("#6b93ff"),
-	onAccent:  s.Hex("#ffffff"),
+	onAccent:  s.Hex("#161618"),
 
 	overlay:   s.RGBA(0, 0, 0, 0.35),
 	popover:   s.Hex("#232327"),
@@ -440,6 +440,7 @@ func tinted(th *terminal.Theme, accent s.Color) *palette {
 	p.text, p.textMuted, p.textFaint = fg, fg.Mix(bg, 0.38), fg.Mix(bg, 0.56)
 	p.done, p.onDone = fg, bg
 	p.accent = accent
+	p.onAccent = contrastText(accent)
 	if p.dark {
 		p.popover = bg.Mix(white, 0.04)
 	} else {
@@ -481,7 +482,7 @@ func toneTheme(t tone, dark bool) (*terminal.Theme, s.Color) {
 		th.Background, th.Foreground = tint(paper, 0.012), tint(0.28, 0.03)
 		th.Palette[0], th.Palette[7], th.Palette[8], th.Palette[15] = th.Foreground, tint(0.7, 0.02), tint(0.52, 0.02), tint(0.8, 0.015)
 		th.Selection = s.Oklch(0.9, 0.045, t.accent)
-		accent = s.Oklch(0.55, 0.13, t.accent)
+		accent = s.Oklch(0.54, 0.13, t.accent)
 	}
 	for i := range 6 {
 		// Toward the theme's hue, the less the farther it is, as a far
@@ -497,16 +498,50 @@ func toneTheme(t tone, dark bool) (*terminal.Theme, s.Color) {
 	return th, accent
 }
 
+func srgbLinear(v uint8) float64 {
+	x := float64(v) / 255
+	if x <= 0.04045 {
+		return x / 12.92
+	}
+	return math.Pow((x+0.055)/1.055, 2.4)
+}
+
+// relLum returns the WCAG 2.1 relative luminance of c in [0, 1].
+func relLum(c s.Color) float64 {
+	return 0.2126*srgbLinear(c.R) + 0.7152*srgbLinear(c.G) + 0.0722*srgbLinear(c.B)
+}
+
+// contrastRatio returns the WCAG 2.1 contrast ratio between a and b in [1, 21].
+func contrastRatio(a, b s.Color) float64 {
+	l1, l2 := relLum(a), relLum(b)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+// contrastText returns an ink color with at least 4.5:1 WCAG contrast on bg:
+// white or near-black (#161618), whichever contrasts more, falling back to
+// pure black in the narrow mid-luminance band where neither reaches 4.5:1.
+func contrastText(bg s.Color) s.Color {
+	white := s.Hex("#ffffff")
+	dark := s.Hex("#161618")
+	cw, cd := contrastRatio(white, bg), contrastRatio(dark, bg)
+	if cw >= cd {
+		if cw >= 4.5 {
+			return white
+		}
+		return s.Hex("#000000")
+	}
+	if cd >= 4.5 {
+		return dark
+	}
+	return s.Hex("#000000")
+}
+
 // oklch returns a color's lightness, chroma and hue, as CSS's oklch().
 func oklch(c s.Color) (l, ch, h float32) {
-	lin := func(v uint8) float64 {
-		x := float64(v) / 255
-		if x <= 0.04045 {
-			return x / 12.92
-		}
-		return math.Pow((x+0.055)/1.055, 2.4)
-	}
-	r, g, b := lin(c.R), lin(c.G), lin(c.B)
+	r, g, b := srgbLinear(c.R), srgbLinear(c.G), srgbLinear(c.B)
 	lc := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
 	mc := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
 	sc := math.Cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
