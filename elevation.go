@@ -155,11 +155,16 @@ func sizedButtonAt(key, label, keys string, primary bool, height, radius float32
 		palAttr(func(pal *palette) s.Attr {
 			bg, fg := pal.control, pal.text
 			hoverBg := pal.controlHover
+			pressBg := bg.Mix(s.Hex("#000000"), 0.08)
 			if primary {
 				bg, fg = pal.accent, pal.onAccent
-				hoverBg = bg.Mix(fg, 0.08)
+				if relLum(fg) < 0.5 {
+					hoverBg = bg.Mix(s.Hex("#ffffff"), 0.10)
+				} else {
+					hoverBg = bg.Mix(s.Hex("#000000"), 0.08)
+					pressBg = bg.Mix(s.Hex("#000000"), 0.16)
+				}
 			}
-			pressBg := bg.Mix(s.Hex("#000000"), 0.08)
 			return s.Of(
 				faceAttr(pal),
 				s.Background(bg),
@@ -202,6 +207,7 @@ func borderless(l *look) *ui.Theme {
 	}
 	t := *base
 	t.Accent = pal.accent
+	t.AccentText = pal.onAccent
 	t.Selection = pal.accent.Alpha(0.25)
 	t.Border = s.Transparent
 	t.Surface = pal.control

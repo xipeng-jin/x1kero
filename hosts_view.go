@@ -289,13 +289,19 @@ func smallButton(key, label string, primary bool, onClick func()) ui.Element {
 		style.Align(style.Center),
 		palAttr(func(pal *palette) style.Attr {
 			bg, fg := pal.control, pal.text
+			hoverBg := bg.Mix(pal.text, 0.06)
 			if primary {
 				bg, fg = pal.accent, pal.onAccent
+				if relLum(fg) < 0.5 {
+					hoverBg = bg.Mix(style.Hex("#ffffff"), 0.10)
+				} else {
+					hoverBg = bg.Mix(style.Hex("#000000"), 0.08)
+				}
 			}
 			return style.Of(
 				style.Background(bg),
 				style.TextColor(fg),
-				style.Hover(style.Background(bg.Mix(pal.text, 0.06))),
+				style.Hover(style.Background(hoverBg)),
 			)
 		}),
 	).Label(label)

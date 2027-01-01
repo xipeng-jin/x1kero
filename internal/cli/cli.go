@@ -437,6 +437,11 @@ func run(args []string, host string) error {
 		if dir == "" && f.vals["project"] == "" && host == "" {
 			var err error
 			dir, err = os.Getwd()
+			if err == nil {
+				// On macOS (APFS), getcwd can still return the former path of
+				// an unlinked working directory; verify the path still exists.
+				_, err = os.Stat(dir)
+			}
 			if err != nil {
 				// The directory the command ran from is gone: starting
 				// the session in the home instead would put it somewhere
