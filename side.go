@@ -906,7 +906,7 @@ func (a *App) changesSide() {
 				if cf == nil || len(cf.bases) <= 1 {
 					return
 				}
-				segmentedField("base", ch.baseSignal().Get, slices.Clone(cf.bases), slices.Clone(cf.labels), true, func(v string) {
+				segmentedField("base", locales.SideChanges(), ch.baseSignal().Get, slices.Clone(cf.bases), slices.Clone(cf.labels), true, func(v string) {
 					ch.base = v
 					a.syncSide()
 				})

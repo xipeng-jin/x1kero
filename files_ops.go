@@ -89,7 +89,15 @@ func (a *App) nameRow(it fileItem) {
 			e.name = nameSig.Peek()
 			a.commitName()
 		})
-		in.Key("name").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).AutoFocus().Label(it.Name)
+		label := it.Name
+		if label == "" {
+			if isDir {
+				label = strings.TrimSuffix(locales.FilesNewFolder(), "…")
+			} else {
+				label = strings.TrimSuffix(locales.FilesNewFile(), "…")
+			}
+		}
+		in.Key("name").Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).AutoFocus().Label(label)
 		in.OnShortcut(0, ui.KeyEscape, func() {
 			fs.edit = nil
 			a.syncSide()

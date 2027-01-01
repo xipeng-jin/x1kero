@@ -381,7 +381,7 @@ func (a *App) filesSide() {
 				a.dropTarget(row, pid, it.parent)
 			}
 		}).Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10, 16, 10))
-		tree.Key("files")
+		tree.Key("files").Label(locales.SideFiles())
 		// Dropped below the rows, files go into the root.
 		a.dropTarget(tree.Element, pid, root)
 	})
@@ -417,7 +417,7 @@ func (a *App) dropTarget(e ui.Element, pane, dir string) {
 // as a Preview Editor Pane and a double click opens or pins as a Pinned
 // Editor Pane; faded, it is one git ignores.
 func (a *App) treeEntry(it fileItem, current func() bool, open func(pin bool)) ui.Element {
-	row := treeRow(it.depth, current).Tooltip(it.rel)
+	row := treeRow(it.depth, current).Role(ui.RoleTreeItem).Level(it.depth + 1).AccessSelected(current).Tooltip(it.rel)
 	if it.Ignored {
 		row.Style(style.Opacity(0.55))
 	}

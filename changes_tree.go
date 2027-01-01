@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"kero/internal/proto"
+	"kero/locales"
 )
 
 // The Changes tab's tree is the files changed, in their folders: a click
@@ -179,7 +180,7 @@ func (a *App) changesTree(scope string, frameFn func() *changesFrame) {
 		})
 		drag(row, f.Path)
 	}).Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 10, 16, 10))
-	tl.Key("tree")
+	tl.Key("tree").Label(locales.SideChanges())
 
 	ui.Watch(currentFile, func(cur, _ string) {
 		if cur != ch.current {
@@ -229,7 +230,7 @@ func treeRow(depth int, current func() bool) ui.Element {
 // treeFolder is a folder of a tree, which a click folds or unfolds;
 // faded, it is one git ignores.
 func (a *App) treeFolder(name, tip string, depth int, open func() bool, faded bool, toggle func()) ui.Element {
-	row := treeRow(depth, nil).Tooltip(tip)
+	row := treeRow(depth, nil).Role(ui.RoleTreeItem).Level(depth + 1).Expanded(open).Tooltip(tip)
 	if faded {
 		row.Style(style.Opacity(0.55))
 	}
@@ -255,7 +256,7 @@ func (a *App) treeFile(it treeItem, f proto.GitFile, current func() bool, pick f
 	if f.OldPath != "" {
 		tip = f.OldPath + " → " + f.Path
 	}
-	row := treeRow(it.depth, current).Tooltip(tip)
+	row := treeRow(it.depth, current).Role(ui.RoleTreeItem).Level(it.depth + 1).AccessSelected(current).Tooltip(tip)
 	row.OnClick(pick)
 	row.Children(func() {
 		ui.Box().Style(style.Width(9), style.Height(9), style.NoShrink(true))

@@ -372,7 +372,7 @@ func (a *App) pickerView() {
 				revealSig.Set(revealSig.Peek() + 1)
 			})
 			in.OnSubmit(enterItem)
-			in.Key("q").Style(s.Grow(1), s.FontSize(15)).AutoFocus()
+			in.Key("q").Style(s.Grow(1), s.FontSize(15)).AutoFocus().Label(locales.PickerPlaceholder())
 		})
 		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
 		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
@@ -393,7 +393,7 @@ func (a *App) pickerView() {
 					}, func() {
 						ui.For(itemsMemo, func(it pickerItem) string { return it.path }, func(it pickerItem) {
 							itemPath := it.path
-							row := ui.Row().Key(itemPath).Style(
+							row := ui.Row().Key(itemPath).Role(ui.RoleOption).AccessSelected(func() bool { return isSelected.Is(itemPath) }).Style(
 								s.Height(34),
 								s.Padding(0, 10),
 								s.Gap(10),

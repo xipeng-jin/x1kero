@@ -258,10 +258,11 @@ func toggle(on *ui.Signal[bool]) ui.Element {
 	return sw
 }
 
-// toggleField binds a reactive bool reader and writer to a toggle keyed key.
-func toggleField(key string, read func() bool, write func(bool)) ui.Element {
+// toggleField binds a reactive bool reader and writer to a toggle keyed key
+// with accessible name label.
+func toggleField(key, label string, read func() bool, write func(bool)) ui.Element {
 	sig := bindSignal(read)
-	return toggle(sig).Key(key).OnChange(func() {
+	return toggle(sig).Key(key).Label(label).OnChange(func() {
 		write(sig.Peek())
 	})
 }

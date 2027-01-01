@@ -771,12 +771,9 @@ func TestPaletteOpensAddress(t *testing.T) {
 	tt.Frame()
 	tt.Type("localhost:5173")
 	tt.Frame()
-	// The palette's rows follow its label.
+	// The palette's rows follow its search input's text.
 	texts := tt.Texts()
-	rows := texts[slices.Index(texts, locales.PaletteLabel())+1:]
-	if len(rows) > 0 && rows[0] == "localhost:5173" {
-		rows = rows[1:]
-	}
+	rows := texts[slices.Index(texts, "localhost:5173")+1:]
 	if len(rows) < 2 || rows[0] != locales.PaletteOpenInBrowser() || rows[1] != "http://localhost:5173" {
 		t.Fatalf("the address is not the first item; rows %q", rows)
 	}

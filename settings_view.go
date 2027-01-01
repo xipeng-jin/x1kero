@@ -320,31 +320,33 @@ func (a *App) settingsView() {
 		}
 		ui.Column().Style(style.Width(212), style.NoShrink(true), style.Padding(top, 10, 12, 10), style.Gap(2)).DragWindow().Children(func() {
 			a.settingsSearch()
-			ui.DynamicOn(func() string {
-				found := a.ss.foundSignal().Get()
-				var b strings.Builder
-				b.WriteString(a.setSt().Get().Language)
-				if found == nil {
-					b.WriteString(":all")
+			ui.Column().Role(ui.RoleTabList).Label(locales.SettingsTitle).Style(style.Gap(2)).Children(func() {
+				ui.DynamicOn(func() string {
+					found := a.ss.foundSignal().Get()
+					var b strings.Builder
+					b.WriteString(a.setSt().Get().Language)
+					if found == nil {
+						b.WriteString(":all")
+						return b.String()
+					}
+					for _, p := range settingsPages {
+						if found[p.id] != nil {
+							b.WriteByte(':')
+							b.WriteString(p.id)
+						}
+					}
 					return b.String()
-				}
-				for _, p := range settingsPages {
-					if found[p.id] != nil {
-						b.WriteByte(':')
-						b.WriteString(p.id)
+				}, func(string) {
+					found := a.ss.foundSignal().Peek()
+					for _, p := range settingsPages {
+						if found == nil || found[p.id] != nil {
+							a.settingsNav(p)
+						}
 					}
-				}
-				return b.String()
-			}, func(string) {
-				found := a.ss.foundSignal().Peek()
-				for _, p := range settingsPages {
-					if found == nil || found[p.id] != nil {
-						a.settingsNav(p)
+					if found != nil && len(found) == 0 {
+						ui.Text(locales.CommonNoResults()).Style(style.FontSize(13), style.TextColor(cTextFaint), style.Padding(8, 10))
 					}
-				}
-				if found != nil && len(found) == 0 {
-					ui.Text(locales.CommonNoResults()).Style(style.FontSize(13), style.TextColor(cTextFaint), style.Padding(8, 10))
-				}
+				})
 			})
 			ui.Spacer()
 			link := ui.ButtonBase().Key("open-config").Style(
@@ -570,7 +572,7 @@ func (a *App) settingsNav(p settingsPage) {
 		return style.Transparent
 	}, ui.Animation{Duration: 110 * time.Millisecond})
 
-	item := ui.Row().Key(p.id).Style(
+	item := ui.Row().Key(p.id).Role(ui.RoleTab).AccessSelected(isSel).Style(
 		style.Height(32),
 		style.Padding(0, 10),
 		style.Gap(10),
@@ -651,23 +653,24 @@ func settingDivider() {
 	})))
 }
 
-// settingRow is a row of a group: a label, what it does, and its control.
-func (a *App) settingRow(label, detail string, control func()) {
+// settingRow is a row of a group: a label, what it does, and its control,
+// which receives the row's label to name itself for assistive technology.
+func (a *App) settingRow(label, detail string, control func(label string)) {
 	a.settingRowFunc(label, func() string { return detail }, control)
 }
 
-func (a *App) settingRowFunc(label string, detail func() string, control func()) {
+func (a *App) settingRowFunc(label string, detail func() string, control func(label string)) {
 	if a.ss.groupRows++; a.ss.groupRows > 1 {
 		settingDivider()
 	}
-	a.settingRowBody(label, func() string { return label }, detail, control)
+	a.settingRowBody(label, func() string { return label }, detail, func() { control(label) })
 }
 
 // settingRowAfter is a conditional row appearing after another row in a
 // group (e.g. inside ui.Show), so it always renders its leading divider.
-func (a *App) settingRowAfter(label, detail string, control func()) {
+func (a *App) settingRowAfter(label, detail string, control func(label string)) {
 	settingDivider()
-	a.settingRowBody(label, func() string { return label }, func() string { return detail }, control)
+	a.settingRowBody(label, func() string { return label }, func() string { return detail }, func() { control(label) })
 }
 
 func (a *App) settingRowBody(keyLabel string, label func() string, detail func() string, control func()) {
@@ -685,18 +688,18 @@ func (a *App) settingRowBody(keyLabel string, label func() string, detail func()
 }
 
 // toggleSetting binds a bool field of a.set via a.setStore to a toggle.
-func (a *App) toggleSetting(key string, field func(*settings.Settings) *bool) ui.Element {
+func (a *App) toggleSetting(key, label string, field func(*settings.Settings) *bool) ui.Element {
 	sel := a.setSt().Select(func(s *settingsSnap) bool { return *field(&s.Settings) })
-	return toggleField(key, sel.Get, func(v bool) {
+	return toggleField(key, label, sel.Get, func(v bool) {
 		*field(&a.set) = v
 		a.commitSettings()
 	})
 }
 
 // popupSetting binds a comparable field of a.set via a.setStore to popup.
-func popupSetting[T comparable](a *App, key string, field func(*settings.Settings) *T, options []T, label func(T) string, width float32) ui.Element {
+func popupSetting[T comparable](a *App, key, name string, field func(*settings.Settings) *T, options []T, label func(T) string, width float32) ui.Element {
 	sel := a.setSt().Select(func(s *settingsSnap) T { return *field(&s.Settings) })
-	return popupField(key, sel.Get, options, label, width, func(v T) {
+	return popupField(key, name, sel.Get, options, label, width, func(v T) {
 		*field(&a.set) = v
 		a.commitSettings()
 	})
@@ -704,9 +707,9 @@ func popupSetting[T comparable](a *App, key string, field func(*settings.Setting
 
 // segmented chooses one of ids into a string field of a.set, as macOS's
 // segmented control shows it.
-func (a *App) segmented(key string, field func(*settings.Settings) *string, ids, labels []string) ui.Element {
+func (a *App) segmented(key, label string, field func(*settings.Settings) *string, ids, labels []string) ui.Element {
 	sel := a.setSt().Select(func(s *settingsSnap) string { return *field(&s.Settings) })
-	return segmentedField(key, sel.Get, ids, labels, false, func(v string) {
+	return segmentedField(key, label, sel.Get, ids, labels, false, func(v string) {
 		*field(&a.set) = v
 		a.commitSettings()
 	})
@@ -714,10 +717,10 @@ func (a *App) segmented(key string, field func(*settings.Settings) *string, ids,
 
 // segmentedField binds a reactive string reader and writer to a segmented
 // control, across the width it has when fill is set.
-func segmentedField(key string, read func() string, ids, labels []string, fill bool, write func(string)) ui.Element {
+func segmentedField(key, label string, read func() string, ids, labels []string, fill bool, write func(string)) ui.Element {
 	idx := bindSignal(func() int { return max(slices.Index(ids, read()), 0) })
 	seg := ui.SegmentedBase(idx)
-	seg.Group.Key(key).Style(
+	seg.Group.Key(key).Label(label).Style(
 		style.Height(24),
 		style.Padding(2),
 		style.Radius(7),
@@ -831,8 +834,8 @@ func (a *App) generalPage() {
 	})
 
 	a.settingsGroup(locales.SetSessions(), locales.SetSessionsDetail(a.tip(strings.TrimSuffix(actionTitle("app.quitAll"), "…"), "app.quitAll")), func() {
-		a.settingRow(locales.SetNewSessionsStartIn(), "", func() {
-			a.segmented("newdir", func(s *settings.Settings) *string { return &s.NewSessionDir }, []string{"current", "project", "home", "custom"},
+		a.settingRow(locales.SetNewSessionsStartIn(), "", func(label string) {
+			a.segmented("newdir", label, func(s *settings.Settings) *string { return &s.NewSessionDir }, []string{"current", "project", "home", "custom"},
 				[]string{locales.SetDirCurrent(), locales.SetDirProject(), locales.SetDirHome(), locales.SetDirCustom()})
 		})
 		ui.Show(func() bool {
@@ -849,60 +852,60 @@ func (a *App) generalPage() {
 				})
 			})
 		})
-		a.settingRow(locales.SetSessionName(), locales.SetSessionNameDetail(), func() {
-			a.segmented("sessionname", func(s *settings.Settings) *string { return &s.SessionName }, []string{proto.NameFocused, proto.NameLead, proto.NameFolder},
+		a.settingRow(locales.SetSessionName(), locales.SetSessionNameDetail(), func(label string) {
+			a.segmented("sessionname", label, func(s *settings.Settings) *string { return &s.SessionName }, []string{proto.NameFocused, proto.NameLead, proto.NameFolder},
 				[]string{locales.SetNameFocused(), locales.SetNameLead(), locales.SetNameFolder()})
 		})
-		a.settingRow(locales.SetSidebarRows(), locales.SetSidebarRowsDetail(), func() {
-			a.segmented("sidebar-rows", func(s *settings.Settings) *string { return &s.SidebarRows }, []string{"detailed", "compact"}, []string{locales.SetRowsDetailed(), locales.SetRowsCompact()})
+		a.settingRow(locales.SetSidebarRows(), locales.SetSidebarRowsDetail(), func(label string) {
+			a.segmented("sidebar-rows", label, func(s *settings.Settings) *string { return &s.SidebarRows }, []string{"detailed", "compact"}, []string{locales.SetRowsDetailed(), locales.SetRowsCompact()})
 		})
-		a.settingRow(locales.SetSidebarCount(), locales.SetSidebarCountDetail(), func() {
-			a.toggleSetting("sidebar-count", func(s *settings.Settings) *bool { return &s.SidebarCount })
+		a.settingRow(locales.SetSidebarCount(), locales.SetSidebarCountDetail(), func(label string) {
+			a.toggleSetting("sidebar-count", label, func(s *settings.Settings) *bool { return &s.SidebarCount })
 		})
-		a.settingRow(locales.SetFocusFollowsMouse(), locales.SetFocusFollowsMouseDetail(), func() {
-			a.toggleSetting("focusmouse", func(s *settings.Settings) *bool { return &s.FocusFollowsMouse })
+		a.settingRow(locales.SetFocusFollowsMouse(), locales.SetFocusFollowsMouseDetail(), func(label string) {
+			a.toggleSetting("focusmouse", label, func(s *settings.Settings) *bool { return &s.FocusFollowsMouse })
 		})
-		a.settingRow(locales.SetAskBeforeClosing(), locales.SetAskBeforeClosingDetail(), func() {
-			a.toggleSetting("confirm", func(s *settings.Settings) *bool { return &s.ConfirmClose })
+		a.settingRow(locales.SetAskBeforeClosing(), locales.SetAskBeforeClosingDetail(), func(label string) {
+			a.toggleSetting("confirm", label, func(s *settings.Settings) *bool { return &s.ConfirmClose })
 		})
-		a.settingRow(locales.SetQuitEndsSessions(), locales.SetQuitEndsSessionsDetail(), func() {
-			a.toggleSetting("quit-ends", func(s *settings.Settings) *bool { return &s.QuitEndsSessions })
+		a.settingRow(locales.SetQuitEndsSessions(), locales.SetQuitEndsSessionsDetail(), func(label string) {
+			a.toggleSetting("quit-ends", label, func(s *settings.Settings) *bool { return &s.QuitEndsSessions })
 		})
-		a.settingRow(locales.SetRestoreSessions(), locales.SetRestoreSessionsDetail(), func() {
-			a.toggleSetting("restore", func(s *settings.Settings) *bool { return &s.RestoreSessions })
+		a.settingRow(locales.SetRestoreSessions(), locales.SetRestoreSessionsDetail(), func(label string) {
+			a.toggleSetting("restore", label, func(s *settings.Settings) *bool { return &s.RestoreSessions })
 		})
 		ui.Show(func() bool {
 			return a.setSt().Get().RestoreSessions
 		}, func() {
-			a.settingRowAfter(locales.SetResumeAgents(), locales.SetResumeAgentsDetail(), func() {
-				a.toggleSetting("resume", func(s *settings.Settings) *bool { return &s.ResumeAgents })
+			a.settingRowAfter(locales.SetResumeAgents(), locales.SetResumeAgentsDetail(), func(label string) {
+				a.toggleSetting("resume", label, func(s *settings.Settings) *bool { return &s.ResumeAgents })
 			})
 		})
-		a.settingRow(locales.SetSessionHistory(), locales.SetSessionHistoryDetail(), func() {
-			a.toggleSetting("session-history", func(s *settings.Settings) *bool { return &s.SessionHistory })
+		a.settingRow(locales.SetSessionHistory(), locales.SetSessionHistoryDetail(), func(label string) {
+			a.toggleSetting("session-history", label, func(s *settings.Settings) *bool { return &s.SessionHistory })
 		})
 	})
 	a.settingsGroup(locales.SetGit(), locales.SetGitDetail(), func() {
-		a.settingRow(locales.SetGitStatus(), locales.SetGitStatusDetail(), func() {
-			a.toggleSetting("git-status", func(s *settings.Settings) *bool { return &s.GitStatus })
+		a.settingRow(locales.SetGitStatus(), locales.SetGitStatusDetail(), func(label string) {
+			a.toggleSetting("git-status", label, func(s *settings.Settings) *bool { return &s.GitStatus })
 		})
-		a.settingRow(locales.SetDiffLayout(), locales.SetDiffLayoutDetail(), func() {
-			a.segmented("diff-layout", func(s *settings.Settings) *string { return &s.DiffLayout }, []string{"auto", "unified", "split"},
+		a.settingRow(locales.SetDiffLayout(), locales.SetDiffLayoutDetail(), func(label string) {
+			a.segmented("diff-layout", label, func(s *settings.Settings) *string { return &s.DiffLayout }, []string{"auto", "unified", "split"},
 				[]string{locales.SetDiffAuto(), locales.ChangesUnified(), locales.ChangesSplit()})
 		})
-		a.settingRow(locales.SetWrapLines(), locales.SetWrapLinesDetail(), func() {
-			a.toggleSetting("wrap-lines", func(s *settings.Settings) *bool { return &s.WrapLines })
+		a.settingRow(locales.SetWrapLines(), locales.SetWrapLinesDetail(), func(label string) {
+			a.toggleSetting("wrap-lines", label, func(s *settings.Settings) *bool { return &s.WrapLines })
 		})
 	})
 	a.settingsGroup("", "", func() {
-		a.settingRow(locales.AwakeTitle(), locales.AwakeDetail(), func() {
-			popupSetting(a, "keep-awake", func(s *settings.Settings) *string { return &s.KeepAwake }, settings.KeepAwakeModes, awakeModeName, 200)
+		a.settingRow(locales.AwakeTitle(), locales.AwakeDetail(), func(label string) {
+			popupSetting(a, "keep-awake", label, func(s *settings.Settings) *string { return &s.KeepAwake }, settings.KeepAwakeModes, awakeModeName, 200)
 		})
 		ui.Show(func() bool {
 			return awakeDisplay && a.setSt().Get().KeepAwake != awakeOff
 		}, func() {
-			a.settingRowAfter(locales.AwakeDisplay(), locales.AwakeDisplayDetail(), func() {
-				a.toggleSetting("keep-display-on", func(s *settings.Settings) *bool { return &s.KeepDisplayOn })
+			a.settingRowAfter(locales.AwakeDisplay(), locales.AwakeDisplayDetail(), func(label string) {
+				a.toggleSetting("keep-display-on", label, func(s *settings.Settings) *bool { return &s.KeepDisplayOn })
 			})
 		})
 	})
@@ -914,14 +917,14 @@ func (a *App) generalPage() {
 					return locales.SetAppIconDetail()
 				}
 				return ""
-			}, func() {
-				popupSetting(a, "app-icon", func(s *settings.Settings) *string { return &s.AppIcon }, settings.AppIcons, appIconName, 180)
+			}, func(label string) {
+				popupSetting(a, "app-icon", label, func(s *settings.Settings) *string { return &s.AppIcon }, settings.AppIcons, appIconName, 180)
 			})
 		})
 	}
 	a.settingsGroup(locales.SetStartup(), "", func() {
-		a.settingRow(locales.SetOpenAtLogin(), "", func() {
-			toggleField("login", a.ss.loginOpenSignal().Get, func(v bool) {
+		a.settingRow(locales.SetOpenAtLogin(), "", func(label string) {
+			toggleField("login", label, a.ss.loginOpenSignal().Get, func(v bool) {
 				a.ss.loginOpen = v
 				if err := mygo.App.SetOpenAtLogin(a.ss.loginOpen); err != nil {
 					a.ss.loginOpen = !a.ss.loginOpen
@@ -944,8 +947,8 @@ func (a *App) browserPage() {
 		}
 		return ""
 	}, func() {
-		a.settingRow(locales.SetBlockAds(), locales.SetBlockAdsDetail(), func() {
-			a.toggleSetting("browser-block-ads", func(s *settings.Settings) *bool { return &s.BlockAds })
+		a.settingRow(locales.SetBlockAds(), locales.SetBlockAdsDetail(), func(label string) {
+			a.toggleSetting("browser-block-ads", label, func(s *settings.Settings) *bool { return &s.BlockAds })
 		})
 		ui.Show(func() bool {
 			return a.setSt().Get().BlockAds
@@ -979,8 +982,8 @@ func (a *App) adListRows(s *settings.Settings) {
 			onSig := bindSignal(func() bool {
 				return slices.Contains(a.setSt().Get().AdLists, src.ID)
 			})
-			a.settingRowAfter(src.Name, adListDetail(src), func() {
-				toggle(onSig).Key("adlist-" + src.ID).OnChange(func() {
+			a.settingRowAfter(src.Name, adListDetail(src), func(label string) {
+				toggle(onSig).Key("adlist-" + src.ID).Label(label).OnChange(func() {
 					on := onSig.Peek()
 					// In the order of the rows, whatever order the file had.
 					var lists []string
@@ -1037,20 +1040,20 @@ func (a *App) updatesGroup() {
 		return v
 	}
 	a.settingsGroup(locales.SetUpdates(), "", func() {
-		a.settingRowFunc(locales.SetVersion(), version, func() {
+		a.settingRowFunc(locales.SetVersion(), version, func(string) {
 			button("check-updates", locales.SetCheckForUpdates(), "", false, func() {
 				updater.CheckForUpdates()
 			})
 		})
-		a.settingRow(locales.SetAutoCheck(), locales.SetAutoCheckDetail(), func() {
-			toggleField("auto-check", func() bool { return uSig.Get().automatic }, func(v bool) {
+		a.settingRow(locales.SetAutoCheck(), locales.SetAutoCheckDetail(), func(label string) {
+			toggleField("auto-check", label, func() bool { return uSig.Get().automatic }, func(v bool) {
 				a.ss.updates.automatic = v
 				updater.SetAutomaticChecks(v)
 				uSig.Set(a.ss.updates)
 			})
 		})
-		a.settingRow(locales.SetAutoInstall(), locales.SetAutoInstallDetail(), func() {
-			toggleField("auto-download", func() bool { return uSig.Get().download }, func(v bool) {
+		a.settingRow(locales.SetAutoInstall(), locales.SetAutoInstallDetail(), func(label string) {
+			toggleField("auto-download", label, func() bool { return uSig.Get().download }, func(v bool) {
 				a.ss.updates.download = v
 				updater.SetAutomaticDownloads(v)
 				uSig.Set(a.ss.updates)
@@ -1061,14 +1064,14 @@ func (a *App) updatesGroup() {
 
 func (a *App) appearancePage() {
 	a.settingsGroup("", "", func() {
-		a.settingRow(locales.SetAppearance(), "", func() {
-			a.segmented("appearance", func(s *settings.Settings) *string { return &s.Appearance }, []string{"system", "light", "dark"}, []string{locales.SetThemeSystem(), locales.SetThemeLight(), locales.SetThemeDark()})
+		a.settingRow(locales.SetAppearance(), "", func(label string) {
+			a.segmented("appearance", label, func(s *settings.Settings) *string { return &s.Appearance }, []string{"system", "light", "dark"}, []string{locales.SetThemeSystem(), locales.SetThemeLight(), locales.SetThemeDark()})
 		})
-		a.settingRow(locales.SetLanguage(), "", func() {
-			popupSetting(a, "language", func(s *settings.Settings) *string { return &s.Language }, append([]string{"system"}, settings.Languages...), languageName, 180)
+		a.settingRow(locales.SetLanguage(), "", func(label string) {
+			popupSetting(a, "language", label, func(s *settings.Settings) *string { return &s.Language }, append([]string{"system"}, settings.Languages...), languageName, 180)
 		})
-		a.settingRow(locales.SetTranslucent(), locales.SetTranslucentDetail(), func() {
-			a.toggleSetting("vibrancy", func(s *settings.Settings) *bool { return &s.Vibrancy })
+		a.settingRow(locales.SetTranslucent(), locales.SetTranslucentDetail(), func(label string) {
+			a.toggleSetting("vibrancy", label, func(s *settings.Settings) *bool { return &s.Vibrancy })
 		})
 	})
 	ui.Column().Style(style.Gap(8)).Children(func() {
@@ -1090,8 +1093,8 @@ func (a *App) appearancePage() {
 	// A Ghostty theme in place of kero's: none goes back to kero's default.
 	none := locales.SetThemeNone()
 	themes := append([]string{none}, terminal.GhosttyThemes()...)
-	ghostty := func(key string, read func(*settings.Settings) string, choose func(string)) {
-		a.searchPopup(key, func() string {
+	ghostty := func(key, name string, read func(*settings.Settings) string, choose func(string)) {
+		a.searchPopup(key, name, func() string {
 			s := a.setSt().Get().Settings
 			v := read(&s)
 			if keroID(v) != "" {
@@ -1107,11 +1110,11 @@ func (a *App) appearancePage() {
 		})
 	}
 	a.settingsGroup(locales.SetColors(), locales.SetColorsDetail(themesDir()), func() {
-		a.settingRow(locales.SetLightWindows(), "", func() {
-			ghostty("light", func(s *settings.Settings) string { return s.LightTheme }, func(v string) { a.set.LightTheme = v })
+		a.settingRow(locales.SetLightWindows(), "", func(label string) {
+			ghostty("light", label, func(s *settings.Settings) string { return s.LightTheme }, func(v string) { a.set.LightTheme = v })
 		})
-		a.settingRow(locales.SetDarkWindows(), "", func() {
-			ghostty("dark", func(s *settings.Settings) string { return s.DarkTheme }, func(v string) { a.set.DarkTheme = v })
+		a.settingRow(locales.SetDarkWindows(), "", func(label string) {
+			ghostty("dark", label, func(s *settings.Settings) string { return s.DarkTheme }, func(v string) { a.set.DarkTheme = v })
 		})
 	})
 }
@@ -1295,7 +1298,7 @@ func (a *App) terminalPage() {
 	s := &a.set
 	a.terminalPreview()
 	a.settingsGroup(locales.SetText(), "", func() {
-		a.settingRow(locales.SetFont(), locales.SetFontDetail(), func() {
+		a.settingRow(locales.SetFont(), locales.SetFontDetail(), func(label string) {
 			// The picker's names for the settings' values: "" is kero's
 			// font, "monospace" the system's.
 			fontName := func() string {
@@ -1308,7 +1311,7 @@ func (a *App) terminalPage() {
 				}
 				return fam
 			}
-			a.searchPopup("font", fontName, func() []string {
+			a.searchPopup("font", label, fontName, func() []string {
 				opts := fontOptions()
 				fam := fontName()
 				if !slices.Contains(opts, fam) {
@@ -1326,17 +1329,17 @@ func (a *App) terminalPage() {
 				a.commitSettings()
 			})
 		})
-		a.settingRow(locales.SetSize(), locales.SetSizeDetail(a.keys("text.bigger"), a.keys("text.smaller")), func() {
+		a.settingRow(locales.SetSize(), locales.SetSizeDetail(a.keys("text.bigger"), a.keys("text.smaller")), func(label string) {
 			sizes := []float32{10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28}
 			if !slices.Contains(sizes, s.FontSize) {
 				sizes = append(sizes, s.FontSize)
 				slices.Sort(sizes)
 			}
-			popupSetting(a, "size", func(s *settings.Settings) *float32 { return &s.FontSize }, sizes, func(v float32) string { return strconv.FormatFloat(float64(v), 'f', -1, 32) + " pt" }, 90)
+			popupSetting(a, "size", label, func(s *settings.Settings) *float32 { return &s.FontSize }, sizes, func(v float32) string { return strconv.FormatFloat(float64(v), 'f', -1, 32) + " pt" }, 90)
 		})
-		a.settingRow(locales.SetCellWidth(), locales.SetCellWidthDetail(), func() {
+		a.settingRow(locales.SetCellWidth(), locales.SetCellWidthDetail(), func(label string) {
 			cwSig := bindSignal(func() float64 { return float64(a.setSt().Get().CellWidth) })
-			slider("cw", cwSig, 0.8, 2, 160).OnChange(func() {
+			slider("cw", label, cwSig, 0.8, 2, 160).OnChange(func() {
 				a.set.CellWidth = float32(int(cwSig.Peek()*100+0.5)) / 100
 				a.commitSettings()
 			})
@@ -1344,9 +1347,9 @@ func (a *App) terminalPage() {
 				return fmt.Sprintf("%.2f×", a.setSt().Get().CellWidth)
 			}).Style(style.FontSize(12.5), style.TextColor(cTextMuted), style.Width(40), style.FontFeatures("tnum"))
 		})
-		a.settingRow(locales.SetLineHeight(), "", func() {
+		a.settingRow(locales.SetLineHeight(), "", func(label string) {
 			lhSig := bindSignal(func() float64 { return float64(a.setSt().Get().LineHeight) })
-			slider("lh", lhSig, 1, 2, 160).OnChange(func() {
+			slider("lh", label, lhSig, 1, 2, 160).OnChange(func() {
 				a.set.LineHeight = float32(int(lhSig.Peek()*100+0.5)) / 100
 				a.commitSettings()
 			})
@@ -1365,71 +1368,71 @@ func (a *App) terminalPage() {
 			300: locales.SetWeightLight(), 400: locales.SetWeightRegular(),
 			500: locales.SetWeightMedium(), 600: locales.SetWeightSemibold(),
 		}
-		a.settingRow(locales.SetWeight(), "", func() {
-			popupSetting(a, "weight", func(s *settings.Settings) *int { return &s.FontWeight }, weights, func(w int) string {
+		a.settingRow(locales.SetWeight(), "", func(label string) {
+			popupSetting(a, "weight", label, func(s *settings.Settings) *int { return &s.FontWeight }, weights, func(w int) string {
 				if name, ok := weightNames[w]; ok {
 					return name
 				}
 				return strconv.Itoa(w)
 			}, 140)
 		})
-		a.settingRow(locales.SetLigatures(), locales.SetLigaturesDetail(), func() {
-			a.toggleSetting("liga", func(s *settings.Settings) *bool { return &s.Ligatures })
+		a.settingRow(locales.SetLigatures(), locales.SetLigaturesDetail(), func(label string) {
+			a.toggleSetting("liga", label, func(s *settings.Settings) *bool { return &s.Ligatures })
 		})
-		a.settingRow(locales.SetFontFeatures(), locales.SetFontFeaturesDetail(), func() {
+		a.settingRow(locales.SetFontFeatures(), locales.SetFontFeaturesDetail(), func(string) {
 			a.fontFeaturesField()
 		})
-		a.settingRow(locales.SetThicken(), locales.SetThickenDetail(), func() {
-			a.toggleSetting("thicken", func(s *settings.Settings) *bool { return &s.Thicken })
+		a.settingRow(locales.SetThicken(), locales.SetThickenDetail(), func(label string) {
+			a.toggleSetting("thicken", label, func(s *settings.Settings) *bool { return &s.Thicken })
 		})
 	})
 	a.settingsGroup("", "", func() {
-		a.settingRow(locales.SetDimUnfocused(), locales.SetDimUnfocusedDetail(), func() {
-			a.toggleSetting("dim-unfocused", func(s *settings.Settings) *bool { return &s.DimUnfocused })
+		a.settingRow(locales.SetDimUnfocused(), locales.SetDimUnfocusedDetail(), func(label string) {
+			a.toggleSetting("dim-unfocused", label, func(s *settings.Settings) *bool { return &s.DimUnfocused })
 		})
 	})
 	a.settingsGroup(locales.SetCursor(), "", func() {
-		a.settingRow(locales.SetShape(), locales.SetShapeDetail(), func() {
-			a.segmented("cursor", func(s *settings.Settings) *string { return &s.Cursor }, []string{"block", "bar", "underline"}, []string{locales.SetCursorBlock(), locales.SetCursorBar(), locales.SetCursorUnderline()})
+		a.settingRow(locales.SetShape(), locales.SetShapeDetail(), func(label string) {
+			a.segmented("cursor", label, func(s *settings.Settings) *string { return &s.Cursor }, []string{"block", "bar", "underline"}, []string{locales.SetCursorBlock(), locales.SetCursorBar(), locales.SetCursorUnderline()})
 		})
-		a.settingRow(locales.SetBlink(), "", func() {
-			a.toggleSetting("blink", func(s *settings.Settings) *bool { return &s.CursorBlink })
+		a.settingRow(locales.SetBlink(), "", func(label string) {
+			a.toggleSetting("blink", label, func(s *settings.Settings) *bool { return &s.CursorBlink })
 		})
 	})
 	a.settingsGroup(locales.SetInput(), "", func() {
-		a.settingRow(locales.SetOptionMeta(), locales.SetOptionMetaDetail(), func() {
-			a.toggleSetting("optalt", func(s *settings.Settings) *bool { return &s.OptionAsAlt })
+		a.settingRow(locales.SetOptionMeta(), locales.SetOptionMetaDetail(), func(label string) {
+			a.toggleSetting("optalt", label, func(s *settings.Settings) *bool { return &s.OptionAsAlt })
 		})
-		a.settingRow(locales.SetCopyOnSelect(), locales.SetCopyOnSelectDetail(), func() {
-			a.toggleSetting("cos", func(s *settings.Settings) *bool { return &s.CopyOnSelect })
+		a.settingRow(locales.SetCopyOnSelect(), locales.SetCopyOnSelectDetail(), func(label string) {
+			a.toggleSetting("cos", label, func(s *settings.Settings) *bool { return &s.CopyOnSelect })
 		})
-		a.settingRow(locales.SetRightClick(), "", func() {
-			popupSetting(a, "rc", func(s *settings.Settings) *string { return &s.RightClick }, []string{"menu", "paste", "copyOrPaste"}, func(id string) string {
+		a.settingRow(locales.SetRightClick(), "", func(label string) {
+			popupSetting(a, "rc", label, func(s *settings.Settings) *string { return &s.RightClick }, []string{"menu", "paste", "copyOrPaste"}, func(id string) string {
 				return map[string]string{"menu": locales.SetRightClickMenu(), "paste": locales.SetRightClickPaste(), "copyOrPaste": locales.SetRightClickCopyOrPaste()}[id]
 			}, 170)
 		})
-		a.settingRow(locales.SetClipboardRead(), locales.SetClipboardReadDetail(), func() {
-			a.segmented("clip", func(s *settings.Settings) *string { return &s.Clipboard }, []string{"ask", "allow", "deny"}, []string{locales.SetAsk(), locales.SetAllow(), locales.SetDeny()})
+		a.settingRow(locales.SetClipboardRead(), locales.SetClipboardReadDetail(), func(label string) {
+			a.segmented("clip", label, func(s *settings.Settings) *string { return &s.Clipboard }, []string{"ask", "allow", "deny"}, []string{locales.SetAsk(), locales.SetAllow(), locales.SetDeny()})
 		})
 	})
 	// mouse-scroll-multiplier's discrete: and precision:.
 	a.settingsGroup(locales.SetScrolling(), "", func() {
-		a.settingRow(locales.SetWheelScroll(), locales.SetWheelScrollDetail(), func() {
+		a.settingRow(locales.SetWheelScroll(), locales.SetWheelScrollDetail(), func(label string) {
 			rows := []float32{1, 2, 3, 4, 5, 6, 8, 10}
 			if !slices.Contains(rows, s.ScrollDiscrete) {
 				rows = append(rows, s.ScrollDiscrete)
 				slices.Sort(rows)
 			}
-			popupSetting(a, "wheel", func(s *settings.Settings) *float32 { return &s.ScrollDiscrete }, rows, func(n float32) string {
+			popupSetting(a, "wheel", label, func(s *settings.Settings) *float32 { return &s.ScrollDiscrete }, rows, func(n float32) string {
 				if n == float32(int(n)) {
 					return locales.SetScrollRows(int(n))
 				}
 				return strconv.FormatFloat(float64(n), 'f', -1, 32)
 			}, 110)
 		})
-		a.settingRow(locales.SetTrackpadScroll(), locales.SetTrackpadScrollDetail(), func() {
+		a.settingRow(locales.SetTrackpadScroll(), locales.SetTrackpadScrollDetail(), func(label string) {
 			spSig := bindSignal(func() float64 { return float64(a.setSt().Get().ScrollPrecision) })
-			slider("trackpad", spSig, 0.25, 3, 160).OnChange(func() {
+			slider("trackpad", label, spSig, 0.25, 3, 160).OnChange(func() {
 				a.set.ScrollPrecision = float32(int(spSig.Peek()*20+0.5)) / 20
 				a.commitSettings()
 			})
@@ -1650,7 +1653,7 @@ func (a *App) shellPage() {
 		}
 		return note
 	}, func() {
-		a.settingRow(locales.SetShell(), locales.SetShellDetail(proto.ShortDir(login)), func() {
+		a.settingRow(locales.SetShell(), locales.SetShellDetail(proto.ShortDir(login)), func(label string) {
 			if !a.ss.shellEditing {
 				a.ss.shellDraft = s.Shell
 			}
@@ -1675,6 +1678,7 @@ func (a *App) shellPage() {
 				}
 			}
 			in := textField("shell", draftSig, proto.ShortDir(login), 220)
+			in.Label(label)
 			in.OnChange(func() { a.ss.shellDraft = draftSig.Peek() })
 			in.OnSubmit(keep)
 			in.OnFocus(func(focused bool) {
@@ -1684,24 +1688,24 @@ func (a *App) shellPage() {
 				}
 			})
 		})
-		a.settingRow(locales.SetScrollback(), locales.SetScrollbackDetail(), func() {
+		a.settingRow(locales.SetScrollback(), locales.SetScrollbackDetail(), func(label string) {
 			sizes := []int{0, 1, 4, 16, 64}
 			if !slices.Contains(sizes, s.Scrollback) {
 				sizes = append(sizes, s.Scrollback)
 			}
-			popupSetting(a, "sb", func(s *settings.Settings) *int { return &s.Scrollback }, sizes, func(mb int) string {
+			popupSetting(a, "sb", label, func(s *settings.Settings) *int { return &s.Scrollback }, sizes, func(mb int) string {
 				if mb == 0 {
 					return locales.CommonNone()
 				}
 				return strconv.Itoa(mb) + " MB"
 			}, 130)
 		})
-		a.settingRow(locales.SetImageLimit(), locales.SetImageLimitDetail(), func() {
+		a.settingRow(locales.SetImageLimit(), locales.SetImageLimitDetail(), func(label string) {
 			sizes := []int{0, 64, 256, 1024}
 			if !slices.Contains(sizes, s.ImageLimit) {
 				sizes = append(sizes, s.ImageLimit)
 			}
-			popupSetting(a, "il", func(s *settings.Settings) *int { return &s.ImageLimit }, sizes, func(mb int) string {
+			popupSetting(a, "il", label, func(s *settings.Settings) *int { return &s.ImageLimit }, sizes, func(mb int) string {
 				if mb == 0 {
 					return locales.CommonUnlimited()
 				}
@@ -1838,25 +1842,25 @@ func (a *App) notificationsPage() {
 		note = locales.SetNotifyUnpackaged()
 	}
 	a.settingsGroup(locales.SetNotifyWhen(), note, func() {
-		a.settingRow(locales.SetNotifyWaiting(), locales.SetNotifyWaitingDetail(), func() {
-			a.toggleSetting("nw", func(s *settings.Settings) *bool { return &s.NotifyWaiting })
+		a.settingRow(locales.SetNotifyWaiting(), locales.SetNotifyWaitingDetail(), func(label string) {
+			a.toggleSetting("nw", label, func(s *settings.Settings) *bool { return &s.NotifyWaiting })
 		})
-		a.settingRow(locales.SetNotifyDone(), locales.SetNotifyDoneDetail(), func() {
-			a.toggleSetting("nd", func(s *settings.Settings) *bool { return &s.NotifyDone })
+		a.settingRow(locales.SetNotifyDone(), locales.SetNotifyDoneDetail(), func(label string) {
+			a.toggleSetting("nd", label, func(s *settings.Settings) *bool { return &s.NotifyDone })
 		})
-		a.settingRow(locales.SetNotifyFailed(), locales.SetNotifyFailedDetail(), func() {
-			a.toggleSetting("nf", func(s *settings.Settings) *bool { return &s.NotifyFailed })
+		a.settingRow(locales.SetNotifyFailed(), locales.SetNotifyFailedDetail(), func(label string) {
+			a.toggleSetting("nf", label, func(s *settings.Settings) *bool { return &s.NotifyFailed })
 		})
 	})
 	a.settingsGroup(locales.SetHow(), "", func() {
-		a.settingRow(locales.SetPlaySound(), "", func() {
-			a.toggleSetting("ns", func(s *settings.Settings) *bool { return &s.NotifySound })
+		a.settingRow(locales.SetPlaySound(), "", func(label string) {
+			a.toggleSetting("ns", label, func(s *settings.Settings) *bool { return &s.NotifySound })
 		})
-		a.settingRow(locales.SetDockBadge(), locales.SetDockBadgeDetail(), func() {
-			popupSetting(a, "dock-badge", func(s *settings.Settings) *settings.DockBadge { return &s.DockBadge }, settings.DockBadgeModes, dockBadgeName, 180)
+		a.settingRow(locales.SetDockBadge(), locales.SetDockBadgeDetail(), func(label string) {
+			popupSetting(a, "dock-badge", label, func(s *settings.Settings) *settings.DockBadge { return &s.DockBadge }, settings.DockBadgeModes, dockBadgeName, 180)
 		})
-		a.settingRow(locales.SetDockBounce(), locales.SetDockBounceDetail(), func() {
-			a.toggleSetting("nbo", func(s *settings.Settings) *bool { return &s.BounceDock })
+		a.settingRow(locales.SetDockBounce(), locales.SetDockBounceDetail(), func(label string) {
+			a.toggleSetting("nbo", label, func(s *settings.Settings) *bool { return &s.BounceDock })
 		})
 	})
 	button("test-notif", locales.SetTestNotification(), "", false, func() {
@@ -1875,8 +1879,8 @@ func (a *App) notificationsPage() {
 func (a *App) agentsPage() {
 	c := ui.Current()
 	a.settingsGroup(locales.SetRemoteControl(), "", func() {
-		a.settingRow(locales.SetRemoteControlRow(), locales.SetRemoteControlDetail(), func() {
-			a.toggleSetting("remote", func(s *settings.Settings) *bool { return &s.RemoteControl })
+		a.settingRow(locales.SetRemoteControlRow(), locales.SetRemoteControlDetail(), func(label string) {
+			a.toggleSetting("remote", label, func(s *settings.Settings) *bool { return &s.RemoteControl })
 		})
 	})
 	codeBlock("kero do pane.split.down\nkero do session.attention\nkero actions        # what kero do runs")
@@ -1887,7 +1891,7 @@ func (a *App) agentsPage() {
 				return p
 			}
 			return locales.SetCliNotInstalled()
-		}, func() {
+		}, func(string) {
 			ui.Show(func() bool { return cliSig.Get() == "" }, func() {
 				button("cli", locales.CommonInstall(), "", true, func() {
 					a.installCLI(true)
@@ -1992,7 +1996,7 @@ func codeBlock(code string) {
 
 func (a *App) advancedPage() {
 	a.settingsGroup(locales.SetConfiguration(), locales.SetConfigurationDetail(), func() {
-		a.settingRow(locales.SetConfigFile(), proto.ShortDir(settings.Path()), func() {
+		a.settingRow(locales.SetConfigFile(), proto.ShortDir(settings.Path()), func(string) {
 			button("reveal-config", locales.CommonShowIn(fileManager()), "", false, func() {
 				if err := a.ensureConfig(); err != nil {
 					a.ss.toast = locales.ToastSaveSettingsFailed(err.Error())
@@ -2025,7 +2029,7 @@ func (a *App) advancedPage() {
 		})
 	})
 	a.settingsGroup(locales.SetBackgroundService(), locales.SetBackgroundServiceDetail(), func() {
-		a.settingRowFunc("kerod", a.ss.serviceSignal().Get, func() {
+		a.settingRowFunc("kerod", a.ss.serviceSignal().Get, func(string) {
 			button("svc-restart", locales.CommonRestart(), "", false, func() {
 				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.ConfirmRestartServiceTitle(),
@@ -2035,19 +2039,19 @@ func (a *App) advancedPage() {
 				})
 			})
 		})
-		a.settingRow(locales.SetLog(), proto.ShortDir(filepath.Join(proto.Dir(), "kerod.log")), func() {
+		a.settingRow(locales.SetLog(), proto.ShortDir(filepath.Join(proto.Dir(), "kerod.log")), func(string) {
 			button("log", locales.CommonShow(), "", false, func() {
 				revealPath(filepath.Join(proto.Dir(), "kerod.log"))
 			})
 		})
 	})
 	a.settingsGroup(locales.SetData(), locales.SetDataDetail(), func() {
-		a.settingRow(locales.SetFolder(), proto.ShortDir(proto.Dir()), func() {
+		a.settingRow(locales.SetFolder(), proto.ShortDir(proto.Dir()), func(string) {
 			button("reveal", locales.CommonShowIn(fileManager()), "", false, func() {
 				openPath(proto.Dir())
 			})
 		})
-		a.settingRow(locales.SetReset(), locales.SetResetDetail(), func() {
+		a.settingRow(locales.SetReset(), locales.SetResetDetail(), func(string) {
 			button("reset", locales.SetResetButton(), "", false, func() {
 				a.setSettingsConfirm(&confirmation{
 					open: true, title: locales.SetResetTitle(), detail: locales.SetResetConfirmDetail(), action: locales.SetResetAction(), destroy: true,

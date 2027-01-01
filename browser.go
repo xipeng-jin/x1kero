@@ -682,7 +682,7 @@ func (a *App) browserFind(e *webEntry) {
 		in.OnSubmit(func() {
 			a.findInPage(e, true, c.Modifiers()&ui.Shift != 0)
 		})
-		in.Key("q").AutoFocus().Style(style.Width(180), style.FontSize(13))
+		in.Key("q").AutoFocus().Style(style.Width(180), style.FontSize(13)).Label(locales.FindLabel())
 		f.input = in
 		ui.OnCleanup(func() {
 			if f.input == in {

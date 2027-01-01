@@ -540,7 +540,7 @@ func (a *App) paletteView() {
 				revealSig.Set(revealSig.Peek() + 1)
 			})
 			in.OnSubmit(chooseSelected)
-			in.Key("q").Style(style.Grow(1), style.FontSize(15)).AutoFocus()
+			in.Key("q").Style(style.Grow(1), style.FontSize(15)).AutoFocus().Label(label)
 		})
 		ui.Shortcut(0, ui.KeyDown, func() { move(1) })
 		ui.Shortcut(ui.Ctrl, ui.KeyN, func() { move(1) })
@@ -565,7 +565,7 @@ func (a *App) paletteView() {
 					rowKey := r.key
 					it := r.item
 					kind := it.kind()
-					row := ui.Row().Key(rowKey).Style(
+					row := ui.Row().Key(rowKey).Role(ui.RoleOption).AccessSelected(func() bool { return isSelected.Is(rowKey) }).Style(
 						style.Height(38),
 						style.Padding(0, 10),
 						style.Gap(10),
