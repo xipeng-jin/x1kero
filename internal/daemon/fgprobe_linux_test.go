@@ -87,7 +87,7 @@ func TestGroupMemberSkipsAZombieLeader(t *testing.T) {
 	// A shell in a group of its own starts a long sleep in that group
 	// and ends; the test does not reap it, so it stays a zombie while
 	// the sleep runs on.
-	cmd := exec.Command("sh", "-c", "sleep 300 & exit 0")
+	cmd := exec.Command("sh", "-c", "exec sleep 300 & exit 0")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -105,17 +105,22 @@ func TestGroupMemberSkipsAZombieLeader(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	// The sleep was forked before the shell ended, so it is in the group.
+	// The sleep was forked before the shell ended, so it is in the group;
+	// wait for the forked child to finish exec'ing sleep.
 	deadline = time.Now().Add(5 * time.Second)
 	for {
 		pid, ok := groupMember(pg)
+		var name string
 		if ok && pid != pg {
-			if name := procName(pid); name != "sleep" {
-				t.Fatalf("the live member of the group is %q (%d), want sleep", name, pid)
+			name = procName(pid)
+			if name == "sleep" {
+				return
 			}
-			return
 		}
 		if time.Now().After(deadline) {
+			if ok && pid != pg {
+				t.Fatalf("the live member of the group is %q (%d), want sleep", name, pid)
+			}
 			t.Fatalf("groupMember of a zombie leader and a live sleep: %d, %v; want the sleep", pid, ok)
 		}
 		time.Sleep(10 * time.Millisecond)
