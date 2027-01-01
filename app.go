@@ -1018,6 +1018,45 @@ func macKeySend(mods ui.Modifiers, key ui.Key) []byte {
 	return nil
 }
 
+// termZoomKeys pairs the View menu's text size actions with the terminal
+// keybind actions that zoom alike.
+var termZoomKeys = []struct {
+	id  string
+	act terminal.Action
+}{
+	{"text.bigger", terminal.ActionIncreaseFontSize},
+	{"text.smaller", terminal.ActionDecreaseFontSize},
+	{"text.reset", terminal.ActionResetFontSize},
+}
+
+// termKeybinds are the terminals' keybinds over their defaults, so that
+// their zoom keys follow the Bigger, Smaller and Actual Size shortcuts: an
+// action the user rebound or unbound lets its default terminal keys go to
+// the program (or the action that took them), and its new keys zoom. Nil
+// while each has its default, keeping the terminal's extras, as ⌘⇧=.
+func termKeybinds(overrides map[string]string) []terminal.Keybind {
+	// Every unbind comes first: an override replaces the bindings of its key
+	// before it, and one action may take another's default key.
+	var unbind, bind []terminal.Keybind
+	defaults := terminal.DefaultKeybinds()
+	for _, z := range termZoomKeys {
+		act, _ := actions.Find(z.id)
+		keys := actions.Keys(act, overrides)
+		if strings.EqualFold(keys, act.Keys) {
+			continue
+		}
+		for _, d := range defaults {
+			if d.Action == z.act {
+				unbind = append(unbind, terminal.Keybind{Mods: d.Mods, Key: d.Key, Action: terminal.ActionNone})
+			}
+		}
+		if mods, key := shortcutKey(keys); key != ui.KeyUnknown {
+			bind = append(bind, terminal.Keybind{Mods: mods, Key: key, Action: z.act})
+		}
+	}
+	return append(unbind, bind...)
+}
+
 // termOptions builds a terminal's options. It reads the app's state and
 // so runs on the main thread, where the attach goroutines hand it over.
 func (a *App) termOptions(id string, conn *gated) terminal.Options {
@@ -1044,6 +1083,7 @@ func (a *App) termOptions(id string, conn *gated) terminal.Options {
 		// theme's light grays on a light one, stays legible.
 		MinimumContrast:  a.set.MinContrast,
 		ScrollMultiplier: terminal.ScrollMultiplier{Precision: a.set.ScrollPrecision, Discrete: a.set.ScrollDiscrete},
+		Keybinds:         termKeybinds(a.set.Shortcuts),
 		// The scrollback-limit kerod's copy keeps, never the terminal's
 		// default, 10 MB, which would keep more here than there.
 		Scrollback: a.set.ScrollbackBytes(),
@@ -1153,6 +1193,8 @@ func (a *App) apply(s settings.Settings, save bool) error {
 	anew := old.Cursor != s.Cursor || old.CursorBlink != s.CursorBlink || old.OptionAsAlt != s.OptionAsAlt ||
 		old.Clipboard != s.Clipboard || old.PaddingColor != s.PaddingColor
 	light, dark := a.termThemes()
+	binds := termKeybinds(s.Shortcuts)
+	rebind := !slices.Equal(termKeybinds(old.Shortcuts), binds)
 	retune := func(t *terminal.Terminal) {
 		if font {
 			t.SetFont(a.termFont())
@@ -1175,6 +1217,9 @@ func (a *App) apply(s settings.Settings, save bool) error {
 		}
 		if old.RightClick != s.RightClick {
 			t.SetRightClick(a.termRightClick())
+		}
+		if rebind {
+			t.SetKeybinds(binds)
 		}
 	}
 	for id, e := range a.terms {

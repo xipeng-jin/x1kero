@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
+	"kero/internal/actions"
 	"kero/internal/client"
 	"kero/internal/proto"
 )
@@ -365,6 +368,116 @@ func TestTermFontFeatures(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("ligatures %v, font-feature %q: the terminal has %q, want %q", c.liga, c.user, got, c.want)
 		}
+	}
+}
+
+// The terminals' zoom keys are the Bigger, Smaller and Actual Size
+// shortcuts: the defaults keep the terminal's own, and a shortcut rebound,
+// unbound, or taken by another action lets the default keys go.
+func TestTermKeybindsFollowZoomShortcuts(t *testing.T) {
+	unbinds := func(act terminal.Action) []terminal.Keybind {
+		var out []terminal.Keybind
+		for _, d := range terminal.DefaultKeybinds() {
+			if d.Action == act {
+				out = append(out, terminal.Keybind{Mods: d.Mods, Key: d.Key, Action: terminal.ActionNone})
+			}
+		}
+		if len(out) == 0 {
+			t.Fatalf("the terminal binds no key to %v by default", act)
+		}
+		return out
+	}
+	bigger, _ := actions.Find("text.bigger")
+	smaller, _ := actions.Find("text.smaller")
+	for _, sc := range []map[string]string{nil, {}, {"text.bigger": bigger.Keys}, {"session.new": "CmdOrCtrl+Alt+N"}} {
+		if got := termKeybinds(sc); got != nil {
+			t.Errorf("shortcuts %v gave the terminals %v, want their defaults", sc, got)
+		}
+	}
+
+	got := termKeybinds(map[string]string{"text.bigger": "CmdOrCtrl+Shift+Up", "text.reset": ""})
+	want := append(unbinds(terminal.ActionIncreaseFontSize), unbinds(terminal.ActionResetFontSize)...)
+	want = append(want, terminal.Keybind{Mods: ui.Cmd | ui.Shift, Key: ui.KeyUp, Action: terminal.ActionIncreaseFontSize})
+	if !slices.Equal(got, want) {
+		t.Errorf("Bigger rebound and Actual Size unbound gave\n%v\nwant\n%v", got, want)
+	}
+
+	// Smaller's default key, taken by Split Right, is Split Right's alone.
+	if got, want := termKeybinds(map[string]string{"pane.split.right": smaller.Keys}), unbinds(terminal.ActionDecreaseFontSize); !slices.Equal(got, want) {
+		t.Errorf("Smaller's key taken gave %v, want %v", got, want)
+	}
+
+	// One zoom takes another's default key: every unbind comes before the
+	// binds, so that none undoes it.
+	got = termKeybinds(map[string]string{"text.bigger": smaller.Keys, "text.smaller": "CmdOrCtrl+Shift+Down"})
+	mods, key := shortcutKey(smaller.Keys)
+	want = append(unbinds(terminal.ActionIncreaseFontSize), unbinds(terminal.ActionDecreaseFontSize)...)
+	want = append(want,
+		terminal.Keybind{Mods: mods, Key: key, Action: terminal.ActionIncreaseFontSize},
+		terminal.Keybind{Mods: ui.Cmd | ui.Shift, Key: ui.KeyDown, Action: terminal.ActionDecreaseFontSize})
+	if !slices.Equal(got, want) {
+		t.Errorf("Bigger on Smaller's key gave\n%v\nwant\n%v", got, want)
+	}
+}
+
+// A live terminal's zoom keys change with the shortcuts in Settings,
+// without attaching it again.
+func TestTermZoomKeysFollowShortcutsLive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("downloads libghostty-vt")
+	}
+	if err := terminal.Load(); err != nil {
+		t.Fatal(err)
+	}
+	a := testApp(t)
+	var zooms []terminal.Zoom
+	term, err := terminal.New(terminal.Options{
+		Conn:     newSink(),
+		Keybinds: termKeybinds(a.set.Shortcuts),
+		OnZoom:   func(z terminal.Zoom) bool { zooms = append(zooms, z); return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	a.terms["a"] = &termEntry{term: term}
+	tt := ui.NewTester(func() {
+		terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)).Focus()
+	}, 400, 200)
+	tt.Frame()
+	tt.Frame()
+
+	bigger, _ := actions.Find("text.bigger")
+	defMods, defKey := shortcutKey(bigger.Keys)
+	press := func(mods ui.Modifiers, key ui.Key) []terminal.Zoom {
+		t.Helper()
+		zooms = nil
+		tt.Key(mods, key)
+		tt.Frame()
+		return zooms
+	}
+	if got := press(defMods, defKey); !slices.Equal(got, []terminal.Zoom{{Steps: 1}}) {
+		t.Fatalf("the default Bigger key zoomed %v", got)
+	}
+
+	s := a.set
+	s.Shortcuts = map[string]string{"text.bigger": "CmdOrCtrl+Shift+Up"}
+	a.apply(s, false)
+	if got := press(defMods, defKey); len(got) != 0 {
+		t.Errorf("the old Bigger key still zoomed %v", got)
+	}
+	if got := press(ui.Cmd|ui.Shift, ui.KeyUp); !slices.Equal(got, []terminal.Zoom{{Steps: 1}}) {
+		t.Errorf("the new Bigger key zoomed %v", got)
+	}
+
+	s = a.set
+	s.Shortcuts = nil
+	a.apply(s, false)
+	if got := press(defMods, defKey); !slices.Equal(got, []terminal.Zoom{{Steps: 1}}) {
+		t.Errorf("the default Bigger key, back, zoomed %v", got)
+	}
+	if got := press(ui.Cmd|ui.Shift, ui.KeyUp); len(got) != 0 {
+		t.Errorf("the dropped Bigger key still zoomed %v", got)
 	}
 }
 
